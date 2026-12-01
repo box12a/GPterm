@@ -47,6 +47,12 @@ async fn setup_mock_server() -> MockServer {
     .await;
     mount_fixture(
         &server,
+        "/results/session/8a982e72-625e-440f-aad8-5bd8801944ad/classification",
+        include_str!("../../gpterm-api/tests/fixtures/results_classification_race_2025.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
         "/results/event/b84b9bd0-3ef3-4367-90cb-2840350673ca/category/e8c110ad-64aa-4e8e-8a86-f2f152f6a942/grid",
         include_str!("../../gpterm-api/tests/fixtures/results_event_grid_2025.json"),
     )
@@ -367,4 +373,41 @@ async fn renders_event_weekend_format_teams_standings_and_cache_commands() {
     .expect("cache clear");
     let clear_str = String::from_utf8(out_clear).expect("utf8");
     assert!(clear_str.contains("Cache cleared."));
+}
+
+#[tokio::test]
+async fn renders_race_classification_with_avg_speed_and_normalized_status() {
+    let server = setup_mock_server().await;
+    let temp = TempDir::new().expect("tempdir");
+    let config = AppConfig::default();
+
+    let cli_rac = Cli::parse_from([
+        "gpterm",
+        "session",
+        "RAC",
+        "--event",
+        "THA",
+        "--season",
+        "2025",
+        "--cli",
+        "--no-color",
+        "--lang",
+        "fr",
+    ]);
+    let service = mock_service(&server, &temp, &cli_rac).expect("mock service");
+    let mut out_rac = Vec::new();
+    run_cli(
+        &cli_rac,
+        &config,
+        &service,
+        true,
+        &mut out_rac,
+        &mut Vec::new(),
+    )
+    .await
+    .expect("race session classification");
+    let rac_str = String::from_utf8(out_rac).expect("utf8");
+    assert!(rac_str.contains("MOY KM/H"));
+    assert!(!rac_str.contains("OUTSTND"));
+    assert!(!rac_str.contains("NOTFINISHFIRST"));
 }

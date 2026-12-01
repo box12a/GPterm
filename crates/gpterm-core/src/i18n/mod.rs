@@ -94,8 +94,12 @@ pub enum TextKey {
     ColGap,
     /// Column: Laps completed.
     ColLaps,
-    /// Column: Top or average speed.
+    /// Column: Top or average speed (generic).
     ColSpeed,
+    /// Column: Average speed in km/h (races and sprints).
+    ColAvgSpeed,
+    /// Column: Top speed in km/h (practice and qualifying).
+    ColTopSpeed,
     /// Column: Status.
     ColStatus,
     /// Column: Round / Code.
@@ -206,6 +210,10 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::ColLaps) => "TOURS",
         (Locale::En, TextKey::ColSpeed) => "KM/H",
         (Locale::Fr, TextKey::ColSpeed) => "KM/H",
+        (Locale::En, TextKey::ColAvgSpeed) => "AVG KM/H",
+        (Locale::Fr, TextKey::ColAvgSpeed) => "MOY KM/H",
+        (Locale::En, TextKey::ColTopSpeed) => "TOP KM/H",
+        (Locale::Fr, TextKey::ColTopSpeed) => "MAX KM/H",
         (Locale::En, TextKey::ColStatus) => "STATUS",
         (Locale::Fr, TextKey::ColStatus) => "STATUT",
         (Locale::En, TextKey::ColRound) => "CODE",

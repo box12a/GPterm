@@ -22,8 +22,8 @@ use crate::cache::{CURRENT_SEASON_TTL, CachePolicy, DiskCache, HISTORICAL_TTL, M
 use crate::domain::{
     BmwAwardRow, BmwAwardStandings, Category, ClassificationRow, EventDetail, EventSummary,
     GridEntry, GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot, RiderProfile,
-    RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary, TeamProfile,
-    WeekendFormat,
+    RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary, SpeedKind,
+    TeamProfile, WeekendFormat, normalize_classification_status,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -381,11 +381,19 @@ impl<C: MotoGpClient> MotoGpService<C> {
             })
             .await?;
 
+        let has_top_speed = cls_dto.classification.iter().any(|e| e.top_speed.is_some());
+        let speed_kind = if has_top_speed || !session.kind.is_race() {
+            SpeedKind::Top
+        } else {
+            SpeedKind::Average
+        };
+
         let palette = self.load_color_palette(&season, &category).await;
         let rows = cls_dto
             .classification
             .into_iter()
             .map(|entry| {
+                let time_or_best_lap = entry.primary_time().map(ToOwned::to_owned);
                 let iso = entry.rider.country.as_ref().and_then(|c| c.iso.clone());
                 let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
                 let team_name = entry.team.as_ref().and_then(|t| t.name.clone());
@@ -401,7 +409,16 @@ impl<C: MotoGpClient> MotoGpService<C> {
                     team_name.as_deref(),
                     constructor_name.as_deref(),
                 );
-                let time_or_best_lap = entry.best_lap.and_then(|b| b.time).or(entry.time);
+                let status = normalize_classification_status(entry.status.as_deref());
+                let raw_gap = entry.gap.and_then(|g| g.first);
+                let gap_first = if entry.position.is_none()
+                    && raw_gap.as_deref().map(str::trim) == Some("0.000")
+                {
+                    None
+                } else {
+                    raw_gap
+                };
+                let speed_kmh = entry.top_speed.or(entry.average_speed).filter(|&s| s > 0.0);
                 ClassificationRow {
                     position: entry.position,
                     rider_number: entry.rider.number,
@@ -411,11 +428,11 @@ impl<C: MotoGpClient> MotoGpService<C> {
                     team_name,
                     constructor_name,
                     time_or_best_lap,
-                    gap_first: entry.gap.and_then(|g| g.first),
+                    gap_first,
                     total_laps: entry.total_laps,
-                    speed_kmh: entry.top_speed.or(entry.average_speed),
+                    speed_kmh,
                     points: entry.points,
-                    status: entry.status,
+                    status,
                     color,
                 }
             })
@@ -427,6 +444,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             event_name: event.name,
             session,
             weekend_format,
+            speed_kind,
             rows,
             pdf_url: cls_dto.file,
         })

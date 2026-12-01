@@ -258,8 +258,10 @@ pub struct ClassificationEntryDto {
     pub team: Option<ResultsTeamDto>,
     /// Motorcycle constructor.
     pub constructor: Option<ResultsConstructorDto>,
-    /// Best lap (present in practice, qualifying, warmup, and tests).
+    /// Best lap (present in Grand Prix practice, qualifying, and warmup).
     pub best_lap: Option<BestLapDto>,
+    /// Fastest lap string (present on official test sessions with `test=true`).
+    pub fastest_lap: Option<String>,
     /// Total race/sprint time (present in race/sprint classifications).
     pub time: Option<String>,
     /// Total laps completed.
@@ -276,8 +278,21 @@ pub struct ClassificationEntryDto {
     /// Championship points awarded (races and sprints).
     #[serde(deserialize_with = "deserialize_opt_f64_from_any")]
     pub points: Option<f64>,
-    /// Official classification status code (e.g., `"INSTND"`, `"NC"`, `"DNF"`, `"DNS"`).
+    /// Official classification status code (e.g., `"INSTND"`, `"OUTSTND"`, `"NOTFINISHFIRST"`, `"NC"`, `"DNF"`, `"DNS"`).
     pub status: Option<String>,
+}
+
+impl ClassificationEntryDto {
+    /// Returns the primary non-empty lap/race time across Grand Prix practice (`best_lap.time`),
+    /// official tests (`fastest_lap`), and races (`time`).
+    pub fn primary_time(&self) -> Option<&str> {
+        fn non_empty(opt: Option<&str>) -> Option<&str> {
+            opt.map(str::trim).filter(|s| !s.is_empty())
+        }
+        non_empty(self.best_lap.as_ref().and_then(|b| b.time.as_deref()))
+            .or_else(|| non_empty(self.fastest_lap.as_deref()))
+            .or_else(|| non_empty(self.time.as_deref()))
+    }
 }
 
 /// Circuit or session lap record attached to a classification response.

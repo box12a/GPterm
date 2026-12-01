@@ -100,3 +100,6 @@
    - `/timing-gateway/livetiming-lite` emits `"pos": -1` (and omits `last_lap`) for unclassified (`status_name: "NC"`) riders who have not yet set a lap time. Parsed via `deserialize_opt_positive_u32` so `pos <= 0` maps cleanly to `None`.
 10. **Polymorphic `session_files` Values on Official Tests vs. Grands Prix (2026-12-01)**:
    - On Grand Prix sessions, `session_files` values are objects (`{"url": "...", "menu_position": 1}`), whereas on official test sessions (e.g., 2027 Valencia Test `VC1`), `/results/sessions` emits bare URL strings (`"https://.../Classification.pdf"`) or `null`. `DocumentFileDto` implements a custom `serde::de::Visitor` accepting all three forms.
+11. **Test Classification `fastest_lap` & Internal Race Status Codes (2026-12-01)**:
+   - On `GET /results/session/{id}/classification?test=true`, the best lap time is emitted under `"fastest_lap": "01:29.834"` (empty string `""` for `NC` riders) instead of `best_lap.time`.
+   - Race classifications emit internal status codes (`"INSTND"` = classified, `"OUTSTND"` / `"NOTFINISHFIRST"` = `DNF`) and `average_speed` in **km/h** (mean race speed, whereas practice/qualifying emit `top_speed` trap speed in km/h).
