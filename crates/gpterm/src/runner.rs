@@ -5,20 +5,33 @@ use std::io::Write;
 use anyhow::Result;
 use gpterm_api::{MotoGpClient, SeasonYear};
 use gpterm_core::{AppConfig, MotoGpService, OutputFormat, Route, StandingsKind, TextKey};
+use gpterm_tui::TuiOptions;
 
 use crate::cli::{CacheCommand, Cli, Command};
 use crate::output::RenderContext;
 use crate::output::{csv_out, json_out, table};
 
-/// Executes a parsed [`Cli`] invocation against `service`, writing formatted output to `stdout`
-/// and optional diagnostic/fallback notices to `stderr`.
+/// Builds [`TuiOptions`] from parsed [`Cli`] flags and [`AppConfig`] for default TUI deep-linking.
+pub fn build_tui_options(cli: &Cli, config: &AppConfig, is_stdout_tty: bool) -> TuiOptions {
+    TuiOptions {
+        locale: config.resolve_locale(cli.lang),
+        default_category: config.default_category.clone(),
+        poll_interval_ms: config.live_poll_interval_ms,
+        show_images: !cli.no_images && config.show_images,
+        use_colors: cli.use_ansi_colors(is_stdout_tty, config.enable_colors),
+        initial_route: cli.to_route().unwrap_or(Route::Dashboard),
+    }
+}
+
+/// Executes a parsed [`Cli`] invocation in stdout mode against `service`, writing formatted
+/// output to `stdout` and optional diagnostic notices to `stderr`.
 pub async fn run_cli<C, WOut, WErr>(
     cli: &Cli,
     config: &AppConfig,
     service: &MotoGpService<C>,
     is_stdout_tty: bool,
     stdout: &mut WOut,
-    stderr: &mut WErr,
+    _stderr: &mut WErr,
 ) -> Result<()>
 where
     C: MotoGpClient,
@@ -36,12 +49,6 @@ where
 
     if let Some(Command::Cache { action }) = &cli.command {
         return run_cache_command(*action, service, ctx, stdout);
-    }
-
-    // Until Milestone 3 attaches the interactive Ratatui TUI, TTY invocations without `--cli`
-    // emit a short localized note on stderr and render the CLI table directly so GPterm is already usable.
-    if !cli.is_explicit_cli_mode(is_stdout_tty) {
-        writeln!(stderr, "{}", locale.t(TextKey::NoteTuiFallbackStage3))?;
     }
 
     let route = cli.to_route().unwrap_or(Route::Dashboard);

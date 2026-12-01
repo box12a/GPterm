@@ -1,0 +1,690 @@
+//! Calendar (`List`), Grand Prix Weekend (`Event`), and Session Classification (`Session`) views
+//! with multi-era weekend format badges, qualifying cutoff separators, official circuit maps,
+//! and structured `TrackWeather` cards.
+
+use gpterm_core::domain::{EventDetail, SessionClassification, SpeedKind};
+use gpterm_core::{GridTarget, TextKey};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, Wrap};
+
+use crate::app::{CalendarDrill, TuiApp};
+use crate::views::{render_image_box, split_main_and_side, weather_detail_lines};
+
+/// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
+pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+    match app.calendar_drill.clone() {
+        CalendarDrill::List => render_calendar_list(frame, area, app),
+        CalendarDrill::Event { .. } => render_event_detail(frame, area, app),
+        CalendarDrill::Session { .. } => render_session_classification(frame, area, app),
+    }
+}
+
+fn render_calendar_list(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+    let (main_area, side_area) = split_main_and_side(area);
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let season_str = app
+        .resolved_season_year
+        .or(app.selected_season)
+        .map_or_else(|| "—".to_owned(), |y| y.to_string());
+    let tests_hint = if app.include_tests {
+        format!(" • {}", locale.t(TextKey::LabelTestsIncluded))
+    } else {
+        String::new()
+    };
+    let title = format!(
+        " {} ({season_str}){tests_hint} ",
+        locale.t(TextKey::TitleCalendar)
+    );
+
+    let header = Row::new([
+        Cell::from(locale.t(TextKey::ColRound)),
+        Cell::from(locale.t(TextKey::ColEvent)),
+        Cell::from(locale.t(TextKey::ColCircuit)),
+        Cell::from(locale.t(TextKey::ColDates)),
+        Cell::from(locale.t(TextKey::ColKind)),
+        Cell::from(locale.t(TextKey::ColStatus)),
+    ])
+    .style(theme.table_header());
+
+    let rows: Vec<Row<'_>> = app
+        .calendar_events
+        .iter()
+        .map(|ev| {
+            let flag = ev
+                .flag_emoji
+                .as_deref()
+                .map_or_else(String::new, |f| format!("{f} "));
+            let dates = match (&ev.date_start, &ev.date_end) {
+                (Some(s), Some(e)) => format!("{s} → {e}"),
+                (Some(s), None) => s.clone(),
+                _ => "-".to_owned(),
+            };
+            let kind = if ev.is_test {
+                locale.t(TextKey::KindTest)
+            } else {
+                locale.t(TextKey::KindGrandPrix)
+            };
+            Row::new([
+                Cell::from(ev.short_name.clone()),
+                Cell::from(format!("{flag}{}", ev.name)),
+                Cell::from(ev.circuit_name.clone()),
+                Cell::from(dates),
+                Cell::from(kind),
+                Cell::from(ev.status.as_deref().unwrap_or("-")),
+            ])
+        })
+        .collect();
+
+    let widths = [
+        Constraint::Length(6),
+        Constraint::Min(28),
+        Constraint::Min(20),
+        Constraint::Length(23),
+        Constraint::Length(5),
+        Constraint::Length(11),
+    ];
+
+    let table = Table::new(rows, widths)
+        .header(header)
+        .row_highlight_style(theme.selected_row())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base())
+                .title(Span::styled(title, theme.brand_title())),
+        )
+        .style(theme.base());
+    frame.render_stateful_widget(table, main_area, &mut app.calendar_table);
+
+    if let Some(side) = side_area {
+        render_calendar_side_panel(frame, side, app);
+    }
+}
+
+fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let idx = app.calendar_table.selected().unwrap_or(0);
+    let lines = if let Some(ev) = app.calendar_events.get(idx) {
+        let flag = ev
+            .flag_emoji
+            .as_deref()
+            .map_or_else(String::new, |f| format!("{f} "));
+        vec![
+            Line::from(Span::styled(
+                format!("{flag}{}", ev.name),
+                theme.brand_title(),
+            )),
+            Line::default(),
+            Line::from(format!(
+                "  {}: {}",
+                locale.t(TextKey::ColRound),
+                ev.short_name
+            )),
+            Line::from(format!(
+                "  {}: {}",
+                locale.t(TextKey::ColCircuit),
+                ev.circuit_name
+            )),
+            Line::from(format!(
+                "  {}: {}",
+                locale.t(TextKey::ColNation),
+                ev.country_name
+            )),
+            Line::from(format!(
+                "  {}: {}",
+                locale.t(TextKey::ColStatus),
+                ev.status.as_deref().unwrap_or("-")
+            )),
+            Line::default(),
+            Line::from(Span::styled("  Enter → Sessions & Weather", theme.muted())),
+        ]
+    } else {
+        vec![Line::from(locale.t(TextKey::MsgNoData))]
+    };
+
+    let panel = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base())
+                .title(Span::styled(
+                    format!(" {} ", locale.t(TextKey::PanelDetails)),
+                    theme.table_header(),
+                )),
+        )
+        .style(theme.base())
+        .wrap(Wrap { trim: true });
+    frame.render_widget(panel, area);
+}
+
+fn render_event_detail(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let Some(detail) = app.event_detail.clone() else {
+        let msg = if app.is_loading {
+            locale.t(TextKey::StatusLoading)
+        } else {
+            locale.t(TextKey::MsgNoData)
+        };
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(theme.border())
+            .style(theme.base())
+            .title(Span::styled(
+                format!(" {} ", locale.t(TextKey::TitleEventDetail)),
+                theme.brand_title(),
+            ));
+        frame.render_widget(Paragraph::new(format!(" {msg}")).block(block), area);
+        return;
+    };
+
+    let (main_area, side_area) = split_main_and_side(area);
+    render_event_sessions(frame, main_area, app, &detail);
+
+    if let Some(side) = side_area {
+        render_event_side_panel(frame, side, app, &detail);
+    }
+}
+
+fn render_event_sessions(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    detail: &EventDetail,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(4), Constraint::Min(6)])
+        .split(area);
+
+    let flag = detail
+        .event
+        .flag_emoji
+        .as_deref()
+        .map_or_else(String::new, |f| format!("{f} "));
+    let header_lines = vec![
+        Line::from(Span::styled(
+            format!(
+                " {flag}{} ({}) — {} {}",
+                detail.event.name,
+                detail.event.short_name,
+                detail.category_name,
+                detail.season_year
+            ),
+            theme.brand_title(),
+        )),
+        Line::from(Span::styled(
+            format!(
+                " {} • {}",
+                detail.event.circuit_name,
+                locale.t(detail.weekend_format.label_key())
+            ),
+            theme.muted(),
+        )),
+    ];
+    let banner = Paragraph::new(header_lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base()),
+        )
+        .style(theme.base());
+    frame.render_widget(banner, layout[0]);
+
+    let header = Row::new([
+        Cell::from(locale.t(TextKey::ColSession)),
+        Cell::from(locale.t(TextKey::ColStatus)),
+        Cell::from(locale.t(TextKey::ColConditions)),
+        Cell::from("NOTES"),
+    ])
+    .style(theme.table_header());
+
+    let rows: Vec<Row<'_>> = detail
+        .sessions
+        .iter()
+        .map(|s| build_event_session_row(app, s))
+        .collect();
+
+    let widths = [
+        Constraint::Length(8),
+        Constraint::Length(11),
+        Constraint::Min(28),
+        Constraint::Min(18),
+    ];
+
+    let table = Table::new(rows, widths)
+        .header(header)
+        .row_highlight_style(theme.selected_row())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base())
+                .title(Span::styled(
+                    format!(" {} ", locale.t(TextKey::TitleEventDetail)),
+                    theme.brand_title(),
+                )),
+        )
+        .style(theme.base());
+    frame.render_stateful_widget(table, layout[1], &mut app.event_sessions_table);
+}
+
+fn build_event_session_row<'a>(
+    app: &TuiApp,
+    s: &'a gpterm_core::domain::SessionSummary,
+) -> Row<'a> {
+    let theme = app.theme;
+    let cond = s
+        .weather
+        .as_ref()
+        .filter(|w| !w.is_empty())
+        .map(gpterm_core::TrackWeather::compact_summary)
+        .or_else(|| s.conditions.clone())
+        .unwrap_or_else(|| "-".to_owned());
+
+    let mut notes = Vec::new();
+    if let Some(target) = s.grid_target {
+        let lbl = match target {
+            GridTarget::UnifiedSprintAndGrandPrix => "Sprint + GP Grid",
+            GridTarget::SprintOnly => "Sprint Grid",
+            GridTarget::GrandPrixOnly => "GP Grid",
+        };
+        notes.push(lbl.to_owned());
+    }
+    if let Some(cut) = &s.qualifying_cutoff {
+        notes.push(format!(
+            "Top {} → {}",
+            cut.direct_advancers, cut.target_phase
+        ));
+    }
+    let notes_str = if notes.is_empty() {
+        "-".to_owned()
+    } else {
+        notes.join(" • ")
+    };
+
+    Row::new([
+        Cell::from(Span::styled(s.short_label.clone(), theme.brand_title())),
+        Cell::from(s.status.as_deref().unwrap_or("-")),
+        Cell::from(cond),
+        Cell::from(Span::styled(notes_str, theme.cutoff_line())),
+    ])
+}
+
+fn render_event_side_panel(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    detail: &EventDetail,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme.border())
+        .style(theme.base())
+        .title(Span::styled(
+            format!(" {} ", locale.t(TextKey::PanelDetails)),
+            theme.table_header(),
+        ));
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
+        .split(inner);
+
+    render_image_box(
+        frame,
+        sections[0],
+        app,
+        detail.circuit_image_url.as_deref(),
+        &detail.event.circuit_name,
+    );
+
+    let idx = app.event_sessions_table.selected().unwrap_or(0);
+    let active_weather = detail
+        .sessions
+        .get(idx)
+        .and_then(|s| s.weather.as_ref())
+        .filter(|w| !w.is_empty())
+        .or_else(|| {
+            detail
+                .sessions
+                .iter()
+                .rev()
+                .find_map(|s| s.weather.as_ref().filter(|w| !w.is_empty()))
+        });
+
+    let mut lines = Vec::new();
+    if let Some(weather) = active_weather {
+        lines.extend(weather_detail_lines(app, weather));
+        lines.push(Line::default());
+    }
+
+    if !detail.starting_grid.is_empty() {
+        lines.push(Line::from(Span::styled(
+            locale.t(TextKey::TitleStartingGrid),
+            theme.table_header(),
+        )));
+        for g in detail.starting_grid.iter().take(6) {
+            let flag = g
+                .flag_emoji
+                .as_deref()
+                .map_or_else(String::new, |f| format!("{f} "));
+            lines.push(Line::from(vec![
+                Span::styled(format!(" {:>2}. ", g.position), theme.muted()),
+                Span::styled("▎", theme.official_accent(g.color)),
+                Span::raw(format!("{flag}{}", g.rider_name)),
+            ]));
+        }
+    }
+
+    let info = Paragraph::new(lines)
+        .style(theme.base())
+        .wrap(Wrap { trim: true });
+    frame.render_widget(info, sections[1]);
+}
+
+fn render_session_classification(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let Some(cls) = app.session_classification.clone() else {
+        let msg = if app.is_loading {
+            locale.t(TextKey::StatusLoading)
+        } else {
+            locale.t(TextKey::MsgNoData)
+        };
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(theme.border())
+            .style(theme.base())
+            .title(Span::styled(
+                format!(" {} ", locale.t(TextKey::TitleSessionClassification)),
+                theme.brand_title(),
+            ));
+        frame.render_widget(Paragraph::new(format!(" {msg}")).block(block), area);
+        return;
+    };
+
+    let (main_area, side_area) = split_main_and_side(area);
+    render_session_table(frame, main_area, app, &cls);
+
+    if let Some(side) = side_area {
+        render_session_side_panel(frame, side, app, &cls);
+    }
+}
+
+fn render_session_table(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &TuiApp,
+    cls: &SessionClassification,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(4), Constraint::Min(6)])
+        .split(area);
+
+    let weather_line = cls
+        .session
+        .weather
+        .as_ref()
+        .filter(|w| !w.is_empty())
+        .map(gpterm_core::TrackWeather::compact_summary)
+        .or_else(|| cls.session.conditions.clone())
+        .unwrap_or_else(|| locale.t(cls.weekend_format.label_key()).to_owned());
+
+    let banner_lines = vec![
+        Line::from(Span::styled(
+            format!(
+                " {} — {} {} ({}, {})",
+                locale.t(TextKey::TitleSessionClassification),
+                cls.event_name,
+                cls.session.short_label,
+                cls.category_name,
+                cls.season_year
+            ),
+            theme.brand_title(),
+        )),
+        Line::from(Span::styled(format!(" {weather_line}"), theme.muted())),
+    ];
+    let banner = Paragraph::new(banner_lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base()),
+        )
+        .style(theme.base());
+    frame.render_widget(banner, layout[0]);
+
+    let speed_header = match cls.speed_kind {
+        SpeedKind::Average => locale.t(TextKey::ColAvgSpeed),
+        SpeedKind::Top => locale.t(TextKey::ColTopSpeed),
+    };
+
+    let header = Row::new([
+        Cell::from(locale.t(TextKey::ColPos)),
+        Cell::from(locale.t(TextKey::ColNum)),
+        Cell::from(locale.t(TextKey::ColRider)),
+        Cell::from(locale.t(TextKey::ColTeam)),
+        Cell::from(locale.t(TextKey::ColTime)),
+        Cell::from(locale.t(TextKey::ColGap)),
+        Cell::from(locale.t(TextKey::ColLaps)),
+        Cell::from(speed_header),
+        Cell::from(locale.t(TextKey::ColPoints)),
+    ])
+    .style(theme.table_header());
+
+    let cutoff_after = cls
+        .session
+        .qualifying_cutoff
+        .as_ref()
+        .map(|c| (usize::from(c.direct_advancers), c.target_phase.as_str()));
+
+    let rows = build_classification_rows(app, cls, cutoff_after);
+
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Length(5),
+        Constraint::Min(21),
+        Constraint::Min(18),
+        Constraint::Length(10),
+        Constraint::Length(8),
+        Constraint::Length(5),
+        Constraint::Length(9),
+        Constraint::Length(4),
+    ];
+
+    // Map logical row selection into visual row index when a cutoff separator precedes it.
+    let mut visual_state = TableState::default();
+    if let Some(sel) = app.session_table.selected() {
+        let adjusted = match cutoff_after {
+            Some((advancers, _)) if sel >= advancers && advancers < cls.rows.len() => sel + 1,
+            _ => sel,
+        };
+        visual_state.select(Some(adjusted));
+    }
+
+    let table = Table::new(rows, widths)
+        .header(header)
+        .row_highlight_style(theme.selected_row())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base()),
+        )
+        .style(theme.base());
+    frame.render_stateful_widget(table, layout[1], &mut visual_state);
+}
+
+fn build_classification_rows<'a>(
+    app: &TuiApp,
+    cls: &'a SessionClassification,
+    cutoff_after: Option<(usize, &str)>,
+) -> Vec<Row<'a>> {
+    let theme = app.theme;
+    let mut rows = Vec::with_capacity(cls.rows.len() + 1);
+    for (idx, row) in cls.rows.iter().enumerate() {
+        let pos = row.position.map_or_else(
+            || row.status.as_deref().unwrap_or("NC").to_owned(),
+            |p| format!("{p:>2}"),
+        );
+        let num = row
+            .rider_number
+            .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
+        let flag = row
+            .flag_emoji
+            .as_deref()
+            .map_or_else(String::new, |f| format!("{f} "));
+        let speed = row
+            .speed_kmh
+            .map_or_else(|| "-".to_owned(), |s| format!("{s:.1}"));
+        let pts = row
+            .points
+            .map_or_else(|| "-".to_owned(), |p| format!("{p:.0}"));
+
+        rows.push(Row::new([
+            Cell::from(pos),
+            Cell::from(Line::from(Span::styled(
+                num,
+                theme.official_badge(row.color),
+            ))),
+            Cell::from(Line::from(vec![
+                Span::styled("▎", theme.official_accent(row.color)),
+                Span::raw(format!("{flag}{}", row.rider_name)),
+            ])),
+            Cell::from(row.team_name.as_deref().unwrap_or("-")),
+            Cell::from(row.time_or_best_lap.as_deref().unwrap_or("-")),
+            Cell::from(row.gap_first.as_deref().unwrap_or("-")),
+            Cell::from(
+                row.total_laps
+                    .map_or_else(|| "-".to_owned(), |l| l.to_string()),
+            ),
+            Cell::from(speed),
+            Cell::from(pts),
+        ]));
+
+        if let Some((advancers, target)) = cutoff_after
+            && idx + 1 == advancers
+            && idx + 1 < cls.rows.len()
+        {
+            let sep = format!("┄┄ Top {advancers} → {target} ┄┄");
+            rows.push(
+                Row::new([
+                    Cell::from("───"),
+                    Cell::from("────"),
+                    Cell::from(Span::styled(sep, theme.cutoff_line())),
+                    Cell::from("──────────────────"),
+                    Cell::from("─────────"),
+                    Cell::from("───────"),
+                    Cell::from("────"),
+                    Cell::from("────────"),
+                    Cell::from("───"),
+                ])
+                .style(theme.cutoff_line()),
+            );
+        }
+    }
+    rows
+}
+
+fn render_session_side_panel(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    cls: &SessionClassification,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme.border())
+        .style(theme.base())
+        .title(Span::styled(
+            format!(" {} ", locale.t(TextKey::PanelDetails)),
+            theme.table_header(),
+        ));
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
+        .split(inner);
+
+    let circuit_url = app
+        .event_detail
+        .as_ref()
+        .and_then(|d| d.circuit_image_url.clone());
+    render_image_box(
+        frame,
+        sections[0],
+        app,
+        circuit_url.as_deref(),
+        &cls.event_name,
+    );
+
+    let mut lines = Vec::new();
+    if let Some(weather) = cls.session.weather.as_ref().filter(|w| !w.is_empty()) {
+        lines.extend(weather_detail_lines(app, weather));
+        lines.push(Line::default());
+    }
+
+    let idx = app.session_table.selected().unwrap_or(0);
+    if let Some(r) = cls.rows.get(idx) {
+        let badge = Span::styled(
+            format!(" #{} ", r.rider_number.unwrap_or(0)),
+            theme.official_badge(r.color),
+        );
+        lines.push(Line::from(vec![
+            badge,
+            Span::raw(format!(" {}", r.rider_name)),
+        ]));
+        if let Some(team) = &r.team_name {
+            lines.push(Line::from(format!("  {team}")));
+        }
+        if let Some(ctor) = &r.constructor_name {
+            lines.push(Line::from(Span::styled(format!("  {ctor}"), theme.muted())));
+        }
+        if let Some(time) = &r.time_or_best_lap {
+            lines.push(Line::from(format!(
+                "  {}: {time}",
+                locale.t(TextKey::ColTime)
+            )));
+        }
+        if let Some(speed) = r.speed_kmh {
+            let lbl = match cls.speed_kind {
+                SpeedKind::Average => locale.t(TextKey::ColAvgSpeed),
+                SpeedKind::Top => locale.t(TextKey::ColTopSpeed),
+            };
+            lines.push(Line::from(format!("  {lbl}: {speed:.1}")));
+        }
+    }
+
+    let details = Paragraph::new(lines)
+        .style(theme.base())
+        .wrap(Wrap { trim: true });
+    frame.render_widget(details, sections[1]);
+}

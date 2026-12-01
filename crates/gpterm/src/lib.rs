@@ -12,9 +12,10 @@ use gpterm_api::{ClientConfig, MotoGpHttpClient};
 use gpterm_core::{AppConfig, DiskCache, MotoGpService};
 
 pub use cli::Cli;
-pub use runner::run_cli;
+pub use runner::{build_tui_options, run_cli};
 
-/// Parses process arguments, loads configuration and disk cache, and executes the requested command.
+/// Parses process arguments, loads configuration and disk cache, and launches either
+/// the interactive Ratatui TUI (default on TTY) or direct stdout CLI formatting.
 pub async fn run_from_env() -> Result<()> {
     let cli = Cli::parse();
     let config = AppConfig::load_or_default()?;
@@ -28,6 +29,12 @@ pub async fn run_from_env() -> Result<()> {
     let service = MotoGpService::new(client, cache, cli.cache_policy());
 
     let is_tty = io::stdout().is_terminal();
+    if !cli.is_explicit_cli_mode(is_tty) {
+        let options = build_tui_options(&cli, &config, is_tty);
+        gpterm_tui::run_tui(service, options).await?;
+        return Ok(());
+    }
+
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
 

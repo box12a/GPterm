@@ -1,10 +1,29 @@
-//! Cross-platform Terminal User Interface frontend for GPterm.
+//! Cross-platform Ratatui Terminal User Interface frontend for GPterm.
 //!
-//! Renders `gpterm-core` state using official MotoGP colors and adaptive image
-//! rendering while keeping all domain logic strictly decoupled inside `gpterm-core`.
+//! Renders UI-agnostic `gpterm-core` domain state with:
+//! - transparent terminal background (`Color::Reset`),
+//! - official MotoGP 24-bit TrueColor team/rider badges (with 256-color and `--no-color` fallbacks),
+//! - full `PNG`/`JPG`/`WebP` and pure-Rust `SVG` (`resvg`) visual asset rendering via `ratatui-image`,
+//! - structured `TrackWeather` cards across Event and Session views,
+//! - keyboard-first navigation without mouse capture so native copy-paste remains intact.
+
+pub mod app;
+pub mod error;
+pub mod images;
+pub mod input;
+pub mod terminal;
+pub mod theme;
+pub mod views;
+
+pub use app::{CalendarDrill, StandingsData, Tab, TuiApp, TuiOptions, run_tui};
+pub use error::{TuiError, TuiResult};
+pub use images::{decode_image_bytes, detect_image_picker};
+pub use input::{TuiCommand, map_key_event};
+pub use theme::{ColorMode, TuiTheme};
+pub use views::render;
 
 /// Returns the display title of the terminal application.
-pub fn app_title() -> &'static str {
+pub const fn app_title() -> &'static str {
     "GPterm"
 }
 

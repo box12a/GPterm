@@ -4,7 +4,7 @@
 
 Designed with a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `gpterm-tui`, `gpterm`), GPterm starts as a fast, faithful Terminal User Interface while keeping all domain logic UI-agnostic for future desktop, tablet, and mobile graphical frontends.
 
-> **Status:** Milestone 2 complete on `develop` — `gpterm-api`, UI-agnostic `gpterm-core` (multi-era GP formats incl. 2027+, official colors/flags, disk cache, EN/FR i18n), and the scriptable `gpterm` CLI (`table` / `json` / `csv`) are implemented and tested. Interactive Ratatui TUI comes next in Milestone 3.
+> **Status:** Milestone 3 complete on `develop` — `gpterm-api`, UI-agnostic `gpterm-core` (multi-era GP formats incl. 2027+, official colors/flags, Track Weather, JSON + binary asset disk cache, EN/FR i18n), the interactive Ratatui TUI (`gpterm-tui` with PNG/JPG/SVG images & transparent terminal theme), and the deep-linking `gpterm` CLI (`table` / `json` / `csv`) are implemented and tested. Broadcast Delay Sync, Session Recording/Replay, Charts & Alerts come next in Milestone 4.
 
 ---
 
@@ -30,6 +30,7 @@ Designed with a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `
 ## Documentation
 
 - [Documentation Index](docs/README.md)
+- [TUI Guide](docs/tui-guide.md)
 - [CLI Reference](docs/cli-reference.md)
 - [ADR-0001: Modular Workspace Architecture](docs/adr/0001-modular-workspace-architecture.md)
 - [ADR-0002: Multi-Era Grand Prix Weekend Formats](docs/adr/0002-multi-era-weekend-formats.md)

@@ -22,5 +22,5 @@ Welcome to the GPterm documentation hub. All technical documentation is maintain
 
 ## User Guides
 
+- [TUI Guide](tui-guide.md) — Interactive Ratatui views, keyboard shortcuts, CLI deep-linking, Track Weather, and Kitty/Sixel/iTerm2/Halfblocks image rendering.
 - [CLI Reference](cli-reference.md) — Subcommands, global flags (`--cli`, `--json`, `--format`, `--lang`, `--offline`, `--refresh`), piping, and `config.toml`.
-- `tui-guide.md` *(Planned — Milestone 3)* — Keybindings, views, broadcast delay sync, replay controls, and terminal image support.

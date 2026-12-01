@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#011] Implement interactive Ratatui TUI, PNG/SVG image pipeline, TrackWeather panels, and CLI deep-linking
+
+- **Timestamp (UTC)**: 2026-12-01T21:35:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-ratatui-and-deep-link`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#011`
+
+### Summary
+Implemented `gpterm-tui` (Ratatui + Crossterm + `ratatui-image` + pure-Rust `resvg` SVG rasterizer), transparent terminal theme with official 24-bit MotoGP colors, 5 tabs + drill-down with `TrackWeather` cards and 2027+ qualifying cutoffs, default CLI -> TUI deep-linking in `gpterm`, deterministic `TestBackend` & image decoding tests, and `docs/tui-guide.md`.
+
+### Files Changed
+- `[MOD]` `Cargo.toml`, `Cargo.lock`, `crates/gpterm-tui/Cargo.toml`, `crates/gpterm-tui/src/lib.rs`, `crates/gpterm/src/{lib,runner}.rs`, `crates/gpterm/tests/cli.rs`, `docs/README.md`, `README.md`
+- `[NEW]` `crates/gpterm-tui/src/{app,error,images,input,terminal,theme}.rs`, `crates/gpterm-tui/src/views/{mod,live,standings,calendar,riders,teams,help}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (35 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- Next: Milestone 4 (Broadcast Delay Sync, JSONL live recording & local replay, terminal charts, and alerts) branched from `develop`.
+
+---
+
 ## [2026-12#010] Add binary visual asset disk cache, structured `TrackWeather`, and TUI i18n keys
 
 - **Timestamp (UTC)**: 2026-12-01T21:20:00Z
@@ -211,36 +234,3 @@ Documented multi-era MotoGP Grand Prix weekend formats (historical pre-2023, 202
 
 ### Known Issues & Follow-ups
 - Next: `feat/api-pulselive-client` from `develop` to verify live Pulselive API schemas, capture fixtures, and implement `gpterm-api`.
-
----
-
-## [2026-12#001] Bootstrap multi-agent workspace, Git Flow rules, Rust standards, and architecture docs
-
-- **Timestamp (UTC)**: 2026-12-01T18:50:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `main` *(initial repository bootstrap before branching `develop`)*
-- **Scope**: `agents`
-- **Commit**: Linked via `Journal-Ref: 2026-12#001`
-
-### Summary
-Initialized the GPterm Git repository on `main`, established the multi-agent governance structure (`AGENTS.md`, `.agents/`, `CLAUDE.md`, `.cursor/rules/gpterm.mdc`), defined lightweight Git Flow branching rules and Conventional Commits with journal traceability, documented strict Rust Edition 2024 / RFC 430 / Rust API Guidelines engineering standards, created the product specification, hexagonal workspace blueprint, and initial MotoGP Pulselive API registry, and added dual `MIT OR Apache-2.0` licensing.
-
-### Files Changed
-- `[MOD]` `.gitignore`, `README.md`
-- `[NEW]` `LICENSE-MIT`, `LICENSE-APACHE`, `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/gpterm.mdc`
-- `[NEW]` `.agents/rules/{commits-and-git,journal-protocol,rust-engineering}.md`
-- `[NEW]` `.agents/context/{product-spec,architecture,api-reference}.md`
-- `[NEW]` `.agents/skills/{agent-workflow,motogp-api-discovery,rust-feature-dod}/SKILL.md`
-- `[NEW]` `.agents/journal/{TEMPLATE,2026-12,LATEST}.md`
-- `[NEW]` `docs/README.md`, `docs/adr/0001-modular-workspace-architecture.md`
-
-### Key Decisions & API Quirks
-- Single source of truth in `AGENTS.md` + `.agents/` with thin pointers for Claude Code and Cursor.
-- Lightweight Git Flow: `main` human-gated, `develop` integration, short-lived branches merged with `--no-ff`.
-- `/skills/system/` preserved and ignored in `.gitignore`.
-
-### Verification
-- `git init -b main`, structural/size/frontmatter validation, initial commit on `main`, and `develop` branch creation -> PASS
-
-### Known Issues & Follow-ups
-- Next: Stage 2 / Milestone 1 (Cargo workspace + `gpterm-api`) branched from `develop`.

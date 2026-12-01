@@ -11,6 +11,16 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+crossterm.workspace = true
+gpterm-api.workspace = true
 gpterm-core.workspace = true
+image.workspace = true
+ratatui.workspace = true
+ratatui-image.workspace = true
+resvg.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

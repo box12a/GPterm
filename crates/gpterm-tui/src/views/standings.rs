@@ -1,0 +1,433 @@
+//! Championship Standings view (`Tab::Standings`) with sub-tabs:
+//! Riders | BMW M Award | Teams | Constructors.
+
+use gpterm_core::{StandingsKind, TextKey};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Tabs, Wrap};
+
+use crate::app::{StandingsData, TuiApp};
+use crate::views::split_main_and_side;
+
+const SUB_TABS: [(StandingsKind, TextKey); 4] = [
+    (StandingsKind::Riders, TextKey::SubTabRiders),
+    (StandingsKind::BmwAward, TextKey::SubTabBmwAward),
+    (StandingsKind::Teams, TextKey::SubTabTeams),
+    (StandingsKind::Constructors, TextKey::SubTabConstructors),
+];
+
+/// Renders the Standings tab and its sub-tab strip.
+pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(6)])
+        .split(area);
+
+    render_sub_tabs(frame, vertical[0], app);
+
+    let (main_area, side_area) = split_main_and_side(vertical[1]);
+    render_standings_table(frame, main_area, app);
+
+    if let Some(side) = side_area {
+        render_side_panel(frame, side, app);
+    }
+}
+
+fn render_sub_tabs(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let titles: Vec<Line<'_>> = SUB_TABS
+        .iter()
+        .map(|(_, key)| Line::from(format!(" {} ", locale.t(*key))))
+        .collect();
+    let selected = SUB_TABS
+        .iter()
+        .position(|(k, _)| *k == app.standings_kind)
+        .unwrap_or(0);
+
+    let tabs = Tabs::new(titles)
+        .select(selected)
+        .style(theme.base().patch(theme.inactive_tab()))
+        .highlight_style(theme.active_sub_tab())
+        .divider(Span::styled("│", theme.muted()))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base()),
+        );
+    frame.render_widget(tabs, area);
+}
+
+fn render_standings_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let Some(data) = app.standings.clone() else {
+        let msg = if app.is_loading {
+            locale.t(TextKey::StatusLoading)
+        } else {
+            locale.t(TextKey::MsgNoData)
+        };
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(theme.border())
+            .style(theme.base());
+        frame.render_widget(Paragraph::new(format!(" {msg}")).block(block), area);
+        return;
+    };
+
+    match data {
+        StandingsData::Riders(standings) => render_riders_table(frame, area, app, &standings),
+        StandingsData::BmwAward(standings) => render_bmw_table(frame, area, app, &standings),
+        StandingsData::Teams(group) | StandingsData::Constructors(group) => {
+            render_group_table(frame, area, app, &group);
+        }
+    }
+}
+
+fn render_riders_table(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    standings: &gpterm_core::domain::RiderStandings,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let title = format!(
+        " {} — {} ({}) ",
+        locale.t(TextKey::TitleRidersStandings),
+        standings.category_name,
+        standings.season_year
+    );
+    let header = Row::new([
+        Cell::from(locale.t(TextKey::ColPos)),
+        Cell::from(locale.t(TextKey::ColNum)),
+        Cell::from(locale.t(TextKey::ColRider)),
+        Cell::from(locale.t(TextKey::ColTeam)),
+        Cell::from(locale.t(TextKey::ColPoints)),
+        Cell::from(locale.t(TextKey::ColWins)),
+        Cell::from(locale.t(TextKey::ColSprintWins)),
+        Cell::from(locale.t(TextKey::ColPodiums)),
+    ])
+    .style(theme.table_header());
+
+    let rows: Vec<Row<'_>> = standings
+        .rows
+        .iter()
+        .map(|r| {
+            let num = r
+                .rider_number
+                .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
+            let flag = r
+                .flag_emoji
+                .as_deref()
+                .map_or_else(String::new, |f| format!("{f} "));
+            Row::new([
+                Cell::from(format!("{:>2}", r.position)),
+                Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
+                Cell::from(Line::from(vec![
+                    Span::styled("▎", theme.official_accent(r.color)),
+                    Span::raw(format!("{flag}{}", r.rider_name)),
+                ])),
+                Cell::from(r.team_name.as_deref().unwrap_or("-")),
+                Cell::from(format_points(r.points)),
+                Cell::from(r.race_wins.to_string()),
+                Cell::from(r.sprint_wins.to_string()),
+                Cell::from(r.podiums.to_string()),
+            ])
+        })
+        .collect();
+
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Length(5),
+        Constraint::Min(22),
+        Constraint::Min(20),
+        Constraint::Length(6),
+        Constraint::Length(5),
+        Constraint::Length(6),
+        Constraint::Length(5),
+    ];
+
+    let table = Table::new(rows, widths)
+        .header(header)
+        .row_highlight_style(theme.selected_row())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base())
+                .title(Span::styled(title, theme.brand_title())),
+        )
+        .style(theme.base());
+    frame.render_stateful_widget(table, area, &mut app.standings_table);
+}
+
+fn render_bmw_table(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    standings: &gpterm_core::domain::BmwAwardStandings,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let title = format!(
+        " {} ({}) ",
+        locale.t(TextKey::TitleBmwAward),
+        standings.season_year
+    );
+    let header = Row::new([
+        Cell::from(locale.t(TextKey::ColPos)),
+        Cell::from(locale.t(TextKey::ColNum)),
+        Cell::from(locale.t(TextKey::ColRider)),
+        Cell::from(locale.t(TextKey::ColTeam)),
+        Cell::from(locale.t(TextKey::ColConstructor)),
+        Cell::from(locale.t(TextKey::ColPoints)),
+    ])
+    .style(theme.table_header());
+
+    let rows: Vec<Row<'_>> = standings
+        .rows
+        .iter()
+        .map(|r| {
+            let num = r
+                .rider_number
+                .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
+            let flag = r
+                .flag_emoji
+                .as_deref()
+                .map_or_else(String::new, |f| format!("{f} "));
+            Row::new([
+                Cell::from(format!("{:>2}", r.position)),
+                Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
+                Cell::from(Line::from(vec![
+                    Span::styled("▎", theme.official_accent(r.color)),
+                    Span::raw(format!("{flag}{}", r.rider_name)),
+                ])),
+                Cell::from(r.team_name.as_deref().unwrap_or("-")),
+                Cell::from(r.constructor_name.as_deref().unwrap_or("-")),
+                Cell::from(format_points(r.points)),
+            ])
+        })
+        .collect();
+
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Length(5),
+        Constraint::Min(22),
+        Constraint::Min(20),
+        Constraint::Length(12),
+        Constraint::Length(6),
+    ];
+
+    let table = Table::new(rows, widths)
+        .header(header)
+        .row_highlight_style(theme.selected_row())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base())
+                .title(Span::styled(title, theme.brand_title())),
+        )
+        .style(theme.base());
+    frame.render_stateful_widget(table, area, &mut app.standings_table);
+}
+
+fn render_group_table(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    group: &gpterm_core::domain::GroupStandings,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let title_key = if app.standings_kind == StandingsKind::Teams {
+        TextKey::TitleTeamsStandings
+    } else {
+        TextKey::TitleConstructorsStandings
+    };
+    let title = format!(
+        " {} — {} ({}) ",
+        locale.t(title_key),
+        group.category_name,
+        group.season_year
+    );
+    let header = Row::new([
+        Cell::from(locale.t(TextKey::ColPos)),
+        Cell::from(locale.t(TextKey::ColTeam)),
+        Cell::from(locale.t(TextKey::ColConstructor)),
+        Cell::from(locale.t(TextKey::ColPoints)),
+        Cell::from(locale.t(TextKey::ColWins)),
+        Cell::from(locale.t(TextKey::ColSprintWins)),
+    ])
+    .style(theme.table_header());
+
+    let rows: Vec<Row<'_>> = group
+        .rows
+        .iter()
+        .map(|r| {
+            Row::new([
+                Cell::from(format!("{:>2}", r.position)),
+                Cell::from(Line::from(vec![
+                    Span::styled("██ ", theme.official_accent(r.color)),
+                    Span::raw(r.name.clone()),
+                ])),
+                Cell::from(r.subtitle.as_deref().unwrap_or("-")),
+                Cell::from(format_points(r.points)),
+                Cell::from(r.race_wins.to_string()),
+                Cell::from(r.sprint_wins.to_string()),
+            ])
+        })
+        .collect();
+
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Min(26),
+        Constraint::Length(14),
+        Constraint::Length(7),
+        Constraint::Length(6),
+        Constraint::Length(6),
+    ];
+
+    let table = Table::new(rows, widths)
+        .header(header)
+        .row_highlight_style(theme.selected_row())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base())
+                .title(Span::styled(title, theme.brand_title())),
+        )
+        .style(theme.base());
+    frame.render_stateful_widget(table, area, &mut app.standings_table);
+}
+
+fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let lines = build_standings_side_lines(app);
+
+    let paragraph = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base())
+                .title(Span::styled(
+                    format!(" {} ", locale.t(TextKey::PanelDetails)),
+                    theme.table_header(),
+                )),
+        )
+        .style(theme.base())
+        .wrap(Wrap { trim: true });
+
+    frame.render_widget(paragraph, area);
+}
+
+fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
+    let locale = app.locale;
+    let theme = app.theme;
+    let idx = app.standings_table.selected().unwrap_or(0);
+    let mut lines = Vec::new();
+
+    match &app.standings {
+        Some(StandingsData::Riders(s)) => {
+            if let Some(r) = s.rows.get(idx) {
+                let badge = Span::styled(
+                    format!(" #{} ", r.rider_number.unwrap_or(0)),
+                    theme.official_badge(r.color),
+                );
+                lines.push(Line::from(vec![
+                    badge,
+                    Span::raw(format!(" {}", r.rider_name)),
+                ]));
+                lines.push(Line::default());
+                if let Some(team) = &r.team_name {
+                    lines.push(Line::from(format!(
+                        "  {}: {team}",
+                        locale.t(TextKey::ColTeam)
+                    )));
+                }
+                if let Some(bike) = &r.constructor_name {
+                    lines.push(Line::from(format!(
+                        "  {}: {bike}",
+                        locale.t(TextKey::ColConstructor)
+                    )));
+                }
+                lines.push(Line::from(format!(
+                    "  {}: {}",
+                    locale.t(TextKey::ColPoints),
+                    format_points(r.points)
+                )));
+                lines.push(Line::from(format!(
+                    "  {}: {}  |  {}: {}  |  {}: {}",
+                    locale.t(TextKey::ColWins),
+                    r.race_wins,
+                    locale.t(TextKey::ColSprintWins),
+                    r.sprint_wins,
+                    locale.t(TextKey::ColPodiums),
+                    r.podiums
+                )));
+            }
+        }
+        Some(StandingsData::BmwAward(s)) => {
+            if let Some(r) = s.rows.get(idx) {
+                let badge = Span::styled(
+                    format!(" #{} ", r.rider_number.unwrap_or(0)),
+                    theme.official_badge(r.color),
+                );
+                lines.push(Line::from(vec![
+                    badge,
+                    Span::raw(format!(" {}", r.rider_name)),
+                ]));
+                lines.push(Line::default());
+                if let Some(team) = &r.team_name {
+                    lines.push(Line::from(format!("  {team}")));
+                }
+                lines.push(Line::from(format!(
+                    "  {}: {}",
+                    locale.t(TextKey::ColPoints),
+                    format_points(r.points)
+                )));
+            }
+        }
+        Some(StandingsData::Teams(g) | StandingsData::Constructors(g)) => {
+            if let Some(r) = g.rows.get(idx) {
+                lines.push(Line::from(vec![
+                    Span::styled("██ ", theme.official_accent(r.color)),
+                    Span::styled(r.name.clone(), theme.brand_title()),
+                ]));
+                if let Some(sub) = &r.subtitle {
+                    lines.push(Line::from(format!("  {sub}")));
+                }
+                lines.push(Line::from(format!(
+                    "  {}: {}",
+                    locale.t(TextKey::ColPoints),
+                    format_points(r.points)
+                )));
+            }
+            if g.is_derived {
+                lines.push(Line::default());
+                lines.push(Line::from(Span::styled(
+                    locale.t(TextKey::NoteDerivedStandings),
+                    theme.muted(),
+                )));
+            }
+        }
+        None => lines.push(Line::from(locale.t(TextKey::MsgNoData))),
+    }
+    lines
+}
+
+fn format_points(points: f64) -> String {
+    if (points - points.round()).abs() < f64::EPSILON {
+        format!("{points:.0}")
+    } else {
+        format!("{points:.1}")
+    }
+}
