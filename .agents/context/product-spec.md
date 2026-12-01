@@ -23,15 +23,27 @@ Inspiration projects (adapted natively to MotoGP's API and culture):
 - Default selection: **MotoGP** (premier class), with seamless switching to **Moto2**, **Moto3**, **MotoE**, Red Bull Rookies, Talent Cups, and any historical or special category returned by the API.
 
 ### Session Types
-Support every session type returned by the API, including:
+Support every session type returned by the API without hardcoding a closed list, including:
 - Free Practice (`FP1`, `FP2`, `FP3`, `FP4` in historical seasons)
 - Practice (`PR`)
-- Qualifying (`Q1`, `Q2`, combined qualifying)
+- Qualifying (`Q1`, `Q2`, combined qualifying, legacy single `QP`)
+- **Sprint Qualifying** (`SQ` / `SPQ` — introduced in the 2027 weekend format to set the Sprint grid separately)
 - Sprint Race (`SPR`)
-- WarmUp (`WUP`)
-- Grand Prix Race (`RAC`)
+- WarmUp (`WUP` — historical & 2023–2026 seasons; removed for MotoGP in 2027+)
+- Pit Lane Sighting Laps (2027+ Sunday pre-GP shakedown window)
+- Grand Prix Race (`RAC`, plus multi-race classes such as MotoE `RAC1`/`RAC2`)
 - Pre-Season & Post-Season Official Tests (`TEST`, day-by-day test sessions)
-- Any additional/newly discovered session shortnames.
+- Any unknown or future session shortname (preserved verbatim so future regulation changes never break the app).
+
+### Grand Prix Weekend Formats (Historical, Current & 2027+)
+GPterm must natively adapt its weekend schedules, qualifying cutoff lines, and starting grid displays across all eras:
+- **Historical Pre-2013 & 2013–2022**: Single qualifying (pre-2013) or `FP1–FP3` (combined top 10 -> `Q2`), `FP4`, `Q1` (top 2 -> `Q2`), `Q2`, `WUP`, `RAC` (no Sprint).
+- **Sprint Era v1 (2023–2026)**: Friday `FP1` + `PR` (top 10 -> `Q2`); Saturday `FP2`, `Q1` (top 2 -> `Q2`), `Q2` (**unified grid** for both Sprint and Grand Prix), `SPR`; Sunday `WUP` + `RAC`.
+- **Sprint Era v2 (2027+ / 850cc Regulations)**:
+  - **Friday**: `FP1` (45 min), `FP2` (30 min, non-qualifying), and dedicated **Sprint Qualifying** (15 min, all riders -> **sets Saturday's Tissot Sprint grid only**).
+  - **Saturday**: `FP3` (20 min), **GP Qualifying** (`Q1` 15 min with **all riders**, top 12 advance -> `Q2` 15 min -> **sets Sunday's Grand Prix grid only**), and the **Tissot Sprint**.
+  - **Sunday**: Support races (`Moto3`, `Moto2`), **no MotoGP WarmUp** (replaced by 10-minute Pit Lane Sighting Laps), followed by the **MotoGP Grand Prix**.
+- **Other Classes & Future Changes**: Moto2/Moto3 (no Sprint), MotoE (double races), Pre/Post-Season Tests, and any post-2027 format changes handled dynamically from API session lists.
 
 ### Data Domains Beyond Live Timing
 1. **Seasons & Calendars**: Browse any historical or current season calendar, Grand Prix weekends, session schedules (local track time + user local timezone), circuit details, and weather/track metadata.
