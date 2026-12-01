@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use gpterm_api::Etag;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -22,6 +23,39 @@ pub const CURRENT_SEASON_TTL: Duration = Duration::from_secs(5 * 60);
 
 /// Default TTL for season/category metadata lists (6 hours).
 pub const METADATA_TTL: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Default TTL for downloaded official visual assets (flags, circuit layouts, portraits: 30 days).
+pub const ASSET_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Cached binary visual asset (PNG, JPG, SVG) stored under `cache_dir()/assets/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedAsset {
+    /// Raw asset bytes.
+    pub bytes: Vec<u8>,
+    /// Optional MIME content type reported by the upstream asset server.
+    pub content_type: Option<String>,
+    /// Optional `ETag` used for `If-None-Match` conditional revalidation.
+    pub etag: Option<Etag>,
+}
+
+/// Result of looking up a binary visual asset in [`DiskCache`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssetCacheLookup {
+    /// Asset is present on disk and fresh according to TTL/policy.
+    Fresh(CachedAsset),
+    /// Asset is present on disk but expired; its `etag` can be used for `304 Not Modified` revalidation.
+    Stale(CachedAsset),
+    /// No cached copy exists on disk.
+    Miss,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct AssetMeta {
+    cached_at: DateTime<Utc>,
+    url: String,
+    content_type: Option<String>,
+    etag: Option<Etag>,
+}
 
 /// Caching strategy requested by the caller or CLI flags.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -171,6 +205,115 @@ impl DiskCache {
         Ok(())
     }
 
+    /// Looks up a binary visual asset (`PNG`, `JPG`, `SVG`) in `cache_dir()/assets/`.
+    pub fn read_asset(
+        &self,
+        url: &str,
+        ttl: Duration,
+        policy: CachePolicy,
+    ) -> CoreResult<AssetCacheLookup> {
+        let (bin_path, meta_path) = self.asset_paths(url);
+        if !bin_path.exists() || !meta_path.exists() {
+            return Ok(AssetCacheLookup::Miss);
+        }
+
+        let meta_raw = fs::read_to_string(&meta_path).map_err(|source| CoreError::Io {
+            path: meta_path.clone(),
+            source,
+        })?;
+        let Ok(meta) = serde_json::from_str::<AssetMeta>(&meta_raw) else {
+            return Ok(AssetCacheLookup::Miss);
+        };
+        let bytes = fs::read(&bin_path).map_err(|source| CoreError::Io {
+            path: bin_path,
+            source,
+        })?;
+        let asset = CachedAsset {
+            bytes,
+            content_type: meta.content_type,
+            etag: meta.etag,
+        };
+
+        if policy == CachePolicy::ForceRefresh {
+            return Ok(AssetCacheLookup::Stale(asset));
+        }
+        if policy == CachePolicy::OfflineOnly {
+            return Ok(AssetCacheLookup::Fresh(asset));
+        }
+
+        let age = Utc::now()
+            .signed_duration_since(meta.cached_at)
+            .to_std()
+            .unwrap_or(Duration::ZERO);
+        if age <= ttl {
+            Ok(AssetCacheLookup::Fresh(asset))
+        } else {
+            Ok(AssetCacheLookup::Stale(asset))
+        }
+    }
+
+    /// Writes a binary visual asset and its metadata sidecar into `cache_dir()/assets/`.
+    pub fn write_asset(&self, url: &str, asset: &CachedAsset) -> CoreResult<()> {
+        let (bin_path, meta_path) = self.asset_paths(url);
+        if let Some(parent) = bin_path.parent() {
+            fs::create_dir_all(parent).map_err(|source| CoreError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+
+        let tmp_bin = bin_path.with_extension("bin.tmp");
+        fs::write(&tmp_bin, &asset.bytes).map_err(|source| CoreError::Io {
+            path: tmp_bin.clone(),
+            source,
+        })?;
+        fs::rename(&tmp_bin, &bin_path).map_err(|source| CoreError::Io {
+            path: bin_path,
+            source,
+        })?;
+
+        let meta = AssetMeta {
+            cached_at: Utc::now(),
+            url: url.to_owned(),
+            content_type: asset.content_type.clone(),
+            etag: asset.etag.clone(),
+        };
+        let encoded_meta = serde_json::to_vec(&meta)?;
+        let tmp_meta = meta_path.with_extension("meta.tmp");
+        fs::write(&tmp_meta, encoded_meta).map_err(|source| CoreError::Io {
+            path: tmp_meta.clone(),
+            source,
+        })?;
+        fs::rename(&tmp_meta, &meta_path).map_err(|source| CoreError::Io {
+            path: meta_path,
+            source,
+        })?;
+        Ok(())
+    }
+
+    /// Refreshes the cached timestamp of an existing asset after a `304 Not Modified` response.
+    pub fn touch_asset(&self, url: &str, asset: &CachedAsset) -> CoreResult<()> {
+        let (_, meta_path) = self.asset_paths(url);
+        if let Some(parent) = meta_path.parent() {
+            fs::create_dir_all(parent).map_err(|source| CoreError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+        let meta = AssetMeta {
+            cached_at: Utc::now(),
+            url: url.to_owned(),
+            content_type: asset.content_type.clone(),
+            etag: asset.etag.clone(),
+        };
+        let encoded = serde_json::to_vec(&meta)?;
+        fs::write(&meta_path, encoded).map_err(|source| CoreError::Io {
+            path: meta_path,
+            source,
+        })?;
+        Ok(())
+    }
+
     /// Collects current entry count and total byte size across all cached subdirectories.
     pub fn info(&self) -> CoreResult<CacheStats> {
         let mut entry_count = 0_usize;
@@ -204,13 +347,27 @@ impl DiskCache {
     }
 
     fn entry_path(&self, namespace: &str, key: &str) -> PathBuf {
-        let digest = Sha256::digest(key.as_bytes());
-        let mut hex = String::with_capacity(64);
-        for byte in digest {
-            let _ = write!(&mut hex, "{byte:02x}");
-        }
+        let hex = sha256_hex(key);
         self.root_dir.join(namespace).join(format!("{hex}.json"))
     }
+
+    fn asset_paths(&self, url: &str) -> (PathBuf, PathBuf) {
+        let hex = sha256_hex(url);
+        let dir = self.root_dir.join("assets");
+        (
+            dir.join(format!("{hex}.bin")),
+            dir.join(format!("{hex}.meta.json")),
+        )
+    }
+}
+
+fn sha256_hex(input: &str) -> String {
+    let digest = Sha256::digest(input.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
 }
 
 fn walk_stats(dir: &Path, count: &mut usize, bytes: &mut u64) -> CoreResult<()> {

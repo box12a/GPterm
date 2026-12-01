@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#010] Add binary visual asset disk cache, structured `TrackWeather`, and TUI i18n keys
+
+- **Timestamp (UTC)**: 2026-12-01T21:20:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/core-asset-cache-and-tui-i18n`
+- **Scope**: `core`
+- **Commit**: Linked via `Journal-Ref: 2026-12#010`
+
+### Summary
+Added binary disk caching for official MotoGP visual assets (`PNG`/`JPG`/`SVG` + `ETag` `304`), structured `TrackWeather` (sky, track surface, air/asphalt temps, humidity, icon), and all `en`/`fr` TUI & weather i18n keys in `gpterm-core`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/Cargo.toml`, `crates/gpterm-core/src/{cache/mod.rs,domain/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-core/tests/core_tests.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (28 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- Next: `feat/tui-ratatui-and-deep-link` from `develop`.
+
+---
+
 ## [2026-12#009] Parse test `fastest_lap`, label `AVG KM/H` vs `TOP KM/H`, and normalize `DNF` status codes
 
 - **Timestamp (UTC)**: 2026-12-01T20:47:00Z

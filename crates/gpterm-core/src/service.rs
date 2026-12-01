@@ -12,18 +12,21 @@ use gpterm_api::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsEventDto, ResultsSessionDto,
     SessionClassificationResponseDto, StandingsResponseDto,
 };
-use gpterm_api::{CategoryUuid, MotoGpClient, SeasonYear};
+use gpterm_api::{CategoryUuid, ConditionalResponse, MotoGpClient, SeasonYear};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tracing::debug;
 
 use crate::assets::{OfficialColorPair, flag_emoji_from_iso};
-use crate::cache::{CURRENT_SEASON_TTL, CachePolicy, DiskCache, HISTORICAL_TTL, METADATA_TTL};
+use crate::cache::{
+    ASSET_TTL, AssetCacheLookup, CURRENT_SEASON_TTL, CachePolicy, CachedAsset, DiskCache,
+    HISTORICAL_TTL, METADATA_TTL,
+};
 use crate::domain::{
     BmwAwardRow, BmwAwardStandings, Category, ClassificationRow, EventDetail, EventSummary,
     GridEntry, GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot, RiderProfile,
     RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary, SpeedKind,
-    TeamProfile, WeekendFormat, normalize_classification_status,
+    TeamProfile, TrackWeather, WeekendFormat, normalize_classification_status,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -170,6 +173,53 @@ impl<C: MotoGpClient> MotoGpService<C> {
     /// Returns a reference to the configured [`DiskCache`].
     pub const fn cache(&self) -> &DiskCache {
         &self.cache
+    }
+
+    /// Downloads and caches an official MotoGP visual asset (`PNG`, `JPG`, `SVG`) with `ETag` revalidation.
+    pub async fn fetch_asset_cached(&self, url: &str) -> CoreResult<CachedAsset> {
+        let stale = match self.cache.read_asset(url, ASSET_TTL, self.policy)? {
+            AssetCacheLookup::Fresh(asset) => return Ok(asset),
+            AssetCacheLookup::Stale(asset) => Some(asset),
+            AssetCacheLookup::Miss => None,
+        };
+
+        if self.policy == CachePolicy::OfflineOnly {
+            return stale.ok_or_else(|| CoreError::OfflineCacheMiss {
+                key: url.to_owned(),
+            });
+        }
+
+        let if_none_match = stale.as_ref().and_then(|s| s.etag.as_ref());
+        match self.client.fetch_asset(url, if_none_match).await {
+            Ok(ConditionalResponse::NotModified) => {
+                if let Some(asset) = stale {
+                    let _ = self.cache.touch_asset(url, &asset);
+                    Ok(asset)
+                } else {
+                    Err(CoreError::OfflineCacheMiss {
+                        key: url.to_owned(),
+                    })
+                }
+            }
+            Ok(ConditionalResponse::Fresh { data, etag }) => {
+                let asset = CachedAsset {
+                    bytes: data.bytes.to_vec(),
+                    content_type: data.content_type,
+                    etag,
+                };
+                if let Err(err) = self.cache.write_asset(url, &asset) {
+                    debug!(url, error = %err, "failed to persist binary asset cache; returning fresh bytes");
+                }
+                Ok(asset)
+            }
+            Err(api_err) => {
+                if let Some(asset) = stale {
+                    debug!(url, error = %api_err, "serving stale cached visual asset after API error");
+                    return Ok(asset);
+                }
+                Err(CoreError::Api(api_err))
+            }
+        }
     }
 
     /// Lists all available championship seasons.
@@ -1030,22 +1080,31 @@ fn map_event_summary(dto: ResultsEventDto) -> EventSummary {
 
 fn map_session_summary(dto: &ResultsSessionDto, format: WeekendFormat) -> SessionSummary {
     let kind = dto.kind();
-    let conditions = dto.condition.as_ref().and_then(|cond| {
-        let track = cond.track.as_deref().unwrap_or_default().trim();
-        let weather = cond.weather.as_deref().unwrap_or_default().trim();
-        let air = cond
-            .air
-            .as_deref()
-            .map(str::trim)
-            .filter(|a| a.chars().any(|c| c.is_ascii_digit()));
-        if track.is_empty() && weather.is_empty() {
-            return None;
+    let weather = dto.condition.as_ref().and_then(|cond| {
+        let clean_text = |opt: Option<&str>| {
+            opt.map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+        };
+        let clean_metric = |opt: Option<&str>| {
+            opt.map(str::trim)
+                .filter(|s| s.chars().any(|c| c.is_ascii_digit()))
+                .map(|s| s.replace('º', "°"))
+        };
+        let parsed = TrackWeather {
+            track: clean_text(cond.track.as_deref()),
+            weather: clean_text(cond.weather.as_deref()),
+            air_temp: clean_metric(cond.air.as_deref()),
+            ground_temp: clean_metric(cond.ground.as_deref()),
+            humidity: clean_metric(cond.humidity.as_deref()),
+        };
+        if parsed.is_empty() {
+            None
+        } else {
+            Some(parsed)
         }
-        Some(match air {
-            Some(temp) => format!("{track} / {weather} ({temp})"),
-            None => format!("{track} / {weather}"),
-        })
     });
+    let conditions = weather.as_ref().map(TrackWeather::compact_summary);
 
     SessionSummary {
         id: dto.id.clone(),
@@ -1058,6 +1117,7 @@ fn map_session_summary(dto: &ResultsSessionDto, format: WeekendFormat) -> Sessio
         status: dto.status.clone(),
         date: dto.date.clone(),
         conditions,
+        weather,
     }
 }
 

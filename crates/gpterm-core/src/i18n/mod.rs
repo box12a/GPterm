@@ -178,6 +178,52 @@ pub enum TextKey {
     KindTest,
     /// Cache cleared summary label.
     MsgCacheCleared,
+    /// TUI tab: Live Timing.
+    TabLive,
+    /// TUI tab: Standings.
+    TabStandings,
+    /// TUI tab: Calendar.
+    TabCalendar,
+    /// TUI tab: Riders.
+    TabRiders,
+    /// TUI tab: Teams.
+    TabTeams,
+    /// TUI sub-tab: Riders standings.
+    SubTabRiders,
+    /// TUI sub-tab: BMW M Award.
+    SubTabBmwAward,
+    /// TUI sub-tab: Teams standings.
+    SubTabTeams,
+    /// TUI sub-tab: Constructors standings.
+    SubTabConstructors,
+    /// TUI weather block title.
+    WeatherTitle,
+    /// TUI weather label: sky condition.
+    WeatherSky,
+    /// TUI weather label: track surface.
+    WeatherTrack,
+    /// TUI weather label: ambient air temperature.
+    WeatherAir,
+    /// TUI weather label: track asphalt temperature.
+    WeatherAsphalt,
+    /// TUI weather label: relative humidity.
+    WeatherHumidity,
+    /// TUI detail panel title.
+    PanelDetails,
+    /// TUI status: loading data.
+    StatusLoading,
+    /// TUI status: auto-refresh active.
+    StatusAutoRefreshOn,
+    /// TUI status: auto-refresh paused.
+    StatusAutoRefreshOff,
+    /// TUI help overlay title.
+    HelpTitle,
+    /// TUI footer keybinding hint.
+    HelpFooterBar,
+    /// TUI label when visual images are disabled or unavailable.
+    MsgImagesDisabled,
+    /// TUI calendar tests toggle indicator.
+    LabelTestsIncluded,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -312,5 +358,55 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::KindTest) => "TEST",
         (Locale::En, TextKey::MsgCacheCleared) => "Cache cleared.",
         (Locale::Fr, TextKey::MsgCacheCleared) => "Cache vidé.",
+        (Locale::En, TextKey::TabLive) => "Live",
+        (Locale::Fr, TextKey::TabLive) => "Direct",
+        (Locale::En, TextKey::TabStandings) => "Standings",
+        (Locale::Fr, TextKey::TabStandings) => "Classements",
+        (Locale::En, TextKey::TabCalendar) => "Calendar",
+        (Locale::Fr, TextKey::TabCalendar) => "Calendrier",
+        (Locale::En, TextKey::TabRiders) => "Riders",
+        (Locale::Fr, TextKey::TabRiders) => "Pilotes",
+        (Locale::En, TextKey::TabTeams) => "Teams",
+        (Locale::Fr, TextKey::TabTeams) => "Équipes",
+        (Locale::En, TextKey::SubTabRiders) => "Riders",
+        (Locale::Fr, TextKey::SubTabRiders) => "Pilotes",
+        (Locale::En, TextKey::SubTabBmwAward) => "BMW M Award",
+        (Locale::Fr, TextKey::SubTabBmwAward) => "BMW M Award",
+        (Locale::En, TextKey::SubTabTeams) => "Teams",
+        (Locale::Fr, TextKey::SubTabTeams) => "Équipes",
+        (Locale::En, TextKey::SubTabConstructors) => "Constructors",
+        (Locale::Fr, TextKey::SubTabConstructors) => "Constructeurs",
+        (Locale::En, TextKey::WeatherTitle) => "Track Weather",
+        (Locale::Fr, TextKey::WeatherTitle) => "Météo Piste",
+        (Locale::En, TextKey::WeatherSky) => "Sky",
+        (Locale::Fr, TextKey::WeatherSky) => "Ciel",
+        (Locale::En, TextKey::WeatherTrack) => "Track",
+        (Locale::Fr, TextKey::WeatherTrack) => "Piste",
+        (Locale::En, TextKey::WeatherAir) => "Air",
+        (Locale::Fr, TextKey::WeatherAir) => "Air",
+        (Locale::En, TextKey::WeatherAsphalt) => "Asphalt",
+        (Locale::Fr, TextKey::WeatherAsphalt) => "Asphalte",
+        (Locale::En, TextKey::WeatherHumidity) => "Humidity",
+        (Locale::Fr, TextKey::WeatherHumidity) => "Humidité",
+        (Locale::En, TextKey::PanelDetails) => "Details & Visuals",
+        (Locale::Fr, TextKey::PanelDetails) => "Détails & Visuels",
+        (Locale::En, TextKey::StatusLoading) => "Loading...",
+        (Locale::Fr, TextKey::StatusLoading) => "Chargement...",
+        (Locale::En, TextKey::StatusAutoRefreshOn) => "Auto-refresh: ON",
+        (Locale::Fr, TextKey::StatusAutoRefreshOn) => "Auto-actu : ON",
+        (Locale::En, TextKey::StatusAutoRefreshOff) => "Auto-refresh: PAUSED",
+        (Locale::Fr, TextKey::StatusAutoRefreshOff) => "Auto-actu : PAUSE",
+        (Locale::En, TextKey::HelpTitle) => "GPterm — Keyboard Shortcuts",
+        (Locale::Fr, TextKey::HelpTitle) => "GPterm — Raccourcis Clavier",
+        (Locale::En, TextKey::HelpFooterBar) => {
+            "1-5/Tab Tabs  ↑↓/jk Nav  ←→/hl Sub  Enter Open  Esc Back  [/] Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+        }
+        (Locale::Fr, TextKey::HelpFooterBar) => {
+            "1-5/Tab Onglets  ↑↓/jk Nav  ←→/hl Sous  Enter Ouvrir  Esc Retour  [/] Saison  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+        }
+        (Locale::En, TextKey::MsgImagesDisabled) => "Images disabled (--no-images)",
+        (Locale::Fr, TextKey::MsgImagesDisabled) => "Images désactivées (--no-images)",
+        (Locale::En, TextKey::LabelTestsIncluded) => "Tests: ON (t)",
+        (Locale::Fr, TextKey::LabelTestsIncluded) => "Tests : OUI (t)",
     }
 }
