@@ -48,6 +48,7 @@
 | `GET /results/event/{eventUuid}/category/{categoryUuid}/grid` | *(none)* | Starting grid (`qualifying_position`, `qualifying_time`, `team_name`, `rider`) | `implemented` |
 | `GET /results/standings` | `seasonUuid={seasonUuid}`, `categoryUuid={categoryUuid}` | World Championship Rider Standings (`file`, `xmlFile`, `classification` with race/sprint wins, podiums, `last_positions`) | `implemented` |
 | `GET /results/standings/bmwaward` | `seasonUuid={seasonUuid}` | **BMW M Award** Rider Qualifying Standings (`file`, `classification`) | `implemented` |
+| `GET /results/standings/files` | `seasonUuid={seasonUuid}`, `categoryUuid={categoryUuid}` | Official championship PDF report URLs (podiums, pole positions, rookie, independent, team, constructor reports) | `verified` |
 
 > **Verified 400 Responses (Non-Existent Paths on v1)**: `/results/standings/constructors`, `/results/standings/teams`, `/results/standings/constructor`, `/results/standings/team`, `/results/standings/rookie`, `/results/standings/independent`, `/results/session/{id}/analysis`, `/results/session/{id}/laps`, `/results/event/{ev}/category/{cat}/entry` all returned HTTP `400`. Constructors/Teams standings may be aggregated from rider standings/race points in `gpterm-core` or exposed on a different endpoint (to investigate further in Milestone 2 via `standings/files` or web app inspection).
 

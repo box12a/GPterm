@@ -1,0 +1,482 @@
+//! Comprehensive offline unit and integration tests for `gpterm-core`.
+
+use std::future::{Future, ready};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use gpterm_api::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto};
+use gpterm_api::models::live_timing::LiveTimingFeedDto;
+use gpterm_api::models::results::{
+    BmwAwardResponseDto, GridPositionDto, ResultsCategoryDto, ResultsEventDto, ResultsSessionDto,
+    SeasonDto, SessionClassificationResponseDto, StandingsResponseDto,
+};
+use gpterm_api::{
+    ApiError, ApiResult, AssetPayload, CategoryUuid, ConditionalResponse, Etag, EventUuid,
+    MotoGpClient, RiderUuid, SeasonUuid, SeasonYear, SessionKind, SessionUuid,
+};
+use gpterm_core::{
+    AppConfig, CachePolicy, CoreError, DiskCache, GridTarget, Locale, MotoGpService,
+    OfficialColorPair, RgbColor, TextKey, WeekendFormat, flag_emoji_from_iso,
+};
+use serde::de::DeserializeOwned;
+use tempfile::TempDir;
+
+fn parse_fixture<T: DeserializeOwned>(name: &str, raw: &str) -> ApiResult<T> {
+    serde_json::from_str(raw).map_err(|source| ApiError::Deserialization {
+        endpoint: name.to_owned(),
+        source,
+    })
+}
+
+#[derive(Debug, Default, Clone)]
+struct FakeMotoGpClient {
+    seasons_calls: Arc<AtomicUsize>,
+    standings_calls: Arc<AtomicUsize>,
+    use_2027_sessions: bool,
+}
+
+impl MotoGpClient for FakeMotoGpClient {
+    fn seasons(&self) -> impl Future<Output = ApiResult<Vec<SeasonDto>>> + Send {
+        self.seasons_calls.fetch_add(1, Ordering::SeqCst);
+        ready(parse_fixture(
+            "seasons",
+            include_str!("../../gpterm-api/tests/fixtures/results_seasons.json"),
+        ))
+    }
+
+    fn categories(
+        &self,
+        _season_uuid: &SeasonUuid,
+    ) -> impl Future<Output = ApiResult<Vec<ResultsCategoryDto>>> + Send {
+        ready(parse_fixture(
+            "categories",
+            include_str!("../../gpterm-api/tests/fixtures/results_categories_2025.json"),
+        ))
+    }
+
+    fn events(
+        &self,
+        _season_uuid: &SeasonUuid,
+        _is_finished: Option<bool>,
+    ) -> impl Future<Output = ApiResult<Vec<ResultsEventDto>>> + Send {
+        ready(parse_fixture(
+            "events",
+            include_str!("../../gpterm-api/tests/fixtures/results_events_2025.json"),
+        ))
+    }
+
+    fn sessions(
+        &self,
+        _event_uuid: &EventUuid,
+        _category_uuid: &CategoryUuid,
+    ) -> impl Future<Output = ApiResult<Vec<ResultsSessionDto>>> + Send {
+        let raw = if self.use_2027_sessions {
+            include_str!("../../gpterm-api/tests/fixtures/results_sessions_2027_synthetic.json")
+        } else {
+            include_str!("../../gpterm-api/tests/fixtures/results_sessions_2025_tha.json")
+        };
+        ready(parse_fixture("sessions", raw))
+    }
+
+    fn session_classification(
+        &self,
+        _session_uuid: &SessionUuid,
+        _is_test: bool,
+    ) -> impl Future<Output = ApiResult<SessionClassificationResponseDto>> + Send {
+        ready(parse_fixture(
+            "classification",
+            include_str!("../../gpterm-api/tests/fixtures/results_classification_race_2025.json"),
+        ))
+    }
+
+    fn event_grid(
+        &self,
+        _event_uuid: &EventUuid,
+        _category_uuid: &CategoryUuid,
+    ) -> impl Future<Output = ApiResult<Vec<GridPositionDto>>> + Send {
+        ready(parse_fixture(
+            "grid",
+            include_str!("../../gpterm-api/tests/fixtures/results_event_grid_2025.json"),
+        ))
+    }
+
+    fn rider_standings(
+        &self,
+        _season_uuid: &SeasonUuid,
+        _category_uuid: &CategoryUuid,
+    ) -> impl Future<Output = ApiResult<StandingsResponseDto>> + Send {
+        self.standings_calls.fetch_add(1, Ordering::SeqCst);
+        ready(parse_fixture(
+            "standings",
+            include_str!("../../gpterm-api/tests/fixtures/results_standings_riders_2025.json"),
+        ))
+    }
+
+    fn bmw_award_standings(
+        &self,
+        _season_uuid: &SeasonUuid,
+    ) -> impl Future<Output = ApiResult<BmwAwardResponseDto>> + Send {
+        ready(parse_fixture(
+            "bmwaward",
+            include_str!("../../gpterm-api/tests/fixtures/results_standings_bmwaward_2025.json"),
+        ))
+    }
+
+    fn live_timing_lite(&self) -> impl Future<Output = ApiResult<LiveTimingFeedDto>> + Send {
+        ready(parse_fixture(
+            "livetiming",
+            include_str!("../../gpterm-api/tests/fixtures/live_timing_lite_2027_test.json"),
+        ))
+    }
+
+    fn broadcast_events(
+        &self,
+        _season_year: SeasonYear,
+    ) -> impl Future<Output = ApiResult<Vec<BroadcastEventDto>>> + Send {
+        ready(parse_fixture(
+            "broadcast_events",
+            include_str!("../../gpterm-api/tests/fixtures/broadcast_events_2025.json"),
+        ))
+    }
+
+    fn broadcast_event(
+        &self,
+        _event_uuid: &EventUuid,
+    ) -> impl Future<Output = ApiResult<BroadcastEventDto>> + Send {
+        ready(parse_fixture(
+            "broadcast_event",
+            include_str!("../../gpterm-api/tests/fixtures/broadcast_event_detail_2025.json"),
+        ))
+    }
+
+    fn broadcast_riders(
+        &self,
+        _season_year: SeasonYear,
+    ) -> impl Future<Output = ApiResult<Vec<BroadcastRiderDto>>> + Send {
+        ready(parse_fixture(
+            "broadcast_riders",
+            include_str!("../../gpterm-api/tests/fixtures/broadcast_riders_2025.json"),
+        ))
+    }
+
+    fn broadcast_rider(
+        &self,
+        _rider_uuid: &RiderUuid,
+    ) -> impl Future<Output = ApiResult<BroadcastRiderDto>> + Send {
+        ready(parse_fixture(
+            "broadcast_rider",
+            include_str!("../../gpterm-api/tests/fixtures/broadcast_rider_detail.json"),
+        ))
+    }
+
+    fn broadcast_teams(
+        &self,
+        _category_uuid: &CategoryUuid,
+        _season_year: SeasonYear,
+    ) -> impl Future<Output = ApiResult<Vec<BroadcastTeamDto>>> + Send {
+        ready(parse_fixture(
+            "broadcast_teams",
+            include_str!("../../gpterm-api/tests/fixtures/broadcast_teams_motogp_2025.json"),
+        ))
+    }
+
+    fn fetch_asset(
+        &self,
+        url: &str,
+        _if_none_match: Option<&Etag>,
+    ) -> impl Future<Output = ApiResult<ConditionalResponse<AssetPayload>>> + Send {
+        ready(Err(ApiError::NotFound {
+            endpoint: url.to_owned(),
+        }))
+    }
+}
+
+#[test]
+fn detects_multi_era_weekend_formats_accurately() {
+    // 2022 Historical (no Sprint)
+    let sessions_2022 = vec![
+        (SessionKind::FreePractice, Some(1)),
+        (SessionKind::FreePractice, Some(4)),
+        (SessionKind::Qualifying, Some(1)),
+        (SessionKind::Qualifying, Some(2)),
+        (SessionKind::WarmUp, None),
+        (SessionKind::Race, None),
+    ];
+    let fmt_2022 = WeekendFormat::detect(2022, Some(3), false, &sessions_2022);
+    assert_eq!(fmt_2022, WeekendFormat::ClassicQ1Q2);
+    assert_eq!(
+        fmt_2022
+            .qualifying_cutoff(&SessionKind::Qualifying, Some(1))
+            .expect("Q1 cutoff")
+            .direct_advancers,
+        2
+    );
+    assert_eq!(
+        fmt_2022.grid_target(&SessionKind::Qualifying),
+        Some(GridTarget::GrandPrixOnly)
+    );
+
+    // 2023–2026 Sprint Era v1 (Unified Sprint + GP Grid)
+    let sessions_2025 = vec![
+        (SessionKind::FreePractice, Some(1)),
+        (SessionKind::Practice, None),
+        (SessionKind::FreePractice, Some(2)),
+        (SessionKind::Qualifying, Some(1)),
+        (SessionKind::Qualifying, Some(2)),
+        (SessionKind::Sprint, None),
+        (SessionKind::WarmUp, None),
+        (SessionKind::Race, None),
+    ];
+    let fmt_2025 = WeekendFormat::detect(2025, Some(3), false, &sessions_2025);
+    assert_eq!(fmt_2025, WeekendFormat::SprintUnifiedGrid2023);
+    assert_eq!(
+        fmt_2025
+            .qualifying_cutoff(&SessionKind::Practice, None)
+            .expect("PR cutoff")
+            .direct_advancers,
+        10
+    );
+    assert_eq!(
+        fmt_2025.grid_target(&SessionKind::Qualifying),
+        Some(GridTarget::UnifiedSprintAndGrandPrix)
+    );
+
+    // 2027+ Sprint Era v2 (Split Sprint Qualifying + All-Rider Q1 top 12 + No MotoGP WarmUp + Sighting Laps)
+    let sessions_2027 = vec![
+        (SessionKind::FreePractice, Some(1)),
+        (SessionKind::FreePractice, Some(2)),
+        (SessionKind::SprintQualifying, None),
+        (SessionKind::FreePractice, Some(3)),
+        (SessionKind::Qualifying, Some(1)),
+        (SessionKind::Qualifying, Some(2)),
+        (SessionKind::Sprint, None),
+        (SessionKind::SightingLap, None),
+        (SessionKind::Race, None),
+    ];
+    let fmt_2027 = WeekendFormat::detect(2027, Some(3), false, &sessions_2027);
+    assert_eq!(fmt_2027, WeekendFormat::SprintSplitGrid2027);
+    assert_eq!(
+        fmt_2027
+            .qualifying_cutoff(&SessionKind::Qualifying, Some(1))
+            .expect("2027 Q1 cutoff")
+            .direct_advancers,
+        12
+    );
+    assert_eq!(
+        fmt_2027.grid_target(&SessionKind::SprintQualifying),
+        Some(GridTarget::SprintOnly)
+    );
+    assert_eq!(
+        fmt_2027.grid_target(&SessionKind::Qualifying),
+        Some(GridTarget::GrandPrixOnly)
+    );
+
+    // MotoE Multi-Race & Official Test
+    let sessions_motoe = vec![
+        (SessionKind::Qualifying, Some(1)),
+        (SessionKind::Race, Some(1)),
+        (SessionKind::Race, Some(2)),
+    ];
+    assert_eq!(
+        WeekendFormat::detect(2025, Some(5), false, &sessions_motoe),
+        WeekendFormat::MultiRace
+    );
+    assert_eq!(
+        WeekendFormat::detect(2027, Some(3), true, &[]),
+        WeekendFormat::Test
+    );
+}
+
+#[test]
+fn parses_official_colors_contrast_and_country_flags() {
+    let ducati_red = RgbColor::parse_hex("#ad0000").expect("valid #rrggbb");
+    assert_eq!(ducati_red.to_hex(), "#ad0000");
+    assert_eq!(ducati_red.contrasting_foreground(), RgbColor::WHITE);
+
+    let vr46_yellow = RgbColor::parse_hex("e1ff00").expect("valid rrggbb without #");
+    assert_eq!(vr46_yellow.contrasting_foreground(), RgbColor::DARK_TEXT);
+    assert!(vr46_yellow.to_ansi_256() >= 16);
+
+    let short_white = RgbColor::parse_hex("#fff").expect("valid #rgb");
+    assert_eq!(short_white, RgbColor::WHITE);
+    assert!(RgbColor::parse_hex("not-a-color").is_none());
+
+    let pair = OfficialColorPair::from_api_hex(Some("e50000"), None).expect("auto contrast fg");
+    assert_eq!(pair.foreground, RgbColor::WHITE);
+
+    assert_eq!(flag_emoji_from_iso("ES").as_deref(), Some("🇪🇸"));
+    assert_eq!(flag_emoji_from_iso("SPA").as_deref(), Some("🇪🇸"));
+    assert_eq!(flag_emoji_from_iso("FRA").as_deref(), Some("🇫🇷"));
+    assert_eq!(flag_emoji_from_iso("THA").as_deref(), Some("🇹🇭"));
+    assert!(flag_emoji_from_iso("???").is_none());
+}
+
+#[test]
+fn supports_i18n_en_and_fr_and_config_roundtrip() {
+    assert_eq!("fr".parse::<Locale>(), Ok(Locale::Fr));
+    assert_eq!("en".parse::<Locale>(), Ok(Locale::En));
+    assert!("de".parse::<Locale>().is_err());
+
+    assert_ne!(
+        Locale::En.t(TextKey::TitleBmwAward),
+        Locale::Fr.t(TextKey::TitleBmwAward)
+    );
+    assert!(!Locale::Fr.t(TextKey::FormatSprintSplit2027).is_empty());
+
+    let temp = TempDir::new().expect("tempdir");
+    let config_path = temp.path().join("config.toml");
+    let cfg = AppConfig {
+        locale: Some(Locale::Fr),
+        live_poll_interval_ms: 250, // intentionally below 1000ms floor
+        ..AppConfig::default()
+    };
+    cfg.save_to_path(&config_path).expect("save config");
+    let loaded = AppConfig::load_from_path(&config_path).expect("load config");
+    assert_eq!(loaded.locale, Some(Locale::Fr));
+    assert_eq!(loaded.live_poll_interval_ms, 1_000);
+    assert_eq!(loaded.resolve_locale(Some(Locale::En)), Locale::En);
+    assert_eq!(loaded.resolve_locale(None), Locale::Fr);
+}
+
+#[test]
+fn disk_cache_handles_hits_ttl_offline_refresh_info_and_clear() {
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+
+    cache
+        .write_json("sample:key", &vec!["Marc", "Pecco"])
+        .expect("write cache");
+    let stats = cache.info().expect("cache info");
+    assert_eq!(stats.entry_count, 1);
+    assert!(stats.total_bytes > 0);
+
+    let hit: Option<Vec<String>> = cache
+        .read_json("sample:key", Duration::from_secs(60), CachePolicy::Normal)
+        .expect("fresh hit");
+    assert_eq!(hit, Some(vec!["Marc".to_owned(), "Pecco".to_owned()]));
+
+    let bypassed: Option<Vec<String>> = cache
+        .read_json(
+            "sample:key",
+            Duration::from_secs(60),
+            CachePolicy::ForceRefresh,
+        )
+        .expect("refresh bypass");
+    assert!(bypassed.is_none());
+
+    let offline_hit: Option<Vec<String>> = cache
+        .read_json("sample:key", Duration::ZERO, CachePolicy::OfflineOnly)
+        .expect("offline ignores TTL");
+    assert!(offline_hit.is_some());
+
+    let cleared = cache.clear().expect("clear cache");
+    assert_eq!(cleared.removed_entries, 1);
+    assert_eq!(cache.info().expect("empty info").entry_count, 0);
+}
+
+#[tokio::test]
+async fn service_caches_requests_enriches_colors_and_aggregates_standings() {
+    let temp = TempDir::new().expect("tempdir");
+    let fake = FakeMotoGpClient::default();
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let service = MotoGpService::new(fake.clone(), cache.clone(), CachePolicy::Normal);
+
+    // First call hits fake API; second call is served from DiskCache
+    let standings1 = service
+        .rider_standings(Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("rider standings");
+    let standings2 = service
+        .rider_standings(Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("cached rider standings");
+    assert_eq!(standings1.rows.len(), 4);
+    assert_eq!(standings1.rows[0].points, standings2.rows[0].points);
+    assert_eq!(fake.standings_calls.load(Ordering::SeqCst), 1);
+
+    // BMW Award + Teams + Constructors
+    let bmw = service
+        .bmw_award_standings(Some(SeasonYear::new(2025)))
+        .await
+        .expect("bmw award");
+    assert_eq!(bmw.rows.len(), 4);
+    assert_eq!(bmw.rows[0].points, 351.0);
+
+    let teams = service
+        .team_standings(Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("team standings");
+    assert!(teams.is_derived);
+    assert!(!teams.rows.is_empty());
+
+    let ctors = service
+        .constructor_standings(Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("constructor standings");
+    assert!(ctors.is_derived);
+    assert!(!ctors.rows.is_empty());
+
+    // Event detail (2025) & Session classification
+    let detail = service
+        .event_detail("THA", Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("event detail");
+    assert_eq!(detail.weekend_format, WeekendFormat::SprintUnifiedGrid2023);
+    assert_eq!(detail.sessions.len(), 8);
+    assert_eq!(detail.starting_grid.len(), 4);
+    assert!(detail.flag_image_url.is_some());
+
+    let cls = service
+        .session_classification("RAC", "THA", Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("race classification");
+    assert_eq!(cls.rows.len(), 5);
+
+    // Live timing
+    let live = service.live_timing().await.expect("live timing");
+    assert_eq!(live.riders.len(), 4);
+    assert!(live.riders[0].color.is_some());
+
+    // Offline service works on cached 2025 BMW Award, but fails cleanly on uncached live timing
+    let offline_service = MotoGpService::new(fake, cache, CachePolicy::OfflineOnly);
+    let offline_bmw = offline_service
+        .bmw_award_standings(Some(SeasonYear::new(2025)))
+        .await
+        .expect("offline cached BMW award");
+    assert_eq!(offline_bmw.rows.len(), 4);
+    let live_err = offline_service
+        .live_timing()
+        .await
+        .expect_err("live timing cannot run offline");
+    assert!(matches!(live_err, CoreError::OfflineCacheMiss { .. }));
+}
+
+#[tokio::test]
+async fn service_handles_2027_split_sprint_and_gp_weekend_format() {
+    let temp = TempDir::new().expect("tempdir");
+    let fake = FakeMotoGpClient {
+        use_2027_sessions: true,
+        ..FakeMotoGpClient::default()
+    };
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let service = MotoGpService::new(fake, cache, CachePolicy::Normal);
+
+    let detail = service
+        .event_detail("THA", Some(SeasonYear::new(2027)), Some("motogp"))
+        .await
+        .expect("2027 event detail");
+    assert_eq!(detail.weekend_format, WeekendFormat::SprintSplitGrid2027);
+    assert!(
+        detail
+            .sessions
+            .iter()
+            .any(|s| s.grid_target == Some(GridTarget::SprintOnly))
+    );
+    assert!(detail.sessions.iter().any(|s| {
+        s.short_label == "Q1"
+            && s.qualifying_cutoff
+                .as_ref()
+                .is_some_and(|c| c.direct_advancers == 12)
+    }));
+}

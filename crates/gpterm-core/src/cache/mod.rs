@@ -1,0 +1,239 @@
+//! Cross-platform disk cache for MotoGP API JSON responses and official visual assets.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tracing::debug;
+
+use crate::config::AppConfig;
+use crate::error::{CoreError, CoreResult};
+
+/// Default TTL for completed historical seasons (30 days).
+pub const HISTORICAL_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Default TTL for active/current season data such as calendars and standings (5 minutes).
+pub const CURRENT_SEASON_TTL: Duration = Duration::from_secs(5 * 60);
+
+/// Default TTL for season/category metadata lists (6 hours).
+pub const METADATA_TTL: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Caching strategy requested by the caller or CLI flags.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CachePolicy {
+    /// Serve fresh cached entries; fetch from network on miss or expiry.
+    #[default]
+    Normal,
+    /// Bypass cache reads and force a fresh network fetch, updating the cache afterwards.
+    ForceRefresh,
+    /// Never contact the network; serve cached entries even if expired, or return [`CoreError::OfflineCacheMiss`].
+    OfflineOnly,
+}
+
+/// Summary statistics of the local disk cache.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheStats {
+    /// Root cache directory on disk.
+    pub root_dir: PathBuf,
+    /// Total number of cached files.
+    pub entry_count: usize,
+    /// Total disk usage in bytes.
+    pub total_bytes: u64,
+}
+
+/// Report returned after clearing the disk cache.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheClearReport {
+    /// Root cache directory cleared.
+    pub root_dir: PathBuf,
+    /// Number of cache files removed.
+    pub removed_entries: usize,
+    /// Approximate bytes reclaimed.
+    pub freed_bytes: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct CacheEnvelope<T> {
+    cached_at: DateTime<Utc>,
+    key: String,
+    payload: T,
+}
+
+/// Filesystem-backed JSON cache organized under OS-standard cache directories.
+#[derive(Debug, Clone)]
+pub struct DiskCache {
+    root_dir: PathBuf,
+}
+
+impl DiskCache {
+    /// Creates a disk cache rooted at the OS-standard GPterm cache directory.
+    ///
+    /// Falls back to a temporary directory subpath only if the OS provides no home/cache directory.
+    pub fn default_location() -> Self {
+        let root_dir = AppConfig::project_dirs().map_or_else(
+            || std::env::temp_dir().join("gpterm-cache"),
+            |dirs| dirs.cache_dir().to_path_buf(),
+        );
+        Self { root_dir }
+    }
+
+    /// Creates a disk cache rooted at an explicit directory (ideal for tests).
+    pub fn with_root(root_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            root_dir: root_dir.into(),
+        }
+    }
+
+    /// Returns the root cache directory.
+    pub fn root_dir(&self) -> &Path {
+        &self.root_dir
+    }
+
+    /// Reads a cached JSON payload if present and fresh according to `ttl` and `policy`.
+    pub fn read_json<T: DeserializeOwned>(
+        &self,
+        key: &str,
+        ttl: Duration,
+        policy: CachePolicy,
+    ) -> CoreResult<Option<T>> {
+        if policy == CachePolicy::ForceRefresh {
+            return Ok(None);
+        }
+
+        let path = self.entry_path("http", key);
+        if !path.exists() {
+            return Ok(None);
+        }
+
+        let raw = fs::read_to_string(&path).map_err(|source| CoreError::Io {
+            path: path.clone(),
+            source,
+        })?;
+
+        let Ok(envelope) = serde_json::from_str::<CacheEnvelope<T>>(&raw) else {
+            debug!(key, "ignoring corrupted or schema-drifted cache entry");
+            return Ok(None);
+        };
+
+        if policy == CachePolicy::OfflineOnly {
+            return Ok(Some(envelope.payload));
+        }
+
+        let age = Utc::now()
+            .signed_duration_since(envelope.cached_at)
+            .to_std()
+            .unwrap_or(Duration::ZERO);
+        if age <= ttl {
+            debug!(key, age_secs = age.as_secs(), "disk cache hit");
+            Ok(Some(envelope.payload))
+        } else {
+            debug!(key, age_secs = age.as_secs(), "disk cache expired");
+            Ok(None)
+        }
+    }
+
+    /// Reads any cached JSON payload regardless of TTL (used as graceful stale fallback).
+    pub fn read_stale_json<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+        let path = self.entry_path("http", key);
+        let raw = fs::read_to_string(&path).ok()?;
+        let envelope = serde_json::from_str::<CacheEnvelope<T>>(&raw).ok()?;
+        Some(envelope.payload)
+    }
+
+    /// Writes a JSON payload into the disk cache atomically (best-effort temp-then-rename).
+    pub fn write_json<T: Serialize>(&self, key: &str, payload: &T) -> CoreResult<()> {
+        let path = self.entry_path("http", key);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|source| CoreError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+
+        let envelope = CacheEnvelope {
+            cached_at: Utc::now(),
+            key: key.to_owned(),
+            payload,
+        };
+        let encoded = serde_json::to_vec(&envelope)?;
+
+        let tmp_path = path.with_extension("json.tmp");
+        fs::write(&tmp_path, encoded).map_err(|source| CoreError::Io {
+            path: tmp_path.clone(),
+            source,
+        })?;
+        fs::rename(&tmp_path, &path).map_err(|source| CoreError::Io { path, source })?;
+        Ok(())
+    }
+
+    /// Collects current entry count and total byte size across all cached subdirectories.
+    pub fn info(&self) -> CoreResult<CacheStats> {
+        let mut entry_count = 0_usize;
+        let mut total_bytes = 0_u64;
+
+        if self.root_dir.exists() {
+            walk_stats(&self.root_dir, &mut entry_count, &mut total_bytes)?;
+        }
+
+        Ok(CacheStats {
+            root_dir: self.root_dir.clone(),
+            entry_count,
+            total_bytes,
+        })
+    }
+
+    /// Removes all cached files under `root_dir`.
+    pub fn clear(&self) -> CoreResult<CacheClearReport> {
+        let before = self.info()?;
+        if self.root_dir.exists() {
+            fs::remove_dir_all(&self.root_dir).map_err(|source| CoreError::Io {
+                path: self.root_dir.clone(),
+                source,
+            })?;
+        }
+        Ok(CacheClearReport {
+            root_dir: before.root_dir,
+            removed_entries: before.entry_count,
+            freed_bytes: before.total_bytes,
+        })
+    }
+
+    fn entry_path(&self, namespace: &str, key: &str) -> PathBuf {
+        let digest = Sha256::digest(key.as_bytes());
+        let mut hex = String::with_capacity(64);
+        for byte in digest {
+            let _ = write!(&mut hex, "{byte:02x}");
+        }
+        self.root_dir.join(namespace).join(format!("{hex}.json"))
+    }
+}
+
+fn walk_stats(dir: &Path, count: &mut usize, bytes: &mut u64) -> CoreResult<()> {
+    let entries = fs::read_dir(dir).map_err(|source| CoreError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source| CoreError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let path = entry.path();
+        let meta = entry.metadata().map_err(|source| CoreError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if meta.is_dir() {
+            walk_stats(&path, count, bytes)?;
+        } else if meta.is_file() {
+            *count += 1;
+            *bytes += meta.len();
+        }
+    }
+    Ok(())
+}
