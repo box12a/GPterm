@@ -184,8 +184,20 @@ impl MotoGpClient for FakeMotoGpClient {
     fn fetch_asset(
         &self,
         url: &str,
-        _if_none_match: Option<&Etag>,
+        if_none_match: Option<&Etag>,
     ) -> impl Future<Output = ApiResult<ConditionalResponse<AssetPayload>>> + Send {
+        if url.ends_with("/ES.svg") {
+            if if_none_match.map(Etag::as_str) == Some("\"es-v1\"") {
+                return ready(Ok(ConditionalResponse::NotModified));
+            }
+            return ready(Ok(ConditionalResponse::Fresh {
+                data: AssetPayload {
+                    bytes: bytes::Bytes::from_static(b"<svg></svg>"),
+                    content_type: Some("image/svg+xml".to_owned()),
+                },
+                etag: Some(Etag::new("\"es-v1\"")),
+            }));
+        }
         ready(Err(ApiError::NotFound {
             endpoint: url.to_owned(),
         }))
@@ -581,4 +593,51 @@ fn normalizes_pulselive_internal_classification_status_codes() {
         Some("DNS")
     );
     assert_eq!(normalize_classification_status(Some("")), None);
+}
+
+#[tokio::test]
+async fn caches_binary_visual_assets_with_etag_304_and_populates_track_weather() {
+    let temp = TempDir::new().expect("tempdir");
+    let fake = FakeMotoGpClient::default();
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let service = MotoGpService::new(fake.clone(), cache.clone(), CachePolicy::Normal);
+
+    // Track weather structured fields parsed from real 2025 THA sessions fixture
+    let detail = service
+        .event_detail(Some("THA"), Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("event detail");
+    let race = detail
+        .sessions
+        .iter()
+        .find(|s| s.short_label == "RAC")
+        .expect("race session");
+    let weather = race.weather.as_ref().expect("race track weather");
+    assert_eq!(weather.track.as_deref(), Some("Dry"));
+    assert_eq!(weather.air_temp.as_deref(), Some("36°"));
+    assert_eq!(weather.ground_temp.as_deref(), Some("50°"));
+    assert_eq!(weather.humidity.as_deref(), Some("41%"));
+    assert_eq!(weather.icon(), "⛅");
+
+    // First binary asset fetch writes to DiskCache
+    let url = "https://photos.motogp.com/countries/flags/iso2/ES.svg";
+    let first = service.fetch_asset_cached(url).await.expect("fresh asset");
+    assert_eq!(first.bytes, b"<svg></svg>");
+    assert_eq!(first.etag.as_ref().map(Etag::as_str), Some("\"es-v1\""));
+
+    // ForceRefresh sends If-None-Match and handles 304 Not Modified cleanly
+    let refresh_svc = MotoGpService::new(fake.clone(), cache.clone(), CachePolicy::ForceRefresh);
+    let revalidated = refresh_svc
+        .fetch_asset_cached(url)
+        .await
+        .expect("304 revalidated asset");
+    assert_eq!(revalidated.bytes, b"<svg></svg>");
+
+    // OfflineOnly serves cached asset cleanly
+    let offline_svc = MotoGpService::new(fake, cache, CachePolicy::OfflineOnly);
+    let offline = offline_svc
+        .fetch_asset_cached(url)
+        .await
+        .expect("offline cached asset");
+    assert_eq!(offline.bytes, b"<svg></svg>");
 }

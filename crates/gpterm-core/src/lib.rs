@@ -17,9 +17,11 @@ pub mod service;
 
 pub use app::{Action, AppEvent, OutputFormat, Route, StandingsKind};
 pub use assets::{OfficialColorPair, RgbColor, flag_emoji_from_iso};
-pub use cache::{CacheClearReport, CachePolicy, CacheStats, DiskCache};
+pub use cache::{
+    AssetCacheLookup, CacheClearReport, CachePolicy, CacheStats, CachedAsset, DiskCache,
+};
 pub use config::AppConfig;
-pub use domain::{GridTarget, QualifyingCutoff, WeekendFormat};
+pub use domain::{GridTarget, QualifyingCutoff, TrackWeather, WeekendFormat};
 pub use error::{CoreError, CoreResult};
 pub use i18n::{Locale, TextKey, translate};
 pub use service::{MotoGpService, select_latest_event};

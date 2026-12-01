@@ -61,6 +61,80 @@ pub struct EventSummary {
     pub status: Option<String>,
 }
 
+/// Structured track and ambient weather snapshot returned by MotoGP Pulselive sessions.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackWeather {
+    /// Track surface condition (e.g., `"Dry"`, `"Wet"`, `"Damp"`).
+    pub track: Option<String>,
+    /// Sky/weather description (e.g., `"Clear"`, `"Partly-Cloudy"`, `"Cloudy"`, `"Rain"`).
+    pub weather: Option<String>,
+    /// Ambient air temperature (e.g., `"36°C"`).
+    pub air_temp: Option<String>,
+    /// Track asphalt temperature (e.g., `"50°C"`).
+    pub ground_temp: Option<String>,
+    /// Relative humidity (e.g., `"41%"`).
+    pub humidity: Option<String>,
+}
+
+impl TrackWeather {
+    /// Returns `true` when none of the weather fields hold meaningful data.
+    pub fn is_empty(&self) -> bool {
+        self.track.is_none()
+            && self.weather.is_none()
+            && self.air_temp.is_none()
+            && self.ground_temp.is_none()
+            && self.humidity.is_none()
+    }
+
+    /// Returns a compact Unicode weather icon corresponding to `weather` / `track`.
+    pub fn icon(&self) -> &'static str {
+        let sky = self
+            .weather
+            .as_deref()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let track = self
+            .track
+            .as_deref()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if sky.contains("storm") || sky.contains("thunder") {
+            "⛈️"
+        } else if sky.contains("rain") || sky.contains("shower") || track.contains("wet") {
+            "🌧️"
+        } else if sky.contains("partly") {
+            "⛅"
+        } else if sky.contains("cloud") || sky.contains("overcast") {
+            "☁️"
+        } else if sky.contains("clear") || sky.contains("sun") {
+            "☀️"
+        } else {
+            "🌡️"
+        }
+    }
+
+    /// Formats a concise one-line summary (e.g., `"⛅ Partly-Cloudy • Dry • Air 36° • Track 50° • 41%"`).
+    pub fn compact_summary(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(w) = &self.weather {
+            parts.push(format!("{} {w}", self.icon()));
+        }
+        if let Some(t) = &self.track {
+            parts.push(t.clone());
+        }
+        if let Some(a) = &self.air_temp {
+            parts.push(format!("Air {a}"));
+        }
+        if let Some(g) = &self.ground_temp {
+            parts.push(format!("Track {g}"));
+        }
+        if let Some(h) = &self.humidity {
+            parts.push(h.clone());
+        }
+        parts.join(" • ")
+    }
+}
+
 /// Track session summary within a Grand Prix weekend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSummary {
@@ -80,6 +154,8 @@ pub struct SessionSummary {
     pub date: Option<String>,
     /// Compact track/weather summary (e.g., `"Dry / Clear (36º)"`).
     pub conditions: Option<String>,
+    /// Structured weather & track temperature snapshot when provided by the API.
+    pub weather: Option<TrackWeather>,
     /// Optional qualifying cutoff applicable to this session under the event's [`WeekendFormat`].
     pub qualifying_cutoff: Option<QualifyingCutoff>,
     /// Which starting grid this session sets, if it is a qualifying session.
