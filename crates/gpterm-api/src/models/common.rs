@@ -22,13 +22,83 @@ pub struct CountryDto {
 }
 
 /// Official file/document link entry (e.g., Classification PDF, Analysis PDF).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+///
+/// Deserializes defensively from either a structured Pulselive object
+/// (`{"url": "...", "menu_position": 1}` on Grand Prix sessions), a bare URL string
+/// (`"https://.../Classification.pdf"` on official test sessions), or `null`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct DocumentFileDto {
     /// Direct URL to the official PDF/XML resource (may be empty string in Pulselive responses).
     pub url: Option<String>,
     /// Menu display ordering hint from Pulselive.
     pub menu_position: Option<u32>,
+}
+
+impl<'de> Deserialize<'de> for DocumentFileDto {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct DocumentFileVisitor;
+
+        impl<'de> Visitor<'de> for DocumentFileVisitor {
+            type Value = DocumentFileDto;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a DocumentFile object, a URL string, or null")
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(DocumentFileDto::default())
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(DocumentFileDto::default())
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(DocumentFileDto {
+                    url: Some(value.to_owned()),
+                    menu_position: None,
+                })
+            }
+
+            fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+                Ok(DocumentFileDto {
+                    url: Some(value),
+                    menu_position: None,
+                })
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(DocumentFileDto::default())
+            }
+
+            fn visit_map<A>(self, mut access: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut url = None;
+                let mut menu_position = None;
+                while let Some(key) = access.next_key::<String>()? {
+                    match key.as_str() {
+                        "url" => url = access.next_value()?,
+                        "menu_position" => menu_position = access.next_value()?,
+                        _ => {
+                            let _ = access.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(DocumentFileDto { url, menu_position })
+            }
+        }
+
+        deserializer.deserialize_any(DocumentFileVisitor)
+    }
 }
 
 impl DocumentFileDto {
