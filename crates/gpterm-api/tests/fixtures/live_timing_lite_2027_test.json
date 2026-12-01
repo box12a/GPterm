@@ -125,6 +125,30 @@
       "gap_first": "0.205",
       "gap_prev": "0.077",
       "on_pit": true
+    },
+    "23": {
+      "order": 23,
+      "rider_id": 7086,
+      "status_name": "NC",
+      "status_id": "2",
+      "rider_number": "44",
+      "color": "ff7e27",
+      "text_color": "383838",
+      "pos": -1,
+      "rider_shortname": "P.Espargaro",
+      "rider_name": "Pol",
+      "rider_surname": "ESPARGARO",
+      "rider_nation": "SPA",
+      "lap_time": "0.000",
+      "num_lap": 0,
+      "last_lap_time": "0.000",
+      "trac_status": "B",
+      "team_name": "Red Bull KTM Factory Racing",
+      "bike_name": "KTM",
+      "bike_id": 298,
+      "gap_first": "0.000",
+      "gap_prev": "0.000",
+      "on_pit": true
     }
   },
   "event": {

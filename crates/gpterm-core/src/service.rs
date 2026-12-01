@@ -796,7 +796,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 let color =
                     OfficialColorPair::from_api_hex(r.color.as_deref(), r.text_color.as_deref());
                 LiveRiderRow {
-                    position: r.pos.or(r.order),
+                    position: r.pos,
                     rider_number: r.rider_number.clone().unwrap_or_default(),
                     rider_name: if name.is_empty() {
                         r.rider_shortname.clone().unwrap_or_default()

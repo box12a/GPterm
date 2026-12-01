@@ -227,6 +227,8 @@ async fn renders_live_timing_with_official_truecolor_ansi_and_fallback_notice() 
     assert!(stderr_str.contains("Milestone 3"));
     assert!(stdout_str.contains("VALENCIA TEST"));
     assert!(stdout_str.contains("Fabio QUARTARARO"));
+    assert!(stdout_str.contains("Pol ESPARGARO"));
+    assert!(stdout_str.contains("NC"));
     // Official Honda HRC red (#e50000 -> RGB 229,0,0) emitted in ANSI TrueColor when TTY colors enabled
     if std::env::var_os("NO_COLOR").is_none() {
         assert!(stdout_str.contains("\x1b[48;2;229;0;0;"));

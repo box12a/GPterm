@@ -547,8 +547,10 @@ pub fn write_live_timing_table<W: Write>(
                 row.status.clone().unwrap_or_else(|| "-".to_owned())
             };
             TableLine::Row(vec![
-                row.position
-                    .map_or_else(|| "-".to_owned(), |p| p.to_string()),
+                row.position.map_or_else(
+                    || row.status.clone().unwrap_or_else(|| "NC".to_owned()),
+                    |p| p.to_string(),
+                ),
                 paint_badge(&num_padded, row.color, ctx.use_color),
                 with_flag(&row.rider_name, row.flag_emoji.as_deref()),
                 row.team_name.clone().unwrap_or_else(|| "-".to_owned()),

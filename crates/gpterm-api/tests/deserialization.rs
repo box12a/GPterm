@@ -145,8 +145,13 @@ fn deserializes_live_timing_feed_and_normalizes_official_colors() {
     assert!(!feed.head.is_session_live());
 
     let ordered = feed.ordered_riders();
-    assert_eq!(ordered.len(), 4);
+    assert_eq!(ordered.len(), 5);
     assert_eq!(ordered[0].order, Some(1));
+    assert_eq!(ordered[0].pos, Some(1));
+    // Live Timing emits pos: -1 for unclassified (NC) riders; deserializes safely to None
+    assert_eq!(ordered[4].order, Some(23));
+    assert_eq!(ordered[4].pos, None);
+    assert_eq!(ordered[4].status_name.as_deref(), Some("NC"));
     // Live Timing omits leading '#', normalized_color_hex restores it
     assert_eq!(
         ordered[0].normalized_color_hex().as_deref(),

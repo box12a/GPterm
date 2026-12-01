@@ -257,7 +257,7 @@ async fn routes_live_timing_and_broadcast_endpoints_via_trait() {
             .expect("live timing")
             .ordered_riders()
             .len(),
-        4
+        5
     );
     assert_eq!(
         client

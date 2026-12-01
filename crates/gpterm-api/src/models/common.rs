@@ -1,7 +1,10 @@
 //! Shared DTO components across Results, Broadcast, and Live Timing responses.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::marker::PhantomData;
 
+use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// Country metadata returned across Results and Broadcast endpoints.
@@ -80,6 +83,9 @@ where
 }
 
 /// Deserializes a JSON map that Pulselive's backend may alternatively emit as `null` or an empty array `[]`.
+///
+/// Uses a dedicated [`Visitor`] rather than an untagged enum so inner field deserialization errors
+/// retain their exact path, line, and column diagnostics.
 pub(crate) fn deserialize_map_or_empty_seq<'de, D, V>(
     deserializer: D,
 ) -> Result<BTreeMap<String, V>, D::Error>
@@ -87,27 +93,60 @@ where
     V: Deserialize<'de>,
     D: Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum MapOrSeq<V> {
-        Map(BTreeMap<String, V>),
-        EmptySeq(Vec<serde_json::Value>),
-    }
+    struct MapOrEmptySeqVisitor<V>(PhantomData<V>);
 
-    let opt = Option::<MapOrSeq<V>>::deserialize(deserializer)?;
-    Ok(match opt {
-        Some(MapOrSeq::Map(map)) => map,
-        Some(MapOrSeq::EmptySeq(seq)) => {
-            if !seq.is_empty() {
+    impl<'de, V: Deserialize<'de>> Visitor<'de> for MapOrEmptySeqVisitor<V> {
+        type Value = BTreeMap<String, V>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON object map, an empty array, or null")
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(BTreeMap::new())
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(BTreeMap::new())
+        }
+
+        fn visit_some<D2>(self, deserializer: D2) -> Result<Self::Value, D2::Error>
+        where
+            D2: Deserializer<'de>,
+        {
+            deserializer.deserialize_any(self)
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: SeqAccess<'de>,
+        {
+            let mut skipped = 0_usize;
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+                skipped += 1;
+            }
+            if skipped > 0 {
                 tracing::debug!(
-                    len = seq.len(),
+                    skipped,
                     "unexpected non-empty JSON array where map was expected; defaulting to empty map"
                 );
             }
-            BTreeMap::new()
+            Ok(BTreeMap::new())
         }
-        None => BTreeMap::new(),
-    })
+
+        fn visit_map<A>(self, mut access: A) -> Result<Self::Value, A::Error>
+        where
+            A: MapAccess<'de>,
+        {
+            let mut map = BTreeMap::new();
+            while let Some((key, value)) = access.next_entry::<String, V>()? {
+                map.insert(key, value);
+            }
+            Ok(map)
+        }
+    }
+
+    deserializer.deserialize_any(MapOrEmptySeqVisitor(PhantomData))
 }
 
 /// Deserializes a value that Pulselive may emit as either a JSON number or a quoted string.
@@ -158,4 +197,39 @@ where
         }
         NumOrString::Str(s) => s.trim().parse::<f64>().ok(),
     }))
+}
+
+/// Deserializes a non-negative `u32`, mapping negative sentinel values (e.g., `-1` for unclassified
+/// riders in Timing Gateway) or empty strings cleanly to `None`.
+pub(crate) fn deserialize_opt_u32_lossy<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum IntOrString {
+        Int(i64),
+        Uint(u64),
+        Str(String),
+    }
+
+    let opt = Option::<IntOrString>::deserialize(deserializer)?;
+    Ok(opt.and_then(|value| match value {
+        IntOrString::Int(i) => u32::try_from(i).ok(),
+        IntOrString::Uint(u) => u32::try_from(u).ok(),
+        IntOrString::Str(s) => s
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .and_then(|i| u32::try_from(i).ok()),
+    }))
+}
+
+/// Deserializes a strictly positive `u32` (`>= 1`), mapping `<= 0` sentinels (such as `pos: -1`
+/// or `pos: 0` for `NC` / `DNF` riders) cleanly to `None`.
+pub(crate) fn deserialize_opt_positive_u32<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(deserialize_opt_u32_lossy(deserializer)?.filter(|&v| v > 0))
 }

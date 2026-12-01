@@ -95,4 +95,6 @@
    - Rider profiles/bikes/helmets: `riders[].current_career_step.pictures.*`.
    - Team banners/pictures: `teams[].background_picture` and `teams[].picture`.
 8. **PHP/Symfony Empty-Map-as-Array & Explicit `null` Quirk (2026-12-01)**:
-   - Map fields such as `events[].circuit.tracks[].assets` are emitted as JSON objects (`{"info": ..., "simple": ...}`) when non-empty, but as an empty JSON array (`[]`) when empty; other map fields such as `classification.files` may be explicitly `null`. All map fields in `gpterm-api` use `deserialize_map_or_empty_seq`.
+   - Map fields such as `events[].circuit.tracks[].assets` are emitted as JSON objects (`{"info": ..., "simple": ...}`) when non-empty, but as an empty JSON array (`[]`) when empty; other map fields such as `classification.files` may be explicitly `null`. All map fields in `gpterm-api` use `deserialize_map_or_empty_seq` (implemented via a custom `serde::de::Visitor` to preserve exact field error diagnostics).
+9. **Negative Position Sentinel (`pos: -1`) in Live Timing (2026-12-01)**:
+   - `/timing-gateway/livetiming-lite` emits `"pos": -1` (and omits `last_lap`) for unclassified (`status_name: "NC"`) riders who have not yet set a lap time. Parsed via `deserialize_opt_positive_u32` so `pos <= 0` maps cleanly to `None`.
