@@ -2,7 +2,7 @@
 
 > **Base URL**: `https://api.motogp.pulselive.com/motogp/v1`
 > **Access**: Public, read-only (`GET` requests returning JSON, no authentication required).
-> **Origin**: Undocumented internal API used by official MotoGP web/mobile apps; initial baseline informed by community documentation (`robschmitt/MotoGP-API` and related projects) and expanded through verified discovery.
+> **Origin**: Undocumented internal API used by official MotoGP web/mobile apps; verified live on 2026-12-01 with recorded fixtures under `crates/gpterm-api/tests/fixtures/`.
 
 ---
 
@@ -10,21 +10,19 @@
 
 | Status | Meaning |
 | :--- | :--- |
-| `documented` | Known from community sources or prompt; exact live schema/params still need verification |
+| `documented` | Known from community sources; exact live schema/params still need verification |
 | `verified` | Live HTTP response inspected and JSON fixture captured under `crates/gpterm-api/tests/fixtures/` |
-| `implemented` | Modeled in `gpterm-api` with `wiremock` unit tests and domain mapping in `gpterm-core` |
-| `discovered` | Newly discovered undocumented endpoint verified by a GPterm agent |
+| `implemented` | Modeled in `gpterm-api` with `wiremock` unit tests |
+| `discovered` | Newly discovered undocumented endpoint/behavior verified by a GPterm agent |
 
 ---
 
-## 2. API Politeness & Safety Guidelines
+## 2. API Politeness & Caching Headers
 
-1. **Respect Pulselive infrastructure**: Never hammer endpoints in tight loops.
-   - Live timing polling: default `>= 2s`–`3s` interval (configurable, never `< 1s`).
-   - Historical seasons/results: cache aggressively on disk (completed seasons rarely change).
-2. **Use a clean, honest `User-Agent`**: e.g., `GPterm/<version> (+https://github.com/...)`.
-3. **Never commit un-sanitized secrets** (none are expected since the API is public, still inspect payloads before saving fixtures).
-4. **Defensive parsing**: Assume any field may become `null`, change type, or vanish between seasons.
+- Live responses currently send `Cache-Control: stale-while-revalidate=600, stale-if-error=86400, max-age=30` on Results & Broadcast routes, and `Cache-Control: public, max-age=5, stale-while-revalidate=5` on `/timing-gateway/livetiming-lite`.
+- Live timing polling: default `>= 2s`–`3s` interval (respecting the 5s CDN max-age; never `< 1s`).
+- Historical seasons/results: cache aggressively on disk in `gpterm-core`.
+- Use clean `User-Agent`: `GPterm/<version>`.
 
 ---
 
@@ -34,9 +32,7 @@
 
 | Endpoint | Query Params | Purpose | Status |
 | :--- | :--- | :--- | :--- |
-| `GET /timing-gateway/livetiming-lite` | *(none)* | Active session live timing feed (header: category, circuit, event, session, status; rider map: order, pos, number, name, surname, best lap, last lap, laps, team, bike, gap_first, gap_prev, on_pit, status) | `documented` |
-
-> **Discovery Opportunity**: Probe whether additional `/timing-gateway/*` paths (e.g., full timing, sectors, weather, track status, rider lap histories) are exposed during live sessions.
+| `GET /timing-gateway/livetiming-lite` | *(none)* | Active/latest session live timing feed (`head`, `rider` map, `event` with `assets` & `circuit.asset` SVG URL) | `implemented` |
 
 ---
 
@@ -44,39 +40,58 @@
 
 | Endpoint | Query Params | Purpose | Status |
 | :--- | :--- | :--- | :--- |
-| `GET /results/seasons` | *(none)* | List all available championship seasons (`id` UUID, `year`, `current`) | `documented` |
-| `GET /results/categories` | `seasonUuid={seasonUuid}` | List championship categories for a season (MotoGP, Moto2, Moto3, MotoE, etc.) | `documented` |
-| `GET /results/events` | `seasonUuid={seasonUuid}`, `isFinished={bool}` *(optional)* | List Grand Prix & test events for a season (circuit, country, dates, flags, status) | `documented` |
-| `GET /results/sessions` | `eventUuid={eventUuid}`, `categoryUuid={categoryUuid}` | List all sessions (FP1, PR, Q1, Q2, SPR, WUP, RAC, TEST, etc.) for an event/category | `documented` |
-| `GET /results/session/{sessionUuid}/classification` | `test={bool}` *(optional)* | Full session classification (positions, riders, teams, constructors, times, gaps, top speed, points, PDF links) | `documented` |
-| `GET /results/standings` | `seasonUuid={seasonUuid}`, `categoryUuid={categoryUuid}` | World championship standings (riders, constructors, teams depending on sub-path or fields) | `documented` |
-| `GET /results/standings/bmwaward` | `seasonUuid={seasonUuid}` | **BMW M Award** Rider Qualifying Standings | `documented` |
+| `GET /results/seasons` | *(none)* | List all 79+ championship seasons (`id`, `year`, `current`) — includes `2027` (`current: true`) | `implemented` |
+| `GET /results/categories` | `seasonUuid={seasonUuid}` | List categories for a season (`id`, `name` e.g. `"MotoGP™"`, `legacy_id`) | `implemented` |
+| `GET /results/events` | `seasonUuid={seasonUuid}`, `isFinished={bool}` *(optional)* | List Grands Prix & tests (`id`, `toad_api_uuid`, `test`, `status`, `country`, `circuit`, `event_files`) | `implemented` |
+| `GET /results/sessions` | `eventUuid={eventUuid}`, `categoryUuid={categoryUuid}` | List sessions (`id`, `type` e.g. `"FP"`, `"PR"`, `"Q"`, `"SPR"`, `"WUP"`, `"RAC"`, `number`, `status`, `date`, `condition`) | `implemented` |
+| `GET /results/session/{sessionUuid}/classification` | `test={bool}` | Full classification + `records` + `file` + `files` (PDF reports: analysis, lap chart, max speed, etc.) | `implemented` |
+| `GET /results/event/{eventUuid}/category/{categoryUuid}/grid` | *(none)* | Starting grid (`qualifying_position`, `qualifying_time`, `team_name`, `rider`) | `implemented` |
+| `GET /results/standings` | `seasonUuid={seasonUuid}`, `categoryUuid={categoryUuid}` | World Championship Rider Standings (`file`, `xmlFile`, `classification` with race/sprint wins, podiums, `last_positions`) | `implemented` |
+| `GET /results/standings/bmwaward` | `seasonUuid={seasonUuid}` | **BMW M Award** Rider Qualifying Standings (`file`, `classification`) | `implemented` |
 
-> **Discovery Opportunity**: Verify exact query param casing (`seasonUuid` vs `season_uuid`), constructor/team/independent/rookie standings sub-paths, lap-by-lap analysis endpoints, and official timing PDF URLs when implementing `gpterm-api` (use the `motogp-api-discovery` skill).
+> **Verified 400 Responses (Non-Existent Paths on v1)**: `/results/standings/constructors`, `/results/standings/teams`, `/results/standings/constructor`, `/results/standings/team`, `/results/standings/rookie`, `/results/standings/independent`, `/results/session/{id}/analysis`, `/results/session/{id}/laps`, `/results/event/{ev}/category/{cat}/entry` all returned HTTP `400`. Constructors/Teams standings may be aggregated from rider standings/race points in `gpterm-core` or exposed on a different endpoint (to investigate further in Milestone 2 via `standings/files` or web app inspection).
 
 ---
 
-### C. Broadcast API (`/broadcast/...` & Related Metadata)
+### C. Broadcast API (`/events`, `/riders`, `/teams`)
 
 | Endpoint | Query Params | Purpose | Status |
 | :--- | :--- | :--- | :--- |
-| `GET /events` | `seasonYear={year}` *(to verify)* | Broadcast-enriched event calendar, circuit maps, official imagery, weekend schedule | `documented` |
-| `GET /riders` | `categoryUuid={id}`, `seasonYear={year}` *(to verify)* | Rider roster, biographical metadata, team/manufacturer colors, portraits | `documented` |
-| `GET /teams` | `categoryUuid={id}`, `seasonYear={year}` *(to verify)* | Official teams, primary/secondary hex color codes, bike assets | `documented` |
-| `GET /circuits` | *(to verify)* | Circuit profiles, country flags, track layouts, dimensions, records | `documented` |
-| `GET /broadcast` *(paths to verify)* | `country={iso}` *(to verify)* | Broadcaster listings and regional TV rights metadata | `documented` |
+| `GET /events` | `seasonYear={year}` | Broadcast-enriched calendar (circuit tracks, `assets` FLAG/BACKGROUND/TOP, `event_categories` lap counts, `schedule`, `broadcasts`) | `implemented` |
+| `GET /events/{eventUuid}` | *(none)* | Single event detail (using Results `toad_api_uuid`), full weekend `broadcasts` slots & `schedule` | `implemented` |
+| `GET /riders` | `seasonYear={year}` | Rider roster with nationality SVG `flag`, `current_career_step` team hex `color`/`text_color`, and `pictures` URLs | `implemented` |
+| `GET /riders/{riderUuid}` | *(none)* | Single rider detail (using Results `riders_api_uuid`), full season-by-season `career` history & `legend` flag | `implemented` |
+| `GET /teams` | `categoryUuid={broadcastCategoryUuid}`, `seasonYear={year}` | Official teams with hex `color`, `text_color`, `background_picture`, `picture`, `riders`, and `social_media` | `implemented` |
+
+> **Verified 400 Responses (Non-Existent Paths on v1)**: `/circuits`, `/broadcast`, `/broadcasters`, `/categories`, `/seasons`, and `/teams` without `categoryUuid` returned HTTP `400`. Circuit and schedule data are embedded inside `/events` and `/events/{id}`.
 
 ---
 
-### D. Official Visual Assets & Color Fields
+## 4. Discovery Log (Verified Quirks & Cross-API Bridges)
 
-Assets and colors returned inside API JSON responses should be cataloged here as they are verified:
-- **Colors**: Team / constructor / rider hex codes (`color`, `text_color`, `background_color` — verify exact field names per endpoint).
-- **Flags**: Country ISO codes and official flag image URLs (for circuit countries and rider nationalities).
-- **Media**: Circuit layout SVG/PNG URLs, rider headshots/action photos, bike/team imagery.
-
----
-
-## 4. Discovery Log (Append Verified Quirks Here)
-
-*No live endpoints have been probed yet (Stage 1 governance bootstrap). During Stage 2+, every agent verifying or discovering an endpoint must update the tables above and record any quirks below.*
+1. **Distinct Category UUIDs Across Results vs. Broadcast APIs (2026-12-01)**:
+   - Results API MotoGP UUID: `e8c110ad-64aa-4e8e-8a86-f2f152f6a942` (`name: "MotoGP™"`, `legacy_id: 3`).
+   - Broadcast API `/teams` MotoGP UUID: `737ab122-76e1-4081-bedb-334caaa18c70` (`name: "MotoGP"`, `legacy_id: 3`).
+   - Broadcast `/events` MotoGP category UUID: `93888447-8746-4161-882c-e08a1d48447e` (`acronym: "MGP"`, `timing_id: 3`).
+   - **Rule**: Always bridge categories across APIs using numeric `legacy_id` / `timing_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3), never assume UUID equality!
+2. **Cross-API Event & Rider UUID Bridges (2026-12-01)**:
+   - Results Event `toad_api_uuid` -> Broadcast `GET /events/{toad_api_uuid}`.
+   - Results Rider `riders_api_uuid` (also duplicated as `riders_id`) -> Broadcast `GET /riders/{riders_api_uuid}`.
+3. **Inconsistent Hex Color Formatting (2026-12-01)**:
+   - Timing Gateway `/timing-gateway/livetiming-lite` emits hex colors **without** a leading `#` (e.g., `"color": "e50000"`, `"text_color": "ffffff"`).
+   - Broadcast API `/teams` and `/riders` emit hex colors **with** a leading `#` (e.g., `"color": "#ad0000"`, `"text_color": "#ffffff"`).
+   - `LiveTimingRiderDto::normalized_color_hex()` normalizes this consistently.
+4. **Upstream Misspelling in Broadcast Circuit Tracks (2026-12-01)**:
+   - `/events` circuit `tracks[]` uses `"lenght"` and `"lenght_units"` instead of `"length"` / `"length_units"`. Modeled via `#[serde(rename = "lenght", alias = "length")]`.
+5. **Split Session Type + Number in Results API (2026-12-01)**:
+   - `/results/sessions` emits `type: "FP", number: 1` (for `FP1`) and `type: "Q", number: 2` (for `Q2`), whereas `/timing-gateway/livetiming-lite` emits combined `session_shortname: "FP2"`. Both map into the open `SessionKind` enum (with `Other(String)` for future/2027+ codes).
+6. **Classification Shape Differences: Race vs. Practice/Qualifying (2026-12-01)**:
+   - Race/Sprint rows populate `time`, `average_speed`, `points`, and `gap: { first, lap }`.
+   - Practice/Qualifying rows populate `best_lap: { number, time }`, `top_speed`, and `gap: { first, prev }` (no `points`).
+7. **Official Visual Asset URLs Confirmed (2026-12-01)**:
+   - Country flags: `https://photos.motogp.com/countries/flags/iso2/{ISO}.svg` (returned in `riders[].country.flag` and `events[].assets[type=FLAG].path`).
+   - Circuit layout SVGs & PNGs: `live_timing.event.circuit.asset` (e.g., `val44-info.svg`) and Broadcast `events[].circuit.tracks[].assets` (`{"info": {...SVG...}, "simple": {...PNG...}}`).
+   - Rider profiles/bikes/helmets: `riders[].current_career_step.pictures.*`.
+   - Team banners/pictures: `teams[].background_picture` and `teams[].picture`.
+8. **PHP/Symfony Empty-Map-as-Array & Explicit `null` Quirk (2026-12-01)**:
+   - Map fields such as `events[].circuit.tracks[].assets` are emitted as JSON objects (`{"info": ..., "simple": ...}`) when non-empty, but as an empty JSON array (`[]`) when empty; other map fields such as `classification.files` may be explicitly `null`. All map fields in `gpterm-api` use `deserialize_map_or_empty_seq`.

@@ -1,0 +1,230 @@
+[
+  {
+    "country": {
+      "iso": "ES",
+      "name": "Spain",
+      "flag": "https://photos.motogp.com/countries/flags/iso2/ES.svg"
+    },
+    "birth_city": "Burriana",
+    "birth_date": "2003-03-22",
+    "start_year": 2019,
+    "years_old": 24,
+    "published": true,
+    "birth_country": "Spain",
+    "retired_year": null,
+    "current_career_step": {
+      "id": "f634128d-72e0-4aa7-ae33-ceaf183d9235",
+      "season": 2027,
+      "number": 3,
+      "sponsored_team": "ITALJET Gresini Moto2",
+      "team": {
+        "id": "5119ab4e-9d4c-4ecb-b18a-d377cf518506",
+        "name": "ITALJET Gresini Moto2",
+        "legacy_id": 208,
+        "type": "Official",
+        "color": "#9baee4",
+        "text_color": "#383838",
+        "background_picture": null,
+        "picture": "https://photos.motogp.com/teams/5/1/5119ab4e-9d4c-4ecb-b18a-d377cf518506/main-picture.png",
+        "constructor": {
+          "id": "791160c2-6d2f-47ad-8d87-29e4f729073a",
+          "name": "Kalex",
+          "legacy_id": 447
+        },
+        "category": {
+          "id": "ea854a67-73a4-4a28-ac77-d67b3b2a530a",
+          "name": "Moto2",
+          "legacy_id": 2
+        }
+      },
+      "category": {
+        "id": "ea854a67-73a4-4a28-ac77-d67b3b2a530a",
+        "name": "Moto2",
+        "legacy_id": 2
+      },
+      "in_grid": false,
+      "short_nickname": "SG03",
+      "current": true,
+      "pictures": {
+        "profile": {
+          "main": "https://photos.motogp.com/riders/6/2/6251aee5-6e36-455c-8b43-e6fd1753fd8d/2026/profile/main-209324.png",
+          "secondary": null
+        },
+        "bike": {
+          "main": null,
+          "secondary": null
+        },
+        "helmet": {
+          "main": null,
+          "secondary": null
+        },
+        "number": null,
+        "portrait": null
+      },
+      "type": "Official"
+    },
+    "surname": "Garcia",
+    "name": "Sergio",
+    "nickname": null,
+    "legacy_id": 9958,
+    "retired": false,
+    "id": "6251aee5-6e36-455c-8b43-e6fd1753fd8d",
+    "famous_attributes": {
+      "famous": null,
+      "picture": "",
+      "order": null
+    }
+  },
+  {
+    "country": {
+      "iso": "ES",
+      "name": "Spain",
+      "flag": "https://photos.motogp.com/countries/flags/iso2/ES.svg"
+    },
+    "birth_city": "Valencia",
+    "birth_date": "2004-08-04",
+    "start_year": 2022,
+    "years_old": 23,
+    "published": true,
+    "birth_country": "Spain",
+    "retired_year": null,
+    "current_career_step": {
+      "id": "024df645-9621-4e7b-9adc-457f3231970c",
+      "season": 2027,
+      "number": 4,
+      "sponsored_team": "QJ MOTOR - MSI",
+      "team": {
+        "id": "e1df9a44-e0f2-4a53-8248-0871270fc60a",
+        "name": "QJ MOTOR - R.O.M.E.A. - MSI",
+        "legacy_id": 217,
+        "type": "Official",
+        "color": "#d80c24",
+        "text_color": "#ffffff",
+        "background_picture": null,
+        "picture": "https://photos.motogp.com/teams/e/1/e1df9a44-e0f2-4a53-8248-0871270fc60a/main-picture.png",
+        "constructor": {
+          "id": "791160c2-6d2f-47ad-8d87-29e4f729073a",
+          "name": "Kalex",
+          "legacy_id": 447
+        },
+        "category": {
+          "id": "ea854a67-73a4-4a28-ac77-d67b3b2a530a",
+          "name": "Moto2",
+          "legacy_id": 2
+        }
+      },
+      "category": {
+        "id": "ea854a67-73a4-4a28-ac77-d67b3b2a530a",
+        "name": "Moto2",
+        "legacy_id": 2
+      },
+      "in_grid": false,
+      "short_nickname": "IO4",
+      "current": true,
+      "pictures": {
+        "profile": {
+          "main": "https://photos.motogp.com/riders/6/b/6b517083-20d8-40da-9d92-aeb63cdee89d/2026/profile/main-254322.png",
+          "secondary": null
+        },
+        "bike": {
+          "main": null,
+          "secondary": null
+        },
+        "helmet": {
+          "main": null,
+          "secondary": null
+        },
+        "number": null,
+        "portrait": null
+      },
+      "type": "Official"
+    },
+    "surname": "Ortola",
+    "name": "Ivan",
+    "nickname": null,
+    "legacy_id": 10224,
+    "retired": false,
+    "id": "6b517083-20d8-40da-9d92-aeb63cdee89d",
+    "famous_attributes": {
+      "famous": null,
+      "picture": "",
+      "order": null
+    }
+  },
+  {
+    "country": {
+      "iso": "FR",
+      "name": "France",
+      "flag": "https://photos.motogp.com/countries/flags/iso2/FR.svg"
+    },
+    "birth_city": "Cannes",
+    "birth_date": "1990-07-16",
+    "start_year": 2009,
+    "years_old": 37,
+    "published": true,
+    "birth_country": "France",
+    "retired_year": null,
+    "current_career_step": {
+      "id": "e205d4f6-ff90-4ec3-aa45-56a671476402",
+      "season": 2027,
+      "number": 5,
+      "sponsored_team": "God55 Castrol Honda LCR",
+      "team": {
+        "id": "77a0174a-c84d-4955-a722-b39e4d8e4ce5",
+        "name": "Honda LCR",
+        "legacy_id": 17,
+        "type": "Official",
+        "color": "#fafafa",
+        "text_color": "#383838",
+        "background_picture": "https://photos.motogp.com/teams/7/7/77a0174a-c84d-4955-a722-b39e4d8e4ce5/teamname-bg.png",
+        "picture": null,
+        "constructor": {
+          "id": "8e21365c-a465-476a-a66b-5fda45058c2e",
+          "name": "Honda",
+          "legacy_id": 1
+        },
+        "category": {
+          "id": "737ab122-76e1-4081-bedb-334caaa18c70",
+          "name": "MotoGP",
+          "legacy_id": 3
+        }
+      },
+      "category": {
+        "id": "737ab122-76e1-4081-bedb-334caaa18c70",
+        "name": "MotoGP",
+        "legacy_id": 3
+      },
+      "in_grid": true,
+      "short_nickname": "JZ5",
+      "current": true,
+      "pictures": {
+        "profile": {
+          "main": "https://photos.motogp.com/riders/4/a/4a439bde-305a-4995-b3e7-783fa99f784a/career/2027/profile/MotoGP-main-fgblc.png",
+          "secondary": null
+        },
+        "bike": {
+          "main": null,
+          "secondary": null
+        },
+        "helmet": {
+          "main": null,
+          "secondary": null
+        },
+        "number": "https://photos.motogp.com/riders/0/b/0b1f5c74-5cf4-48e9-a78d-f5d1bee34f2b/number/5.png",
+        "portrait": null
+      },
+      "type": "Official"
+    },
+    "surname": "Zarco",
+    "name": "Johann",
+    "nickname": "JZ",
+    "legacy_id": 7236,
+    "retired": false,
+    "id": "4a439bde-305a-4995-b3e7-783fa99f784a",
+    "famous_attributes": {
+      "famous": null,
+      "picture": "",
+      "order": null
+    }
+  }
+]

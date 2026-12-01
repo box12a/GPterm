@@ -1,0 +1,684 @@
+[
+  {
+    "event_categories": [
+      {
+        "category_id": "93888447-8746-4161-882c-e08a1d48447e",
+        "category_timing_id": 3,
+        "timing_id": 600,
+        "extra_timing_id": null,
+        "sequence": 1,
+        "num_laps": null,
+        "sprint_num_laps": null,
+        "red_flag": null,
+        "sprint_red_flag": null,
+        "distance": null
+      }
+    ],
+    "country": "ES",
+    "circuit": {
+      "id": "cbbe87ac-472a-405e-b0ed-5b9e0743c80a",
+      "name": "Circuit de Barcelona-Catalunya",
+      "iso_code": "ES",
+      "country": "Spain",
+      "region": "CT",
+      "city": "",
+      "postal_code": "08160",
+      "address": "Carrer Mas Moreneta, s/n, 08160, Barcelona, Spain",
+      "lat": "41.5693871",
+      "lng": "2.2578028",
+      "place_id": "ChIJ8aBTwOy4pBIRSCt-74vQDhU",
+      "constructed": 1991,
+      "designer": "RACC, J. Nogues (TN)",
+      "modified": 2021,
+      "capacity": null,
+      "active": true,
+      "timing_id": 13,
+      "tracks": [
+        {
+          "id": "eea725c5-432a-483b-bf46-f9769b8e5ddf",
+          "first_grid": "2",
+          "box_entry": true,
+          "box_exit": false,
+          "lenght": "4657",
+          "lenght_units": {
+            "meters": 4657,
+            "kiloMeters": 4.66,
+            "miles": 2.89,
+            "feet": 15278.87
+          },
+          "width": "12",
+          "width_units": {
+            "meters": 12,
+            "kiloMeters": 0.01,
+            "miles": 0.01,
+            "feet": 39.37
+          },
+          "longest_straight": "1047",
+          "longest_straight_units": {
+            "meters": 1047,
+            "kiloMeters": 1.05,
+            "miles": 0.65,
+            "feet": 3435.04
+          },
+          "left_corners": "6",
+          "right_corners": "8",
+          "is_active": true,
+          "timing_ids": [
+            {
+              "business_unit": "MGP",
+              "id": "124"
+            }
+          ],
+          "modification_date": "2021-01-01T00:00:00+00:00",
+          "assets": {
+            "info": {
+              "id": "65510730-b93f-4baa-ae82-cc5beef72bfb",
+              "name": "cat2-info.svg",
+              "type": "INFO",
+              "path": "https://photos.motogp.com/events-admin/e/e/eea725c5-432a-483b-bf46-f9769b8e5ddf/info/cat2-info.svg",
+              "mimetype": "SVG"
+            },
+            "simple": {
+              "id": "8def7441-7eb8-4aec-aa08-db756ecae25e",
+              "name": "cat.png",
+              "type": "SIMPLE",
+              "path": "https://photos.motogp.com/events-admin/e/e/eea725c5-432a-483b-bf46-f9769b8e5ddf/simple/cat.png",
+              "mimetype": "PNG"
+            }
+          }
+        },
+        {
+          "id": "664ed1e0-d984-4ab0-b7c2-8b8c1fccc708",
+          "first_grid": "2",
+          "box_entry": true,
+          "box_exit": false,
+          "lenght": "4627",
+          "lenght_units": {
+            "meters": 4627,
+            "kiloMeters": 4.63,
+            "miles": 2.88,
+            "feet": 15180.45
+          },
+          "width": "12",
+          "width_units": {
+            "meters": 12,
+            "kiloMeters": 0.01,
+            "miles": 0.01,
+            "feet": 39.37
+          },
+          "longest_straight": "1047",
+          "longest_straight_units": {
+            "meters": 1047,
+            "kiloMeters": 1.05,
+            "miles": 0.65,
+            "feet": 3435.04
+          },
+          "left_corners": "6",
+          "right_corners": "8",
+          "is_active": false,
+          "timing_ids": [
+            {
+              "business_unit": "MGP",
+              "id": "118"
+            },
+            {
+              "business_unit": "RKC",
+              "id": "118"
+            },
+            {
+              "business_unit": "CEV",
+              "id": "118"
+            },
+            {
+              "business_unit": "ATC",
+              "id": "118"
+            }
+          ],
+          "modification_date": "2017-06-09T00:00:00+00:00",
+          "assets": []
+        },
+        {
+          "id": "7a42cab7-b463-46d4-b09d-8f63ac541901",
+          "first_grid": "2",
+          "box_entry": false,
+          "box_exit": false,
+          "lenght": "4652",
+          "lenght_units": {
+            "meters": 4652,
+            "kiloMeters": 4.65,
+            "miles": 2.89,
+            "feet": 15262.47
+          },
+          "width": "12",
+          "width_units": {
+            "meters": 12,
+            "kiloMeters": 0.01,
+            "miles": 0.01,
+            "feet": 39.37
+          },
+          "longest_straight": "1047",
+          "longest_straight_units": {
+            "meters": 1047,
+            "kiloMeters": 1.05,
+            "miles": 0.65,
+            "feet": 3435.04
+          },
+          "left_corners": "7",
+          "right_corners": "9",
+          "is_active": false,
+          "timing_ids": [
+            {
+              "business_unit": "MGP",
+              "id": "117"
+            },
+            {
+              "business_unit": "RKC",
+              "id": "117"
+            },
+            {
+              "business_unit": "CEV",
+              "id": "117"
+            },
+            {
+              "business_unit": "ATC",
+              "id": "117"
+            }
+          ],
+          "modification_date": "2016-12-01T00:00:00+00:00",
+          "assets": []
+        },
+        {
+          "id": "20f324c7-11e4-4654-a63c-c44d4d4a62df",
+          "first_grid": "2",
+          "box_entry": false,
+          "box_exit": false,
+          "lenght": "4655",
+          "lenght_units": {
+            "meters": 4655,
+            "kiloMeters": 4.66,
+            "miles": 2.89,
+            "feet": 15272.31
+          },
+          "width": "12",
+          "width_units": {
+            "meters": 12,
+            "kiloMeters": 0.01,
+            "miles": 0.01,
+            "feet": 39.37
+          },
+          "longest_straight": "1047",
+          "longest_straight_units": {
+            "meters": 1047,
+            "kiloMeters": 1.05,
+            "miles": 0.65,
+            "feet": 3435.04
+          },
+          "left_corners": "7",
+          "right_corners": "9",
+          "is_active": false,
+          "timing_ids": [
+            {
+              "business_unit": "MGP",
+              "id": "116"
+            },
+            {
+              "business_unit": "RKC",
+              "id": "116"
+            },
+            {
+              "business_unit": "CEV",
+              "id": "116"
+            },
+            {
+              "business_unit": "ATC",
+              "id": "116"
+            }
+          ],
+          "modification_date": "2016-06-03T00:00:00+00:00",
+          "assets": []
+        },
+        {
+          "id": "bb95ffc1-0183-4f23-a6f3-5a481334a364",
+          "first_grid": "2",
+          "box_entry": false,
+          "box_exit": false,
+          "lenght": "4727",
+          "lenght_units": {
+            "meters": 4727,
+            "kiloMeters": 4.73,
+            "miles": 2.94,
+            "feet": 15508.53
+          },
+          "width": "12",
+          "width_units": {
+            "meters": 12,
+            "kiloMeters": 0.01,
+            "miles": 0.01,
+            "feet": 39.37
+          },
+          "longest_straight": "1047",
+          "longest_straight_units": {
+            "meters": 1047,
+            "kiloMeters": 1.05,
+            "miles": 0.65,
+            "feet": 3435.04
+          },
+          "left_corners": "5",
+          "right_corners": "8",
+          "is_active": false,
+          "timing_ids": [
+            {
+              "business_unit": "MGP",
+              "id": "13"
+            },
+            {
+              "business_unit": "RKC",
+              "id": "13"
+            },
+            {
+              "business_unit": "CEV",
+              "id": "13"
+            },
+            {
+              "business_unit": "ATC",
+              "id": "13"
+            }
+          ],
+          "modification_date": "1899-12-29T00:00:00+00:00",
+          "assets": []
+        }
+      ],
+      "circuit_descriptions": [
+        {
+          "id": "13ec08e9-d19c-4169-bcd6-f7d1148262f2",
+          "business_unit_id": {
+            "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+          },
+          "business_unit_name": {
+            "value": "MotoGP™"
+          },
+          "language": "ja",
+          "description": "<p>欧州で最も美しい街のひとつと称されるスペイン北東部の港湾都市バルセロナ郊外に、カタルーニャ自治州政府、モンメロ市議会、レアル・アウトモビル・クラブ・デ・カタルーニャ（カタルーニャ自動車クラブ）による三団体の共同事業として、１９８９年に建設が始まり、１９９１年９月にオープニングイベントとして、Ｆ１世界選手権のスペインＧＰを開催。翌年の５月にヨーロッパＧＰとしてグランプリを初開催すると、１９９６年からはカタルーニャＧＰとして定着。</p>\n<p>近代的で最も優れた設計と評価され、毎年１５万人以上の観客が来場。２００７年と２００８年には２０万人を超える入場者数を記録。</p>\n<p>２０１４年、州都バルセロナ市の支援を受けて、サーキットの名称をバルセロナ-カタルーニャ・サーキットに改名。</p>\n<p>２０１８年、ルイス・サロンの事故死を受けて、１月にトラックレイアウトを変更。同時にトラックの全面再舗装とセーフティゾーンの拡大工事を実施。</p>\n<p>２０２０年、シーズン８戦目として６月の開催を予定していたが、パンデミックの影響を受けてシーズン９戦目として９月に開催。</p>\n<p>２０２１年１月、安全面の強化を目的に、国際モーターサイクリズム連盟と国際自動車連盟の承認を得て、１０コーナーをオリジナルのレイアウトに戻す改修工事を実施。</p>\n<p>２０２１年１１月、バルセロナ-カタルーニャ・サーキットとドルナスポーツとの間で、２０２２年から２０２６年までの５年間に最低３回を開催することで合意。</p>\n<p>２０２４年３月、施設のレベルを引き上げ、欧州で最も近代的で持続可能かつ革新的な施設（コントロールタワー、ブリーフィングルーム、プレスルーム、スチュワードオフィス、タイミングルーム、ホスピタリティエリア）の改造を目指して大幅な改修工事とデジタルモデルの推進に着手。さらに、新しいオフィスを開設、ピットボックスのテラスに屋根を新設、パドックとスタジアムエリアを結ぶ通路「ルーフトップ」を建設するために、２０２６年までに５０００万ヨーロ（約８２.２億円）を投資。</p>\n<p>２０２４年は、５月にシーズン６戦目を開催した後、最終戦バレンシアＧＰの開催地サーキット・リカルド・トルモが大洪水の被害に見舞われたことから、代替として１１月にシーズン２０戦目、最終戦としてソリダリティＧＰを開催。</p>\n<p>３５年連続、３６度目の開催となる２０２６年は、シーズン６戦目として５月１５日から１７日に催行。</p>\n\n"
+        },
+        {
+          "id": "1beef41a-4e6f-443c-b0d7-408e70fb1d27",
+          "business_unit_id": {
+            "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+          },
+          "business_unit_name": {
+            "value": "MotoGP™"
+          },
+          "language": "de",
+          "description": "Durch die Zusammenarbeit der katalanischen autonomen Regierung mit dem Montmeló Stadtrat und dem Royal Automobile Club of Catalunya (RACC), konnte 1989 die Arbeit an der modernen Rennstrecke in einer der schönsten europäischen Städte beginnen. Die Rennstrecke von Katalonien vor den Toren Barcelonas eröffnete im September 1991 und war noch im selben Monat Austragungsort des ersten spanischen Formel-1-Grand-Prix. Danach war Katalonien Gastgeber des Europäischen Motorrad Grand Prix, und 1995 fand dort der Gran Premio de Catalunya statt. Die Rennstrecke, die insgesamt 104 000 Zuschauer fasst, zählt zu den bestentworfenen Strecken der Neuzeit: Im Jahr 2001 gewann der Circuito de Catalunya die heißbegehrte IRTA ´Best Grand Prix´ Trophäe."
+        },
+        {
+          "id": "911c3bc7-17db-4db5-af86-3197eb58418a",
+          "business_unit_id": {
+            "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+          },
+          "business_unit_name": {
+            "value": "MotoGP™"
+          },
+          "language": "pt",
+          "description": "Em 1989, numa colaboração entre o Governo Autônomo da Catalunha, a Prefeitura de Montmeló e o Royal Automobile Club of Catalunya, começou a nascer um projeto ambicioso: dar a uma das cidades mais bonitas da Europa um circuito à altura da sua grandeza.\n\nAssim surgiu o Circuit de Barcelona-Catalunya, inaugurado em setembro de 1991, literalmente às portas de Barcelona. No mesmo mês já recebia seu primeiro grande evento internacional, o GP da Espanha de Fórmula 1. Pouco depois, passou a integrar também o calendário do Mundial de Motovelocidade e, em 1995, tornou-se oficialmente a casa do Gran Premio de Catalunya.\n\nConsiderado um dos traçados mais bem desenhados da era moderna, o circuito combina curvas de média e alta velocidade com trechos técnicos que exigem equilíbrio fino entre chassi e potência. Não por acaso, recebeu em 2001 o cobiçado troféu IRTA de “Best Grand Prix”, reconhecimento máximo pela organização de um fim de semana perfeito.\n\nCom capacidade para cerca de 104 mil espectadores, Montmeló é aquele palco que mistura técnica, tradição e atmosfera catalã vibrante. Um circuito que testa piloto e máquina, mas também abraça o espetáculo."
+        },
+        {
+          "id": "c042609f-26b6-49ec-a3ef-57bf324de499",
+          "business_unit_id": {
+            "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+          },
+          "business_unit_name": {
+            "value": "MotoGP™"
+          },
+          "language": "it",
+          "description": "Fu nel 1998, grazie agli sforzi della Generalitat catalana, del Comune di Montmeló e la Real Automóvil Club de Catalunya (RACC), che si iniziò a costruire un circuito che fosse all'altezza di una delle più attrattive capitali europee. Situato a 20 chilometri a nord di Barcelona, fu inaugurato nel settembre del 1991 e, in quello stesso mese, accolse la sua prima prova internazionale, il Gran Premio di Spagna della Formula 1. Divenne subito lo scenario del Gran Premio d'Europa di Motociclismo prima di diventare l'anfitrione, dal 1995, del Gran Premio di Catalunya. Considerato uno dei tracciati migliori disegnati dell'ultima generazione, il Circuito di Catalunya ha ricevuto nel 2001 il prestigioso trofeo al Miglior Gran Premio che concede annualmente IRTA. Può accogliere fino a 104.000 spettatori."
+        },
+        {
+          "id": "d37441aa-d720-4c96-80f5-b15aa07fef98",
+          "business_unit_id": {
+            "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+          },
+          "business_unit_name": {
+            "value": "MotoGP™"
+          },
+          "language": "fr",
+          "description": "En 1989, le chantier de l’un des plus beaux circuits européens a démarré sous l’impulsion du Gouvernement Autonome de Catalogne, du Conseil Municipal de Montmeló et de l’Automobile Club Royal de Catalogne. Le circuit de Catalunya, situé aux portes de Barcelone, a été inauguré en septembre 1991, quelques semaines avant d’accueillir le GP d’Espagne de F1. Circuit hôte des Grands Prix d’Europe puis de Catalunya (à partir de 1995), il fut élu ‘Meilleur GP’ par l’IRTA en 2001. La capacité d’accueil du circuit est de 104 000 spectateurs."
+        },
+        {
+          "id": "f8ea206d-b18b-4451-836b-406c69f89548",
+          "business_unit_id": {
+            "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+          },
+          "business_unit_name": {
+            "value": "MotoGP™"
+          },
+          "language": "es",
+          "description": "Fue en 1989, gracias a los esfuerzos de la Generalitat de Catalunya, la alcaldía de Montmeló y el Real Automóvil Club de Catalunya (RACC), cuando se inició la tarea de construir un circuito que estuviera a la altura de una de las más atractivas capitales europeas. Situado a 20 kilómetros al norte de Barcelona, abrió sus puertas en septiembre de 1991 y, ese mismo mes, acogió su primera prueba internacional, el Gran Premio de España de Fórmula 1. Fue enseguida el escenario del Gran Premio de Europa de Motociclismo antes de convertirse en anfitrión, desde 1995, del Gran Premio de Catalunya. Con una capacidad para más de 104.000 espectadores, el Circuit de Catalunya es considerado uno de los trazados mejor diseñados de la última generación."
+        },
+        {
+          "id": "ffa8c92b-e6f0-415c-a572-259ebcd53375",
+          "business_unit_id": {
+            "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+          },
+          "business_unit_name": {
+            "value": "MotoGP™"
+          },
+          "language": "en",
+          "description": "In 1989, through the joint collaboration of the Catalan Autonomous Government, the Montmeló Town Council and the Royal Automobile Club of Catalunya (RACC), work began on giving one of Europe’s most beautiful cities a state of the art race track to match. The Circuit de Catalunya opened on the doorstep of Barcelona in September 1991 and welcomed its first international event that same month, hosting the Spanish F1 Grand Prix. It went on to host the European Motorcycle Grand Prix and in 1995 became home to the Gran Premio de Catalunya. Considered to be one of the best designed circuits of the recent era, the Circuito de Catalunya won the much coveted IRTA ‘Best Grand Prix’ trophy for 2001 and has a general admission capacity of 104,000 spectators."
+        }
+      ],
+      "user_location": {
+        "lat": "41.568484",
+        "lng": "2.257301",
+        "radius": 2000
+      },
+      "track": {
+        "id": "eea725c5-432a-483b-bf46-f9769b8e5ddf",
+        "first_grid": "2",
+        "box_entry": true,
+        "box_exit": false,
+        "lenght": "4657",
+        "lenght_units": {
+          "meters": 4657,
+          "kiloMeters": 4.66,
+          "miles": 2.89,
+          "feet": 15278.87
+        },
+        "width": "12",
+        "width_units": {
+          "meters": 12,
+          "kiloMeters": 0.01,
+          "miles": 0.01,
+          "feet": 39.37
+        },
+        "longest_straight": "1047",
+        "longest_straight_units": {
+          "meters": 1047,
+          "kiloMeters": 1.05,
+          "miles": 0.65,
+          "feet": 3435.04
+        },
+        "left_corners": "6",
+        "right_corners": "8",
+        "is_active": true,
+        "timing_ids": [
+          {
+            "business_unit": "MGP",
+            "id": "124"
+          }
+        ],
+        "modification_date": "2021-01-01T00:00:00+00:00",
+        "assets": {
+          "info": {
+            "id": "65510730-b93f-4baa-ae82-cc5beef72bfb",
+            "name": "cat2-info.svg",
+            "type": "INFO",
+            "path": "https://photos.motogp.com/events-admin/e/e/eea725c5-432a-483b-bf46-f9769b8e5ddf/info/cat2-info.svg",
+            "mimetype": "SVG"
+          },
+          "simple": {
+            "id": "8def7441-7eb8-4aec-aa08-db756ecae25e",
+            "name": "cat.png",
+            "type": "SIMPLE",
+            "path": "https://photos.motogp.com/events-admin/e/e/eea725c5-432a-483b-bf46-f9769b8e5ddf/simple/cat.png",
+            "mimetype": "PNG"
+          }
+        }
+      }
+    },
+    "type": "SPORT",
+    "urls": [],
+    "assets": [
+      {
+        "id": "64d8f299-e02f-4650-9f3d-d63b7b163c34",
+        "name": "00-barcelona-test.jpg",
+        "type": "BACKGROUND",
+        "quality": "@1x",
+        "path": "https://photos.motogp.com/2025/events/background/00-barcelona-test.jpg",
+        "mimetype": "JPG"
+      },
+      {
+        "id": "7f6bc1b3-e97f-4fbe-b3d5-5014ebae6285",
+        "name": "cat.svg",
+        "type": "FLAG",
+        "quality": "@1x",
+        "path": "https://photos.motogp.com/countries/flags/iso2/cat.svg",
+        "mimetype": "SVG"
+      }
+    ],
+    "show_in_ott": true,
+    "additional_name": "BARCELONA MOTOGP TEST",
+    "season": {
+      "id": "67dc2a19-33dc-4e8d-8b13-7045fe751c89",
+      "year": 2025,
+      "current": false
+    },
+    "id": "3e3dfeb5-1f48-4ab7-8148-345be8d08a63",
+    "place": null,
+    "categories": [
+      {
+        "id": "93888447-8746-4161-882c-e08a1d48447e",
+        "business_unit": null,
+        "acronym": "MGP",
+        "name": "MotoGP",
+        "active": true,
+        "timing_id": 3,
+        "priority": 1
+      }
+    ],
+    "show_in_calendar": true,
+    "hashtag": "#BarcelonaTest",
+    "timing_id": 1000,
+    "has_results": true,
+    "remain": 0,
+    "kind": "TEST",
+    "spectators": null,
+    "broadcasts": [
+      {
+        "id": "18e2f53a-8171-4f0c-ac40-7ddcc434469c",
+        "shortname": "FP1",
+        "name": "Session",
+        "date_start": "2024-11-19T10:00:00+0100",
+        "date_end": "2024-11-19T17:00:00+0100",
+        "remain": -64145456,
+        "type": "SESSION",
+        "kind": "PRACTICE",
+        "status": "FINISHED",
+        "num_laps": null,
+        "progressive": 1,
+        "has_timing": true,
+        "has_live": true,
+        "has_report": true,
+        "has_results": true,
+        "has_on_demand": true,
+        "is_live": false,
+        "is_live_timing": false,
+        "live": false,
+        "category": {
+          "id": "93888447-8746-4161-882c-e08a1d48447e",
+          "business_unit": null,
+          "acronym": "MGP",
+          "name": "MotoGP",
+          "active": true,
+          "timing_id": 3,
+          "priority": 1
+        },
+        "gp_day": 1,
+        "timing_id": 1,
+        "event": null,
+        "season": null,
+        "show_in_ott": true,
+        "show_in_calendar": true
+      }
+    ],
+    "date_end": "2024-11-19T23:00:00+01:00",
+    "time_zone": "EUROPE/MADRID",
+    "shortname": "BCN",
+    "business_unit": {
+      "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873",
+      "name": "MotoGP™",
+      "acronym": "MGP"
+    },
+    "url": "Barcelona MotoGP™ Official Test",
+    "sequence": 1,
+    "schedule": {
+      "options": [
+        {
+          "date": 1731974400,
+          "dateStart": "2024-11-19T10:00:00+0100",
+          "name": "Tuesday",
+          "day": 19,
+          "month": "November",
+          "day_suffix": "th",
+          "gp_day": 1
+        }
+      ],
+      "selected_day": 1
+    },
+    "date_start": "2024-11-19T08:00:00+01:00",
+    "name": "BARCELONA MOTOGP TEST",
+    "status": "FINISHED"
+  },
+  {
+    "event_categories": [
+      {
+        "category_id": "93888447-8746-4161-882c-e08a1d48447e",
+        "category_timing_id": 3,
+        "timing_id": 2000,
+        "extra_timing_id": null,
+        "sequence": 1,
+        "num_laps": null,
+        "sprint_num_laps": null,
+        "red_flag": null,
+        "sprint_red_flag": null,
+        "distance": null
+      }
+    ],
+    "country": "ES",
+    "circuit": null,
+    "type": "MEDIA",
+    "urls": [],
+    "assets": [
+      {
+        "id": "f42c7762-4173-423b-b822-ce1c23b6b612",
+        "name": "Header-Trackhouse.png",
+        "type": "BACKGROUND",
+        "quality": "@1x",
+        "path": "https://photos.motogp.com/2025/events/background/Header-Trackhouse.png",
+        "mimetype": "PNG"
+      },
+      {
+        "id": "4a759397-cf22-4582-a706-51ac475472a9",
+        "name": "motogp-logo.png",
+        "type": "FLAG",
+        "quality": "@1x",
+        "path": "https://photos.motogp.com/2025/flags/motogp-logo.png",
+        "mimetype": "PNG"
+      }
+    ],
+    "show_in_ott": true,
+    "additional_name": "TRACKHOUSE MOTOGP TEAM PRESENTATION",
+    "season": {
+      "id": "67dc2a19-33dc-4e8d-8b13-7045fe751c89",
+      "year": 2025,
+      "current": false
+    },
+    "id": "8aaf9c93-ab34-4a23-aeb1-d36636df80db",
+    "place": {
+      "id": "ChIJi7xhMnjjQgwR7KNoB5Qs7KY",
+      "name": null,
+      "iso_code": "ES",
+      "country": "Spain",
+      "region": "",
+      "city": "",
+      "postal_code": "0",
+      "address": "Spain",
+      "lat": "40.463667",
+      "lng": "-3.74922",
+      "place_id": "ChIJi7xhMnjjQgwR7KNoB5Qs7KY"
+    },
+    "categories": [
+      {
+        "id": "93888447-8746-4161-882c-e08a1d48447e",
+        "business_unit": null,
+        "acronym": "MGP",
+        "name": "MotoGP",
+        "active": true,
+        "timing_id": 3,
+        "priority": 1
+      }
+    ],
+    "show_in_calendar": true,
+    "hashtag": "#",
+    "timing_id": 2000,
+    "has_results": true,
+    "remain": 0,
+    "kind": "MEDIA",
+    "spectators": null,
+    "broadcasts": [
+      {
+        "id": "57eb5c6f-e4b0-4a5c-87b9-2a596adbfb9d",
+        "shortname": "SHOW",
+        "name": "Presentation",
+        "date_start": "2025-01-14T18:00:00+0100",
+        "date_end": "2025-01-14T19:00:00+0100",
+        "remain": -59278256,
+        "type": "MEDIA",
+        "kind": "PRESS",
+        "status": "FINISHED",
+        "num_laps": null,
+        "progressive": 1,
+        "has_timing": false,
+        "has_live": true,
+        "has_report": false,
+        "has_results": false,
+        "has_on_demand": true,
+        "is_live": false,
+        "is_live_timing": false,
+        "live": false,
+        "category": {
+          "id": "93888447-8746-4161-882c-e08a1d48447e",
+          "business_unit": null,
+          "acronym": "MGP",
+          "name": "MotoGP",
+          "active": true,
+          "timing_id": 3,
+          "priority": 1
+        },
+        "gp_day": 1,
+        "timing_id": 100,
+        "event": null,
+        "season": null,
+        "show_in_ott": true,
+        "show_in_calendar": true
+      }
+    ],
+    "date_end": "2025-01-15T05:00:00+01:00",
+    "time_zone": "EUROPE/MADRID",
+    "shortname": "TRA",
+    "business_unit": {
+      "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873",
+      "name": "MotoGP™",
+      "acronym": "MGP"
+    },
+    "url": "Trackhouse MotoGP™ Team",
+    "sequence": 1,
+    "schedule": {
+      "options": [
+        {
+          "date": 1736812800,
+          "dateStart": "2025-01-14T18:00:00+0100",
+          "name": "Tuesday",
+          "day": 14,
+          "month": "January",
+          "day_suffix": "th",
+          "gp_day": 1
+        }
+      ],
+      "selected_day": 1
+    },
+    "date_start": "2025-01-14T14:00:00+01:00",
+    "name": "TRACKHOUSE MOTOGP TEAM PRESENTATION",
+    "status": "FINISHED"
+  }
+]
