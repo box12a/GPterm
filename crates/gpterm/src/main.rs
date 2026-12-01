@@ -1,7 +1,14 @@
 //! GPterm CLI and TUI binary entry point.
 
-fn main() {
-    let title = gpterm_tui::app_title();
-    let api_base = gpterm_core::default_api_base_url();
-    println!("{title} initialized (API base: {api_base})");
+use std::process::ExitCode;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match gpterm::run_from_env().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
 }

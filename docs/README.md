@@ -20,8 +20,7 @@ Welcome to the GPterm documentation hub. All technical documentation is maintain
 - [Rust Engineering & Naming Conventions](../.agents/rules/rust-engineering.md)
 - [Agent Modification Journal Protocol](../.agents/rules/journal-protocol.md)
 
-## Planned User Guides (Stage 2+)
+## User Guides
 
-- `cli-reference.md` — Subcommands, deep-linking, `--cli`, `--format`, and piping examples.
-- `tui-guide.md` — Keybindings, views, broadcast delay sync, replay controls, and terminal image support.
-- `configuration.md` — `config.toml`, cache paths, alerts, and language selection (`en` / `fr`).
+- [CLI Reference](cli-reference.md) — Subcommands, global flags (`--cli`, `--json`, `--format`, `--lang`, `--offline`, `--refresh`), piping, and `config.toml`.
+- `tui-guide.md` *(Planned — Milestone 3)* — Keybindings, views, broadcast delay sync, replay controls, and terminal image support.

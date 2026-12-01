@@ -1,0 +1,322 @@
+//! Integration tests for `gpterm` CLI parsing, deep-link `Route` mapping,
+//! TrueColor ANSI table / JSON / CSV stdout formatting, i18n (`en`/`fr`), and disk cache commands.
+
+use std::time::Duration;
+
+use clap::Parser;
+use gpterm::{Cli, run_cli};
+use gpterm_api::{ApiResult, ClientConfig, MotoGpHttpClient, SeasonYear};
+use gpterm_core::{AppConfig, DiskCache, MotoGpService, OutputFormat, Route, StandingsKind};
+use tempfile::TempDir;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+async fn mount_fixture(server: &MockServer, route: &str, body: &str) {
+    Mock::given(method("GET"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+        .mount(server)
+        .await;
+}
+
+async fn setup_mock_server() -> MockServer {
+    let server = MockServer::start().await;
+    mount_fixture(
+        &server,
+        "/results/seasons",
+        include_str!("../../gpterm-api/tests/fixtures/results_seasons.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/results/categories",
+        include_str!("../../gpterm-api/tests/fixtures/results_categories_2025.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/results/events",
+        include_str!("../../gpterm-api/tests/fixtures/results_events_2025.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/results/sessions",
+        include_str!("../../gpterm-api/tests/fixtures/results_sessions_2025_tha.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/results/event/b84b9bd0-3ef3-4367-90cb-2840350673ca/category/e8c110ad-64aa-4e8e-8a86-f2f152f6a942/grid",
+        include_str!("../../gpterm-api/tests/fixtures/results_event_grid_2025.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/results/standings",
+        include_str!("../../gpterm-api/tests/fixtures/results_standings_riders_2025.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/results/standings/bmwaward",
+        include_str!("../../gpterm-api/tests/fixtures/results_standings_bmwaward_2025.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/timing-gateway/livetiming-lite",
+        include_str!("../../gpterm-api/tests/fixtures/live_timing_lite_2027_test.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/teams",
+        include_str!("../../gpterm-api/tests/fixtures/broadcast_teams_motogp_2025.json"),
+    )
+    .await;
+    mount_fixture(
+        &server,
+        "/riders",
+        include_str!("../../gpterm-api/tests/fixtures/broadcast_riders_2025.json"),
+    )
+    .await;
+    server
+}
+
+fn mock_service(
+    server: &MockServer,
+    temp: &TempDir,
+    cli: &Cli,
+) -> ApiResult<MotoGpService<MotoGpHttpClient>> {
+    let client_cfg = ClientConfig::with_base_url(server.uri())
+        .with_max_retries(0)
+        .with_request_timeout(Duration::from_secs(5));
+    let client = MotoGpHttpClient::new(client_cfg)?;
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    Ok(MotoGpService::new(client, cache, cli.cache_policy()))
+}
+
+#[test]
+fn parses_cli_subcommands_into_deep_link_routes() {
+    let bmw = Cli::parse_from(["gpterm", "standings", "bmw", "--season", "2025"]);
+    assert_eq!(
+        bmw.to_route(),
+        Some(Route::Standings {
+            kind: StandingsKind::BmwAward,
+            season: Some(SeasonYear::new(2025)),
+            category: None,
+        })
+    );
+    assert!(!bmw.is_explicit_cli_mode(true));
+    assert!(bmw.is_explicit_cli_mode(false));
+
+    let session = Cli::parse_from([
+        "gpterm", "session", "Q2", "--event", "THA", "--season", "2025", "--json",
+    ]);
+    assert_eq!(session.output_format(), OutputFormat::Json);
+    assert!(session.is_explicit_cli_mode(true));
+    assert_eq!(
+        session.to_route(),
+        Some(Route::SessionClassification {
+            session_query: "Q2".to_owned(),
+            event_query: "THA".to_owned(),
+            season: Some(SeasonYear::new(2025)),
+            category: None,
+        })
+    );
+
+    let cache_cmd = Cli::parse_from(["gpterm", "cache", "info"]);
+    assert!(cache_cmd.to_route().is_none());
+    assert!(cache_cmd.is_explicit_cli_mode(true));
+}
+
+#[tokio::test]
+async fn renders_bmw_award_in_table_json_and_csv_with_en_and_fr() {
+    let server = setup_mock_server().await;
+    let temp = TempDir::new().expect("tempdir");
+    let config = AppConfig::default();
+
+    // 1. Table mode with French localization and no ANSI color
+    let cli_fr = Cli::parse_from([
+        "gpterm",
+        "standings",
+        "bmw",
+        "--season",
+        "2025",
+        "--cli",
+        "--lang",
+        "fr",
+        "--no-color",
+    ]);
+    let service = mock_service(&server, &temp, &cli_fr).expect("mock service");
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    run_cli(&cli_fr, &config, &service, true, &mut out, &mut err)
+        .await
+        .expect("bmw table fr");
+    let stdout_str = String::from_utf8(out).expect("utf8 stdout");
+    assert!(err.is_empty());
+    assert!(stdout_str.contains("BMW M Award — Classement Qualifications (2025)"));
+    assert!(stdout_str.contains("Marc Marquez"));
+    assert!(stdout_str.contains("351"));
+    assert!(!stdout_str.contains("\x1b["));
+
+    // 2. JSON mode (machine-readable)
+    let cli_json = Cli::parse_from(["gpterm", "standings", "bmw", "--season", "2025", "--json"]);
+    let mut out_json = Vec::new();
+    let mut err_json = Vec::new();
+    run_cli(
+        &cli_json,
+        &config,
+        &service,
+        true,
+        &mut out_json,
+        &mut err_json,
+    )
+    .await
+    .expect("bmw json");
+    let parsed: serde_json::Value = serde_json::from_slice(&out_json).expect("valid JSON output");
+    assert_eq!(parsed["season_year"], 2025);
+    assert_eq!(parsed["rows"][0]["points"], 351.0);
+
+    // 3. CSV mode
+    let cli_csv = Cli::parse_from([
+        "gpterm",
+        "standings",
+        "bmw",
+        "--season",
+        "2025",
+        "--format",
+        "csv",
+    ]);
+    let mut out_csv = Vec::new();
+    let mut err_csv = Vec::new();
+    run_cli(
+        &cli_csv,
+        &config,
+        &service,
+        false,
+        &mut out_csv,
+        &mut err_csv,
+    )
+    .await
+    .expect("bmw csv");
+    let csv_str = String::from_utf8(out_csv).expect("utf8 csv");
+    assert!(csv_str.starts_with("position,number,rider,country,team,constructor,points,color_hex"));
+    assert!(csv_str.contains("Marc Marquez"));
+}
+
+#[tokio::test]
+async fn renders_live_timing_with_official_truecolor_ansi_and_fallback_notice() {
+    let server = setup_mock_server().await;
+    let temp = TempDir::new().expect("tempdir");
+    let config = AppConfig::default();
+
+    // Without `--cli` on a TTY: prints Milestone 3 fallback notice to stderr and renders colored table to stdout
+    let cli = Cli::parse_from(["gpterm", "live", "--lang", "en"]);
+    let service = mock_service(&server, &temp, &cli).expect("mock service");
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    run_cli(&cli, &config, &service, true, &mut out, &mut err)
+        .await
+        .expect("live timing");
+
+    let stdout_str = String::from_utf8(out).expect("utf8 stdout");
+    let stderr_str = String::from_utf8(err).expect("utf8 stderr");
+    assert!(stderr_str.contains("Milestone 3"));
+    assert!(stdout_str.contains("VALENCIA TEST"));
+    assert!(stdout_str.contains("Fabio QUARTARARO"));
+    // Official Honda HRC red (#e50000 -> RGB 229,0,0) emitted in ANSI TrueColor when TTY colors enabled
+    if std::env::var_os("NO_COLOR").is_none() {
+        assert!(stdout_str.contains("\x1b[48;2;229;0;0;"));
+    }
+}
+
+#[tokio::test]
+async fn renders_event_weekend_format_teams_standings_and_cache_commands() {
+    let server = setup_mock_server().await;
+    let temp = TempDir::new().expect("tempdir");
+    let config = AppConfig::default();
+
+    // Event detail shows detected 2023-2026 format and starting grid
+    let cli_ev = Cli::parse_from([
+        "gpterm",
+        "event",
+        "THA",
+        "--season",
+        "2025",
+        "--cli",
+        "--no-color",
+        "--lang",
+        "en",
+    ]);
+    let service = mock_service(&server, &temp, &cli_ev).expect("mock service");
+    let mut out_ev = Vec::new();
+    let mut err_ev = Vec::new();
+    run_cli(&cli_ev, &config, &service, true, &mut out_ev, &mut err_ev)
+        .await
+        .expect("event detail");
+    let ev_str = String::from_utf8(out_ev).expect("utf8");
+    assert!(ev_str.contains("2023–2026 Sprint Format"));
+    assert!(ev_str.contains("Starting Grid"));
+
+    // Derived Teams standings includes note
+    let cli_teams = Cli::parse_from([
+        "gpterm",
+        "standings",
+        "teams",
+        "--season",
+        "2025",
+        "--cli",
+        "--no-color",
+        "--lang",
+        "fr",
+    ]);
+    let mut out_teams = Vec::new();
+    let mut err_teams = Vec::new();
+    run_cli(
+        &cli_teams,
+        &config,
+        &service,
+        true,
+        &mut out_teams,
+        &mut err_teams,
+    )
+    .await
+    .expect("teams standings");
+    let teams_str = String::from_utf8(out_teams).expect("utf8");
+    assert!(teams_str.contains("Classement Équipes"));
+    assert!(teams_str.contains("Agrégé depuis le classement pilotes"));
+
+    // Cache info & clear
+    let cli_info = Cli::parse_from(["gpterm", "cache", "info", "--json"]);
+    let mut out_info = Vec::new();
+    run_cli(
+        &cli_info,
+        &config,
+        &service,
+        true,
+        &mut out_info,
+        &mut Vec::new(),
+    )
+    .await
+    .expect("cache info");
+    let stats: serde_json::Value = serde_json::from_slice(&out_info).expect("cache info json");
+    assert!(stats["entry_count"].as_u64().unwrap_or(0) >= 1);
+
+    let cli_clear = Cli::parse_from(["gpterm", "cache", "clear", "--cli"]);
+    let mut out_clear = Vec::new();
+    run_cli(
+        &cli_clear,
+        &config,
+        &service,
+        true,
+        &mut out_clear,
+        &mut Vec::new(),
+    )
+    .await
+    .expect("cache clear");
+    let clear_str = String::from_utf8(out_clear).expect("utf8");
+    assert!(clear_str.contains("Cache cleared."));
+}

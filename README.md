@@ -4,7 +4,7 @@
 
 Designed with a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `gpterm-tui`, `gpterm`), GPterm starts as a fast, faithful Terminal User Interface while keeping all domain logic UI-agnostic for future desktop, tablet, and mobile graphical frontends.
 
-> **Status:** Stage 1 complete — repository governance, multi-agent engineering workflow, architecture blueprint, and API registry are in place. Rust workspace implementation begins on the `develop` branch.
+> **Status:** Milestone 2 complete on `develop` — `gpterm-api`, UI-agnostic `gpterm-core` (multi-era GP formats incl. 2027+, official colors/flags, disk cache, EN/FR i18n), and the scriptable `gpterm` CLI (`table` / `json` / `csv`) are implemented and tested. Interactive Ratatui TUI comes next in Milestone 3.
 
 ---
 
@@ -30,7 +30,9 @@ Designed with a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `
 ## Documentation
 
 - [Documentation Index](docs/README.md)
+- [CLI Reference](docs/cli-reference.md)
 - [ADR-0001: Modular Workspace Architecture](docs/adr/0001-modular-workspace-architecture.md)
+- [ADR-0002: Multi-Era Grand Prix Weekend Formats](docs/adr/0002-multi-era-weekend-formats.md)
 - [Agent & Contributor Guidelines](AGENTS.md)
 - [Product Specification](.agents/context/product-spec.md)
 - [Architecture Blueprint](.agents/context/architecture.md)
