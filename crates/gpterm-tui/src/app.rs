@@ -1,0 +1,1116 @@
+//! Interactive TUI state container (`TuiApp`), async data/image orchestration,
+//! and Crossterm + Tokio event loop (`run_tui`).
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use crossterm::event::{self, Event};
+use gpterm_api::{MotoGpClient, SeasonYear};
+use gpterm_core::domain::{
+    BmwAwardStandings, Category, EventDetail, EventSummary, GroupStandings, LiveTimingSnapshot,
+    RiderProfile, RiderStandings, Season, SessionClassification, TeamProfile,
+};
+use gpterm_core::{Locale, MotoGpService, Route, StandingsKind, TextKey};
+use image::DynamicImage;
+use ratatui::widgets::TableState;
+use ratatui_image::picker::Picker;
+use ratatui_image::protocol::StatefulProtocol;
+use tokio::sync::mpsc;
+use tracing::debug;
+
+use crate::error::TuiResult;
+use crate::images::{decode_image_bytes, detect_image_picker};
+use crate::input::{TuiCommand, map_key_event};
+use crate::terminal::TerminalGuard;
+use crate::theme::TuiTheme;
+use crate::views;
+
+/// Top-level navigation tabs in `gpterm-tui`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Tab {
+    /// Live timing tower (`1`).
+    Live,
+    /// Championship standings (`2`).
+    Standings,
+    /// Season calendar, weekend details, and session classifications (`3`).
+    Calendar,
+    /// Official riders roster (`4`).
+    Riders,
+    /// Official teams roster (`5`).
+    Teams,
+}
+
+impl Tab {
+    /// All tabs in display order.
+    pub const ALL: [Self; 5] = [
+        Self::Live,
+        Self::Standings,
+        Self::Calendar,
+        Self::Riders,
+        Self::Teams,
+    ];
+
+    /// Localized [`TextKey`] for this tab's label.
+    pub const fn label_key(self) -> TextKey {
+        match self {
+            Self::Live => TextKey::TabLive,
+            Self::Standings => TextKey::TabStandings,
+            Self::Calendar => TextKey::TabCalendar,
+            Self::Riders => TextKey::TabRiders,
+            Self::Teams => TextKey::TabTeams,
+        }
+    }
+
+    /// Returns the next tab cyclically.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Live => Self::Standings,
+            Self::Standings => Self::Calendar,
+            Self::Calendar => Self::Riders,
+            Self::Riders => Self::Teams,
+            Self::Teams => Self::Live,
+        }
+    }
+
+    /// Returns the previous tab cyclically.
+    #[must_use]
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::Live => Self::Teams,
+            Self::Standings => Self::Live,
+            Self::Calendar => Self::Standings,
+            Self::Riders => Self::Calendar,
+            Self::Teams => Self::Riders,
+        }
+    }
+}
+
+/// Active drill-down level within the Calendar tab (`Calendar` -> `Event` -> `Session`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CalendarDrill {
+    /// Season calendar list of Grands Prix (and optional tests).
+    List,
+    /// Single Grand Prix weekend overview (format, sessions, weather, starting grid).
+    Event {
+        /// Optional event short code / query (`None` resolves live or latest event).
+        event_query: Option<String>,
+    },
+    /// Single session classification (Practice, Qualifying, Sprint, Race, Test).
+    Session {
+        /// Session short code (e.g., `"FP1"`, `"PR"`, `"Q2"`, `"SQ"`, `"SPR"`, `"RAC"`).
+        session_query: String,
+        /// Optional parent event short code / query.
+        event_query: Option<String>,
+    },
+}
+
+/// Runtime options passed from `gpterm` CLI / config into [`run_tui`].
+#[derive(Debug, Clone)]
+pub struct TuiOptions {
+    /// Initial UI language (`en` or `fr`).
+    pub locale: Locale,
+    /// Default championship category slug (e.g., `"motogp"`).
+    pub default_category: String,
+    /// Live timing auto-refresh polling interval in milliseconds.
+    pub poll_interval_ms: u64,
+    /// Whether terminal image rendering is enabled (`false` when `--no-images`).
+    pub show_images: bool,
+    /// Whether ANSI official colors are enabled (`false` when `--no-color` or `NO_COLOR`).
+    pub use_colors: bool,
+    /// Deep-link route parsed from CLI arguments.
+    pub initial_route: Route,
+}
+
+impl Default for TuiOptions {
+    fn default() -> Self {
+        Self {
+            locale: Locale::En,
+            default_category: "motogp".to_owned(),
+            poll_interval_ms: 3_000,
+            show_images: true,
+            use_colors: true,
+            initial_route: Route::Dashboard,
+        }
+    }
+}
+
+/// Loaded standings table payload for the active [`StandingsKind`].
+#[derive(Debug, Clone)]
+pub enum StandingsData {
+    /// World Championship Rider Standings.
+    Riders(RiderStandings),
+    /// BMW M Award Qualifying Standings.
+    BmwAward(BmwAwardStandings),
+    /// Teams Championship Standings.
+    Teams(GroupStandings),
+    /// Constructors Championship Standings.
+    Constructors(GroupStandings),
+}
+
+/// Complete interactive TUI state rendered by [`views::render`].
+#[allow(clippy::struct_excessive_bools)]
+pub struct TuiApp {
+    /// Active UI language (`en` or `fr`).
+    pub locale: Locale,
+    /// Visual theme (transparent background + official TrueColor/256c/mono).
+    pub theme: TuiTheme,
+    /// Whether terminal images are enabled.
+    pub show_images: bool,
+    /// Active top-level tab.
+    pub active_tab: Tab,
+    /// Active standings sub-tab.
+    pub standings_kind: StandingsKind,
+    /// Active calendar drill-down state.
+    pub calendar_drill: CalendarDrill,
+    /// Whether calendar includes official pre/post-season tests.
+    pub include_tests: bool,
+    /// Selected season year (`None` = auto/current season).
+    pub selected_season: Option<SeasonYear>,
+    /// Resolved season year shown in header.
+    pub resolved_season_year: Option<SeasonYear>,
+    /// Selected category query/slug (e.g., `"motogp"`, `"moto2"`, `"moto3"`).
+    pub selected_category: String,
+    /// Available seasons fetched from Results API for `[` / `]` cycling.
+    pub seasons: Vec<Season>,
+    /// Available categories fetched for the active season for `c` cycling.
+    pub categories: Vec<Category>,
+    /// Live timing snapshot.
+    pub live: Option<LiveTimingSnapshot>,
+    /// Standings data for active sub-tab.
+    pub standings: Option<StandingsData>,
+    /// Season calendar events.
+    pub calendar_events: Vec<EventSummary>,
+    /// Loaded Grand Prix weekend detail.
+    pub event_detail: Option<EventDetail>,
+    /// Loaded session classification.
+    pub session_classification: Option<SessionClassification>,
+    /// Official riders roster.
+    pub riders: Vec<RiderProfile>,
+    /// Official teams roster.
+    pub teams: Vec<TeamProfile>,
+    /// Selected row state for Live table.
+    pub live_table: TableState,
+    /// Selected row state for Standings table.
+    pub standings_table: TableState,
+    /// Selected row state for Calendar list.
+    pub calendar_table: TableState,
+    /// Selected row state for Event sessions table.
+    pub event_sessions_table: TableState,
+    /// Selected row state for Session classification table.
+    pub session_table: TableState,
+    /// Selected row state for Riders table.
+    pub riders_table: TableState,
+    /// Selected row state for Teams table.
+    pub teams_table: TableState,
+    /// Whether live timing auto-refresh is enabled.
+    pub auto_refresh: bool,
+    /// Whether the help overlay (`?`) is open.
+    pub show_help: bool,
+    /// Whether a background data fetch is in flight.
+    pub is_loading: bool,
+    /// Recoverable error banner message if the last request failed.
+    pub last_error: Option<String>,
+    /// Decoded & protocol-wrapped terminal images keyed by asset URL.
+    pub images: HashMap<String, StatefulProtocol>,
+    /// Asset URLs currently being downloaded/decoded in the background.
+    pending_images: HashSet<String>,
+    /// Asset URLs that failed to download/decode (avoid tight retry loops).
+    failed_images: HashSet<String>,
+    /// Monotonic generation counter to discard stale async fetch responses.
+    fetch_generation: u64,
+    /// Whether the event loop should exit cleanly.
+    pub should_quit: bool,
+}
+
+impl TuiApp {
+    /// Initializes [`TuiApp`] from [`TuiOptions`], deep-linking into `options.initial_route`.
+    pub fn new(options: TuiOptions) -> Self {
+        let mut app = Self {
+            locale: options.locale,
+            theme: TuiTheme::detect(options.use_colors),
+            show_images: options.show_images,
+            active_tab: Tab::Live,
+            standings_kind: StandingsKind::Riders,
+            calendar_drill: CalendarDrill::List,
+            include_tests: false,
+            selected_season: None,
+            resolved_season_year: None,
+            selected_category: options.default_category,
+            seasons: Vec::new(),
+            categories: Vec::new(),
+            live: None,
+            standings: None,
+            calendar_events: Vec::new(),
+            event_detail: None,
+            session_classification: None,
+            riders: Vec::new(),
+            teams: Vec::new(),
+            live_table: TableState::default(),
+            standings_table: TableState::default(),
+            calendar_table: TableState::default(),
+            event_sessions_table: TableState::default(),
+            session_table: TableState::default(),
+            riders_table: TableState::default(),
+            teams_table: TableState::default(),
+            auto_refresh: true,
+            show_help: false,
+            is_loading: false,
+            last_error: None,
+            images: HashMap::new(),
+            pending_images: HashSet::new(),
+            failed_images: HashSet::new(),
+            fetch_generation: 0,
+            should_quit: false,
+        };
+
+        app.apply_initial_route(&options.initial_route);
+        app
+    }
+
+    fn apply_initial_route(&mut self, route: &Route) {
+        match route {
+            Route::Dashboard => {
+                self.active_tab = Tab::Live;
+            }
+            Route::LiveTiming { category } => {
+                self.active_tab = Tab::Live;
+                if let Some(cat) = category {
+                    self.selected_category.clone_from(cat);
+                }
+            }
+            Route::Standings {
+                kind,
+                season,
+                category,
+            } => {
+                self.active_tab = Tab::Standings;
+                self.standings_kind = *kind;
+                self.selected_season = *season;
+                self.resolved_season_year = *season;
+                if let Some(cat) = category {
+                    self.selected_category.clone_from(cat);
+                }
+            }
+            Route::Calendar {
+                season,
+                include_tests,
+            } => {
+                self.active_tab = Tab::Calendar;
+                self.calendar_drill = CalendarDrill::List;
+                self.selected_season = *season;
+                self.resolved_season_year = *season;
+                self.include_tests = *include_tests;
+            }
+            Route::EventDetail {
+                event_query,
+                season,
+                category,
+            } => {
+                self.active_tab = Tab::Calendar;
+                self.calendar_drill = CalendarDrill::Event {
+                    event_query: event_query.clone(),
+                };
+                self.selected_season = *season;
+                self.resolved_season_year = *season;
+                if let Some(cat) = category {
+                    self.selected_category.clone_from(cat);
+                }
+            }
+            Route::SessionClassification {
+                session_query,
+                event_query,
+                season,
+                category,
+            } => {
+                self.active_tab = Tab::Calendar;
+                self.calendar_drill = CalendarDrill::Session {
+                    session_query: session_query.clone(),
+                    event_query: event_query.clone(),
+                };
+                self.selected_season = *season;
+                self.resolved_season_year = *season;
+                if let Some(cat) = category {
+                    self.selected_category.clone_from(cat);
+                }
+            }
+            Route::Riders { season, category } => {
+                self.active_tab = Tab::Riders;
+                self.selected_season = *season;
+                self.resolved_season_year = *season;
+                if let Some(cat) = category {
+                    self.selected_category.clone_from(cat);
+                }
+            }
+            Route::Teams { season, category } => {
+                self.active_tab = Tab::Teams;
+                self.selected_season = *season;
+                self.resolved_season_year = *season;
+                if let Some(cat) = category {
+                    self.selected_category.clone_from(cat);
+                }
+            }
+            Route::Replay { path } => {
+                self.active_tab = Tab::Live;
+                self.last_error = Some(format!(
+                    "Local session replay ('{}') arrives in Milestone 4.",
+                    path.display()
+                ));
+            }
+        }
+    }
+
+    /// Returns the official visual asset URL (circuit map, rider portrait, team banner)
+    /// relevant to the currently active tab and highlighted row.
+    pub fn current_image_url(&self) -> Option<&str> {
+        match self.active_tab {
+            Tab::Live => self
+                .live
+                .as_ref()
+                .and_then(|snap| snap.circuit_asset_url.as_deref()),
+            Tab::Standings => None,
+            Tab::Calendar => match &self.calendar_drill {
+                CalendarDrill::List => None,
+                CalendarDrill::Event { .. } | CalendarDrill::Session { .. } => self
+                    .event_detail
+                    .as_ref()
+                    .and_then(|d| d.circuit_image_url.as_deref()),
+            },
+            Tab::Riders => {
+                let idx = self.riders_table.selected().unwrap_or(0);
+                self.riders
+                    .get(idx)
+                    .and_then(|r| r.portrait_url.as_deref().or(r.flag_url.as_deref()))
+            }
+            Tab::Teams => {
+                let idx = self.teams_table.selected().unwrap_or(0);
+                self.teams.get(idx).and_then(|t| t.picture_url.as_deref())
+            }
+        }
+    }
+
+    /// Applies a semantic [`TuiCommand`], returning `true` when the active view needs
+    /// a fresh data fetch from [`MotoGpService`].
+    pub fn apply_command(&mut self, cmd: TuiCommand) -> bool {
+        match cmd {
+            TuiCommand::Quit => {
+                self.should_quit = true;
+                false
+            }
+            TuiCommand::ToggleHelp => {
+                self.show_help = !self.show_help;
+                false
+            }
+            TuiCommand::ToggleLocale => {
+                self.locale = match self.locale {
+                    Locale::En => Locale::Fr,
+                    Locale::Fr => Locale::En,
+                };
+                false
+            }
+            TuiCommand::ToggleAutoRefresh => {
+                self.auto_refresh = !self.auto_refresh;
+                false
+            }
+            TuiCommand::SelectTab(tab) => {
+                if self.active_tab == tab {
+                    false
+                } else {
+                    self.active_tab = tab;
+                    true
+                }
+            }
+            TuiCommand::NextTab => {
+                self.active_tab = self.active_tab.next();
+                true
+            }
+            TuiCommand::PrevTab => {
+                self.active_tab = self.active_tab.prev();
+                true
+            }
+            TuiCommand::MoveUp => {
+                self.move_selection(-1);
+                false
+            }
+            TuiCommand::MoveDown => {
+                self.move_selection(1);
+                false
+            }
+            TuiCommand::MoveTop => {
+                self.select_edge(true);
+                false
+            }
+            TuiCommand::MoveBottom => {
+                self.select_edge(false);
+                false
+            }
+            TuiCommand::PrevSubTab => self.cycle_sub_tab(-1),
+            TuiCommand::NextSubTab => self.cycle_sub_tab(1),
+            TuiCommand::Enter => self.handle_enter(),
+            TuiCommand::Back => self.handle_back(),
+            TuiCommand::PrevSeason => self.step_season(1),
+            TuiCommand::NextSeason => self.step_season(-1),
+            TuiCommand::CycleCategory => self.cycle_category(),
+            TuiCommand::ToggleTests => {
+                if self.active_tab == Tab::Calendar
+                    && matches!(self.calendar_drill, CalendarDrill::List)
+                {
+                    self.include_tests = !self.include_tests;
+                    true
+                } else {
+                    false
+                }
+            }
+            TuiCommand::Refresh => true,
+        }
+    }
+
+    fn active_table_len(&self) -> usize {
+        match self.active_tab {
+            Tab::Live => self.live.as_ref().map_or(0, |s| s.riders.len()),
+            Tab::Standings => match &self.standings {
+                Some(StandingsData::Riders(s)) => s.rows.len(),
+                Some(StandingsData::BmwAward(s)) => s.rows.len(),
+                Some(StandingsData::Teams(s) | StandingsData::Constructors(s)) => s.rows.len(),
+                None => 0,
+            },
+            Tab::Calendar => match &self.calendar_drill {
+                CalendarDrill::List => self.calendar_events.len(),
+                CalendarDrill::Event { .. } => {
+                    self.event_detail.as_ref().map_or(0, |d| d.sessions.len())
+                }
+                CalendarDrill::Session { .. } => self
+                    .session_classification
+                    .as_ref()
+                    .map_or(0, |c| c.rows.len()),
+            },
+            Tab::Riders => self.riders.len(),
+            Tab::Teams => self.teams.len(),
+        }
+    }
+
+    fn active_table_state_mut(&mut self) -> &mut TableState {
+        match self.active_tab {
+            Tab::Live => &mut self.live_table,
+            Tab::Standings => &mut self.standings_table,
+            Tab::Calendar => match &self.calendar_drill {
+                CalendarDrill::List => &mut self.calendar_table,
+                CalendarDrill::Event { .. } => &mut self.event_sessions_table,
+                CalendarDrill::Session { .. } => &mut self.session_table,
+            },
+            Tab::Riders => &mut self.riders_table,
+            Tab::Teams => &mut self.teams_table,
+        }
+    }
+
+    fn move_selection(&mut self, delta: isize) {
+        let len = self.active_table_len();
+        if len == 0 {
+            self.active_table_state_mut().select(None);
+            return;
+        }
+        let state = self.active_table_state_mut();
+        let current = state.selected().unwrap_or(0);
+        let next = if delta < 0 {
+            current.saturating_sub(delta.unsigned_abs())
+        } else {
+            (current + delta.unsigned_abs()).min(len - 1)
+        };
+        state.select(Some(next));
+    }
+
+    fn select_edge(&mut self, top: bool) {
+        let len = self.active_table_len();
+        let state = self.active_table_state_mut();
+        if len == 0 {
+            state.select(None);
+        } else if top {
+            state.select(Some(0));
+        } else {
+            state.select(Some(len - 1));
+        }
+    }
+
+    fn cycle_sub_tab(&mut self, delta: i8) -> bool {
+        const ORDER: [StandingsKind; 4] = [
+            StandingsKind::Riders,
+            StandingsKind::BmwAward,
+            StandingsKind::Teams,
+            StandingsKind::Constructors,
+        ];
+        if self.active_tab != Tab::Standings {
+            return false;
+        }
+        let idx = ORDER
+            .iter()
+            .position(|k| *k == self.standings_kind)
+            .unwrap_or(0);
+        let next_idx = if delta > 0 {
+            (idx + 1) % ORDER.len()
+        } else {
+            (idx + ORDER.len() - 1) % ORDER.len()
+        };
+        self.standings_kind = ORDER[next_idx];
+        self.standings_table.select(Some(0));
+        true
+    }
+
+    fn handle_enter(&mut self) -> bool {
+        if self.active_tab != Tab::Calendar {
+            return false;
+        }
+        match &self.calendar_drill {
+            CalendarDrill::List => {
+                let idx = self.calendar_table.selected().unwrap_or(0);
+                if let Some(ev) = self.calendar_events.get(idx) {
+                    self.calendar_drill = CalendarDrill::Event {
+                        event_query: Some(ev.short_name.clone()),
+                    };
+                    self.event_sessions_table.select(Some(0));
+                    return true;
+                }
+                false
+            }
+            CalendarDrill::Event { event_query } => {
+                let idx = self.event_sessions_table.selected().unwrap_or(0);
+                if let Some(detail) = &self.event_detail
+                    && let Some(session) = detail.sessions.get(idx)
+                {
+                    let ev_q = event_query
+                        .clone()
+                        .or_else(|| Some(detail.event.short_name.clone()));
+                    self.calendar_drill = CalendarDrill::Session {
+                        session_query: session.short_label.clone(),
+                        event_query: ev_q,
+                    };
+                    self.session_table.select(Some(0));
+                    return true;
+                }
+                false
+            }
+            CalendarDrill::Session { .. } => false,
+        }
+    }
+
+    fn handle_back(&mut self) -> bool {
+        if self.active_tab != Tab::Calendar {
+            return false;
+        }
+        match &self.calendar_drill {
+            CalendarDrill::Session { event_query, .. } => {
+                self.calendar_drill = CalendarDrill::Event {
+                    event_query: event_query.clone(),
+                };
+                self.event_detail.is_none()
+            }
+            CalendarDrill::Event { .. } => {
+                self.calendar_drill = CalendarDrill::List;
+                self.calendar_events.is_empty()
+            }
+            CalendarDrill::List => false,
+        }
+    }
+
+    /// Steps through available seasons (`delta = 1` moves to an older season because
+    /// MotoGP seasons are ordered newest-first; `delta = -1` moves to a newer season).
+    fn step_season(&mut self, delta: isize) -> bool {
+        if self.seasons.is_empty() {
+            return false;
+        }
+        let current_year = self.selected_season.or(self.resolved_season_year);
+        let current_idx = current_year
+            .and_then(|y| self.seasons.iter().position(|s| s.year == y))
+            .unwrap_or(0);
+        let next_idx = if delta < 0 {
+            current_idx.saturating_sub(delta.unsigned_abs())
+        } else {
+            (current_idx + delta.unsigned_abs()).min(self.seasons.len() - 1)
+        };
+        if next_idx == current_idx && self.selected_season.is_some() {
+            return false;
+        }
+        let next_year = self.seasons[next_idx].year;
+        self.selected_season = Some(next_year);
+        self.resolved_season_year = Some(next_year);
+        if self.active_tab == Tab::Calendar {
+            self.calendar_drill = CalendarDrill::List;
+            self.event_detail = None;
+            self.session_classification = None;
+        }
+        true
+    }
+
+    fn cycle_category(&mut self) -> bool {
+        let candidates: Vec<String> = if self.categories.is_empty() {
+            vec!["motogp".to_owned(), "moto2".to_owned(), "moto3".to_owned()]
+        } else {
+            self.categories.iter().map(|c| c.name.clone()).collect()
+        };
+        if candidates.is_empty() {
+            return false;
+        }
+        let current_norm = normalize_cat(&self.selected_category);
+        let idx = candidates
+            .iter()
+            .position(|c| normalize_cat(c) == current_norm)
+            .unwrap_or(0);
+        let next = &candidates[(idx + 1) % candidates.len()];
+        self.selected_category.clone_from(next);
+        true
+    }
+}
+
+fn normalize_cat(raw: &str) -> String {
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Asynchronous messages sent from background service/image tasks back to the TUI event loop.
+enum BgMessage {
+    Metadata {
+        seasons: Vec<Season>,
+        categories: Vec<Category>,
+    },
+    Live {
+        generation: u64,
+        result: Result<LiveTimingSnapshot, String>,
+    },
+    Standings {
+        generation: u64,
+        result: Result<StandingsData, String>,
+    },
+    Calendar {
+        generation: u64,
+        result: Result<(Season, Vec<EventSummary>), String>,
+    },
+    EventDetail {
+        generation: u64,
+        result: Result<EventDetail, String>,
+    },
+    SessionClassification {
+        generation: u64,
+        result: Result<SessionClassification, String>,
+    },
+    Riders {
+        generation: u64,
+        result: Result<(SeasonYear, Vec<RiderProfile>), String>,
+    },
+    Teams {
+        generation: u64,
+        result: Result<(SeasonYear, String, Vec<TeamProfile>), String>,
+    },
+    ImageDecoded {
+        url: String,
+        result: Result<DynamicImage, String>,
+    },
+}
+
+/// Launches the interactive Ratatui TUI on the current terminal and runs until the user quits.
+pub async fn run_tui<C>(service: MotoGpService<C>, options: TuiOptions) -> TuiResult<()>
+where
+    C: MotoGpClient + Clone + 'static,
+{
+    // Probe terminal graphics protocol BEFORE entering raw mode / alternate screen.
+    let picker = detect_image_picker(options.show_images);
+    let poll_interval = Duration::from_millis(options.poll_interval_ms.max(1_000));
+
+    let mut guard = TerminalGuard::enter()?;
+    let mut app = TuiApp::new(options);
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<BgMessage>();
+
+    spawn_metadata_fetch(&service, app.selected_season, tx.clone());
+    trigger_active_fetch(&mut app, &service, &tx);
+
+    let mut last_live_poll = Instant::now();
+    let tick_rate = Duration::from_millis(60);
+
+    loop {
+        if let Some(ref active_picker) = picker {
+            maybe_spawn_image_fetch(&mut app, &service, &tx, active_picker);
+        }
+
+        guard
+            .terminal_mut()
+            .draw(|frame| views::render(frame, &mut app))?;
+
+        // Drain all ready background messages before polling keyboard input.
+        while let Ok(msg) = rx.try_recv() {
+            handle_bg_message(&mut app, msg, picker.as_ref());
+        }
+
+        if app.should_quit {
+            break;
+        }
+
+        if event::poll(tick_rate)?
+            && let Event::Key(key) = event::read()?
+            && let Some(cmd) = map_key_event(key, app.show_help)
+        {
+            let needs_fetch = app.apply_command(cmd);
+            if app.should_quit {
+                break;
+            }
+            if needs_fetch {
+                trigger_active_fetch(&mut app, &service, &tx);
+                if app.active_tab == Tab::Live {
+                    last_live_poll = Instant::now();
+                }
+            }
+        }
+
+        if app.active_tab == Tab::Live
+            && app.auto_refresh
+            && !app.is_loading
+            && last_live_poll.elapsed() >= poll_interval
+        {
+            last_live_poll = Instant::now();
+            trigger_active_fetch(&mut app, &service, &tx);
+        }
+    }
+
+    Ok(())
+}
+
+fn spawn_metadata_fetch<C>(
+    service: &MotoGpService<C>,
+    season_year: Option<SeasonYear>,
+    tx: mpsc::UnboundedSender<BgMessage>,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    let svc = service.clone();
+    tokio::spawn(async move {
+        let Ok(seasons) = svc.seasons().await else {
+            return;
+        };
+        let target = season_year
+            .and_then(|y| seasons.iter().find(|s| s.year == y).cloned())
+            .or_else(|| seasons.iter().find(|s| s.is_current).cloned())
+            .or_else(|| seasons.first().cloned());
+        let categories = if let Some(season) = target {
+            svc.categories(&season).await.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let _ = tx.send(BgMessage::Metadata {
+            seasons,
+            categories,
+        });
+    });
+}
+
+fn trigger_active_fetch<C>(
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    app.fetch_generation = app.fetch_generation.wrapping_add(1);
+    let generation = app.fetch_generation;
+    app.is_loading = true;
+    app.last_error = None;
+
+    let svc = service.clone();
+    let tx = tx.clone();
+    let season = app.selected_season;
+    let category = app.selected_category.clone();
+
+    match app.active_tab {
+        Tab::Live => {
+            tokio::spawn(async move {
+                let result = svc.live_timing().await.map_err(|e| e.to_string());
+                let _ = tx.send(BgMessage::Live { generation, result });
+            });
+        }
+        Tab::Standings => {
+            spawn_standings_fetch(svc, tx, generation, app.standings_kind, season, category);
+        }
+        Tab::Calendar => {
+            spawn_calendar_fetch(
+                svc,
+                tx,
+                generation,
+                app.calendar_drill.clone(),
+                app.include_tests,
+                season,
+                category,
+            );
+        }
+        Tab::Riders => {
+            tokio::spawn(async move {
+                let result = svc
+                    .riders(season, Some(&category))
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(BgMessage::Riders { generation, result });
+            });
+        }
+        Tab::Teams => {
+            tokio::spawn(async move {
+                let result = svc
+                    .teams(season, Some(&category))
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(BgMessage::Teams { generation, result });
+            });
+        }
+    }
+}
+
+fn spawn_standings_fetch<C>(
+    svc: MotoGpService<C>,
+    tx: mpsc::UnboundedSender<BgMessage>,
+    generation: u64,
+    kind: StandingsKind,
+    season: Option<SeasonYear>,
+    category: String,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    tokio::spawn(async move {
+        let result = match kind {
+            StandingsKind::Riders => svc
+                .rider_standings(season, Some(&category))
+                .await
+                .map(StandingsData::Riders),
+            StandingsKind::BmwAward => svc
+                .bmw_award_standings(season)
+                .await
+                .map(StandingsData::BmwAward),
+            StandingsKind::Teams => svc
+                .team_standings(season, Some(&category))
+                .await
+                .map(StandingsData::Teams),
+            StandingsKind::Constructors => svc
+                .constructor_standings(season, Some(&category))
+                .await
+                .map(StandingsData::Constructors),
+        }
+        .map_err(|e| e.to_string());
+        let _ = tx.send(BgMessage::Standings { generation, result });
+    });
+}
+
+fn spawn_calendar_fetch<C>(
+    svc: MotoGpService<C>,
+    tx: mpsc::UnboundedSender<BgMessage>,
+    generation: u64,
+    drill: CalendarDrill,
+    include_tests: bool,
+    season: Option<SeasonYear>,
+    category: String,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    match drill {
+        CalendarDrill::List => {
+            tokio::spawn(async move {
+                let result = svc
+                    .calendar(season, include_tests)
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(BgMessage::Calendar { generation, result });
+            });
+        }
+        CalendarDrill::Event { event_query } => {
+            tokio::spawn(async move {
+                let result = svc
+                    .event_detail(event_query.as_deref(), season, Some(&category))
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(BgMessage::EventDetail { generation, result });
+            });
+        }
+        CalendarDrill::Session {
+            session_query,
+            event_query,
+        } => {
+            tokio::spawn(async move {
+                let result = svc
+                    .session_classification(
+                        &session_query,
+                        event_query.as_deref(),
+                        season,
+                        Some(&category),
+                    )
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(BgMessage::SessionClassification { generation, result });
+            });
+        }
+    }
+}
+
+fn maybe_spawn_image_fetch<C>(
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+    _picker: &Picker,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    if !app.show_images {
+        return;
+    }
+    let Some(url) = app.current_image_url().map(str::to_owned) else {
+        return;
+    };
+    if app.images.contains_key(&url)
+        || app.pending_images.contains(&url)
+        || app.failed_images.contains(&url)
+    {
+        return;
+    }
+
+    app.pending_images.insert(url.clone());
+    let svc = service.clone();
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        let fetched = svc.fetch_asset_cached(&url).await;
+        let result = match fetched {
+            Ok(asset) => {
+                let url_for_decode = url.clone();
+                tokio::task::spawn_blocking(move || {
+                    decode_image_bytes(
+                        &asset.bytes,
+                        asset.content_type.as_deref(),
+                        Some(&url_for_decode),
+                    )
+                    .map_err(|e| e.to_string())
+                })
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+            }
+            Err(err) => Err(err.to_string()),
+        };
+        let _ = tx.send(BgMessage::ImageDecoded { url, result });
+    });
+}
+
+fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) {
+    match msg {
+        BgMessage::Metadata {
+            seasons,
+            categories,
+        } => apply_metadata(app, seasons, categories),
+        BgMessage::Live { generation, result } => {
+            apply_fetch_result(app, generation, result, |a, snapshot| {
+                let keep = a
+                    .live_table
+                    .selected()
+                    .unwrap_or(0)
+                    .min(snapshot.riders.len().saturating_sub(1));
+                a.live_table
+                    .select((!snapshot.riders.is_empty()).then_some(keep));
+                a.live = Some(snapshot);
+            });
+        }
+        BgMessage::Standings { generation, result } => {
+            apply_fetch_result(app, generation, result, |a, data| {
+                a.resolved_season_year = Some(match &data {
+                    StandingsData::Riders(s) => s.season_year,
+                    StandingsData::BmwAward(s) => s.season_year,
+                    StandingsData::Teams(s) | StandingsData::Constructors(s) => s.season_year,
+                });
+                a.standings = Some(data);
+                let len = a.active_table_len();
+                a.standings_table.select((len > 0).then_some(0));
+            });
+        }
+        BgMessage::Calendar { generation, result } => {
+            apply_fetch_result(app, generation, result, |a, (season, events)| {
+                a.resolved_season_year = Some(season.year);
+                a.calendar_table.select((!events.is_empty()).then_some(0));
+                a.calendar_events = events;
+            });
+        }
+        BgMessage::EventDetail { generation, result } => {
+            apply_fetch_result(app, generation, result, |a, detail| {
+                a.resolved_season_year = Some(detail.season_year);
+                a.event_sessions_table
+                    .select((!detail.sessions.is_empty()).then_some(0));
+                a.event_detail = Some(detail);
+            });
+        }
+        BgMessage::SessionClassification { generation, result } => {
+            apply_fetch_result(app, generation, result, |a, cls| {
+                a.resolved_season_year = Some(cls.season_year);
+                a.session_table.select((!cls.rows.is_empty()).then_some(0));
+                a.session_classification = Some(cls);
+            });
+        }
+        BgMessage::Riders { generation, result } => {
+            apply_fetch_result(app, generation, result, |a, (year, riders)| {
+                a.resolved_season_year = Some(year);
+                a.riders_table.select((!riders.is_empty()).then_some(0));
+                a.riders = riders;
+            });
+        }
+        BgMessage::Teams { generation, result } => {
+            apply_fetch_result(app, generation, result, |a, (year, _cat, teams)| {
+                a.resolved_season_year = Some(year);
+                a.teams_table.select((!teams.is_empty()).then_some(0));
+                a.teams = teams;
+            });
+        }
+        BgMessage::ImageDecoded { url, result } => apply_decoded_image(app, url, result, picker),
+    }
+}
+
+fn apply_metadata(app: &mut TuiApp, seasons: Vec<Season>, categories: Vec<Category>) {
+    if app.resolved_season_year.is_none() {
+        app.resolved_season_year = seasons
+            .iter()
+            .find(|s| s.is_current)
+            .or_else(|| seasons.first())
+            .map(|s| s.year);
+    }
+    app.seasons = seasons;
+    if !categories.is_empty() {
+        app.categories = categories;
+    }
+}
+
+fn apply_fetch_result<T>(
+    app: &mut TuiApp,
+    generation: u64,
+    result: Result<T, String>,
+    on_ok: impl FnOnce(&mut TuiApp, T),
+) {
+    if generation != app.fetch_generation {
+        return;
+    }
+    app.is_loading = false;
+    match result {
+        Ok(value) => {
+            on_ok(app, value);
+            app.last_error = None;
+        }
+        Err(err) => app.last_error = Some(err),
+    }
+}
+
+fn apply_decoded_image(
+    app: &mut TuiApp,
+    url: String,
+    result: Result<DynamicImage, String>,
+    picker: Option<&Picker>,
+) {
+    app.pending_images.remove(&url);
+    match result {
+        Ok(dyn_img) => {
+            if let Some(p) = picker {
+                let proto = p.new_resize_protocol(dyn_img);
+                app.images.insert(url, proto);
+            }
+        }
+        Err(err) => {
+            debug!(%url, %err, "visual asset could not be decoded for TUI panel");
+            app.failed_images.insert(url);
+        }
+    }
+}

@@ -1,0 +1,144 @@
+//! Centered keyboard shortcuts help overlay (`?`).
+
+use gpterm_core::{Locale, TextKey};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+
+use crate::app::TuiApp;
+
+/// Renders the centered help popup over the active view.
+pub fn render(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let popup = centered_rect(68, 72, area);
+    frame.render_widget(Clear, popup);
+
+    let theme = app.theme;
+    let lines = help_lines(app.locale, app);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme.accent_border())
+        .style(theme.base())
+        .title(Span::styled(
+            format!(" {} ", app.locale.t(TextKey::HelpTitle)),
+            theme.brand_title(),
+        ));
+
+    let paragraph = Paragraph::new(lines)
+        .block(block)
+        .style(theme.base())
+        .wrap(Wrap { trim: false });
+
+    frame.render_widget(paragraph, popup);
+}
+
+fn help_lines(locale: Locale, app: &TuiApp) -> Vec<Line<'static>> {
+    let entries: &[(&str, &str)] = match locale {
+        Locale::En => &[
+            (
+                "1 – 5",
+                "Jump directly to Live, Standings, Calendar, Riders, or Teams",
+            ),
+            ("Tab / Shift+Tab", "Cycle next / previous top-level tab"),
+            ("↑ / ↓ or k / j", "Move cursor up / down"),
+            ("g / G (Home / End)", "Jump to first / last row"),
+            (
+                "← / → or h / l",
+                "Switch Standings sub-tabs (Riders, BMW M Award, Teams, Constructors)",
+            ),
+            (
+                "Enter",
+                "Open selected Grand Prix weekend or Session classification",
+            ),
+            (
+                "Esc / Backspace",
+                "Navigate back (Session → Event → Calendar)",
+            ),
+            ("[ / ]", "Switch to older / newer season"),
+            (
+                "c",
+                "Cycle championship category (MotoGP, Moto2, Moto3, ...)",
+            ),
+            ("t", "Toggle official pre/post-season tests on Calendar"),
+            ("r", "Force immediate refresh"),
+            ("Space", "Pause / resume Live Timing auto-refresh"),
+            ("L", "Switch interface language (English / Français)"),
+            ("?", "Toggle this help overlay"),
+            ("q / Ctrl+C", "Quit GPterm"),
+        ],
+        Locale::Fr => &[
+            (
+                "1 – 5",
+                "Aller directement vers Direct, Classements, Calendrier, Pilotes ou Équipes",
+            ),
+            ("Tab / Maj+Tab", "Onglet suivant / précédent"),
+            ("↑ / ↓ ou k / j", "Monter / descendre dans la liste"),
+            (
+                "g / G (Début / Fin)",
+                "Aller au début / à la fin de la liste",
+            ),
+            (
+                "← / → ou h / l",
+                "Changer de sous-onglet Classements (Pilotes, BMW M Award, Équipes, Constructeurs)",
+            ),
+            (
+                "Entrée",
+                "Ouvrir le Grand Prix ou le classement de session sélectionné",
+            ),
+            (
+                "Échap / Retour",
+                "Revenir en arrière (Session → Événement → Calendrier)",
+            ),
+            ("[ / ]", "Saison précédente / suivante"),
+            ("c", "Changer de catégorie (MotoGP, Moto2, Moto3, ...)"),
+            (
+                "t",
+                "Afficher / masquer les essais officiels dans le Calendrier",
+            ),
+            ("r", "Actualiser immédiatement"),
+            (
+                "Espace",
+                "Mettre en pause / reprendre l'auto-actualisation Live",
+            ),
+            ("L", "Changer la langue de l'interface (English / Français)"),
+            ("?", "Afficher / masquer cette aide"),
+            ("q / Ctrl+C", "Quitter GPterm"),
+        ],
+    };
+
+    let mut lines = Vec::with_capacity(entries.len() + 3);
+    lines.push(Line::default());
+    for (key, desc) in entries {
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {key:<20}"), app.theme.table_header()),
+            Span::raw(*desc),
+        ]));
+    }
+    lines.push(Line::default());
+    let close_hint = match locale {
+        Locale::En => "  Press ?, Esc, or q to close.",
+        Locale::Fr => "  Appuyez sur ?, Échap ou q pour fermer.",
+    };
+    lines.push(Line::from(Span::styled(close_hint, app.theme.muted())));
+    lines
+}
+
+fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(area);
+
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(vertical[1])[1]
+}

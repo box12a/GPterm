@@ -1,0 +1,234 @@
+//! Transparent-background MotoGP TUI theme with official 24-bit TrueColor support,
+//! automatic 256-color fallback, and `--no-color` / `NO_COLOR` compliance.
+
+use gpterm_core::{OfficialColorPair, RgbColor};
+use ratatui::style::{Color, Modifier, Style};
+
+/// Active color rendering capability for [`TuiTheme`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorMode {
+    /// 24-bit TrueColor (`Color::Rgb`).
+    TrueColor,
+    /// 256-color indexed palette (`Color::Indexed`).
+    Ansi256,
+    /// Monochrome / no ANSI colors (`--no-color` or `NO_COLOR`).
+    Monochrome,
+}
+
+impl ColorMode {
+    /// Detects the appropriate [`ColorMode`] from user preference and environment variables.
+    pub fn detect(use_colors: bool) -> Self {
+        if !use_colors || std::env::var_os("NO_COLOR").is_some() {
+            return Self::Monochrome;
+        }
+        let colorterm = std::env::var("COLORTERM")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let term = std::env::var("TERM")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if colorterm.contains("truecolor")
+            || colorterm.contains("24bit")
+            || term.contains("direct")
+            || term.contains("kitty")
+            || term.contains("wezterm")
+            || term.contains("ghostty")
+            || term.contains("alacritty")
+            || term.contains("xterm-256color")
+        {
+            Self::TrueColor
+        } else {
+            Self::Ansi256
+        }
+    }
+}
+
+/// Visual styling helper respecting the user's terminal transparency and official MotoGP colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TuiTheme {
+    mode: ColorMode,
+}
+
+impl TuiTheme {
+    /// MotoGP signature crimson red (`#e10600`).
+    pub const MOTOGP_RED: RgbColor = RgbColor::new(225, 6, 0);
+    /// Crisp live green indicator (`#22c55e`).
+    pub const LIVE_GREEN: RgbColor = RgbColor::new(34, 197, 94);
+    /// Amber warning / wet track / pit accent (`#f59e0b`).
+    pub const AMBER: RgbColor = RgbColor::new(245, 158, 11);
+    /// Cool sky cyan for headers and cutoffs (`#38bdf8`).
+    pub const SKY_CYAN: RgbColor = RgbColor::new(56, 189, 248);
+
+    /// Creates a theme configured with a specific [`ColorMode`].
+    pub const fn new(mode: ColorMode) -> Self {
+        Self { mode }
+    }
+
+    /// Creates a theme by auto-detecting terminal color capabilities.
+    pub fn detect(use_colors: bool) -> Self {
+        Self::new(ColorMode::detect(use_colors))
+    }
+
+    /// Returns the active [`ColorMode`].
+    pub const fn mode(self) -> ColorMode {
+        self.mode
+    }
+
+    /// Maps an [`RgbColor`] into a Ratatui [`Color`] respecting [`ColorMode`].
+    pub fn rgb(self, color: RgbColor) -> Color {
+        match self.mode {
+            ColorMode::TrueColor => Color::Rgb(color.r, color.g, color.b),
+            ColorMode::Ansi256 => Color::Indexed(color.to_ansi_256()),
+            ColorMode::Monochrome => Color::Reset,
+        }
+    }
+
+    /// Base style preserving the user's transparent terminal background (`Color::Reset`).
+    pub const fn base(self) -> Style {
+        Style::new().bg(Color::Reset)
+    }
+
+    /// Border style for active or standard panels.
+    pub fn border(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new(),
+            _ => Style::new().fg(Color::DarkGray),
+        }
+    }
+
+    /// Highlighted border style for popups and focal panels.
+    pub fn accent_border(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::BOLD),
+            _ => Style::new().fg(self.rgb(Self::MOTOGP_RED)),
+        }
+    }
+
+    /// Primary MotoGP brand header title style.
+    pub fn brand_title(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::BOLD),
+            _ => Style::new()
+                .fg(self.rgb(Self::MOTOGP_RED))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// Style for the active navigation tab.
+    pub fn active_tab(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new()
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::REVERSED),
+            _ => Style::new()
+                .bg(self.rgb(Self::MOTOGP_RED))
+                .fg(self.rgb(RgbColor::WHITE))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// Style for inactive navigation tabs.
+    pub const fn inactive_tab(self) -> Style {
+        Style::new().fg(Color::Gray)
+    }
+
+    /// Style for active sub-tabs (e.g., Standings sub-tabs).
+    pub fn active_sub_tab(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new()
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::UNDERLINED),
+            _ => Style::new()
+                .fg(self.rgb(Self::SKY_CYAN))
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::UNDERLINED),
+        }
+    }
+
+    /// Style for table column headers.
+    pub fn table_header(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::BOLD),
+            _ => Style::new()
+                .fg(self.rgb(Self::SKY_CYAN))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// Style for the currently selected table row.
+    pub fn selected_row(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::REVERSED),
+            _ => Style::new()
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::REVERSED),
+        }
+    }
+
+    /// Subtle muted/secondary metadata style.
+    pub const fn muted(self) -> Style {
+        Style::new().fg(Color::DarkGray)
+    }
+
+    /// Style for an official MotoGP badge (racing number or team swatch) using API colors.
+    pub fn official_badge(self, pair: Option<OfficialColorPair>) -> Style {
+        match (self.mode, pair) {
+            (ColorMode::Monochrome, _) | (_, None) => Style::new().add_modifier(Modifier::BOLD),
+            (_, Some(p)) => Style::new()
+                .bg(self.rgb(p.background))
+                .fg(self.rgb(p.foreground))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// Style for an official MotoGP foreground accent (team color bar `▎`).
+    pub fn official_accent(self, pair: Option<OfficialColorPair>) -> Style {
+        match (self.mode, pair) {
+            (ColorMode::Monochrome, _) | (_, None) => Style::new(),
+            (_, Some(p)) => Style::new().fg(self.rgb(p.background)),
+        }
+    }
+
+    /// Style for a `LIVE` status badge.
+    pub fn live_badge(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new()
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::REVERSED),
+            _ => Style::new()
+                .bg(self.rgb(Self::LIVE_GREEN))
+                .fg(self.rgb(RgbColor::DARK_TEXT))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// Style for `PIT`, `WET`, or warning badges.
+    pub fn warning_badge(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::BOLD),
+            _ => Style::new()
+                .fg(self.rgb(Self::AMBER))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// Style for qualifying cutoff lines (`Top 10 -> Q2`, `Top 12 -> Q2`).
+    pub fn cutoff_line(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::BOLD),
+            _ => Style::new()
+                .fg(self.rgb(Self::SKY_CYAN))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// Style for error banners.
+    pub fn error_banner(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::REVERSED),
+            _ => Style::new()
+                .fg(self.rgb(Self::MOTOGP_RED))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+}

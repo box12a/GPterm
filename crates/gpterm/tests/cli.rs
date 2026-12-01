@@ -4,9 +4,11 @@
 use std::time::Duration;
 
 use clap::Parser;
-use gpterm::{Cli, run_cli};
+use gpterm::{Cli, build_tui_options, run_cli};
 use gpterm_api::{ApiResult, ClientConfig, MotoGpHttpClient, SeasonYear};
-use gpterm_core::{AppConfig, DiskCache, MotoGpService, OutputFormat, Route, StandingsKind};
+use gpterm_core::{
+    AppConfig, DiskCache, Locale, MotoGpService, OutputFormat, Route, StandingsKind,
+};
 use tempfile::TempDir;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -234,14 +236,50 @@ async fn renders_bmw_award_in_table_json_and_csv_with_en_and_fr() {
     assert!(csv_str.contains("Marc Marquez"));
 }
 
+#[test]
+fn builds_tui_deep_link_options_from_cli_subcommands() {
+    let config = AppConfig::default();
+
+    let bmw = Cli::parse_from([
+        "gpterm",
+        "standings",
+        "bmw",
+        "--season",
+        "2025",
+        "--lang",
+        "fr",
+        "--no-images",
+        "--no-color",
+    ]);
+    assert!(!bmw.is_explicit_cli_mode(true));
+    let opts = build_tui_options(&bmw, &config, true);
+    assert_eq!(opts.locale, Locale::Fr);
+    assert!(!opts.show_images);
+    assert!(!opts.use_colors);
+    assert_eq!(
+        opts.initial_route,
+        Route::Standings {
+            kind: StandingsKind::BmwAward,
+            season: Some(SeasonYear::new(2025)),
+            category: None,
+        }
+    );
+
+    let default_root = Cli::parse_from(["gpterm"]);
+    assert!(!default_root.is_explicit_cli_mode(true));
+    let root_opts = build_tui_options(&default_root, &config, true);
+    assert_eq!(root_opts.initial_route, Route::Dashboard);
+    assert!(root_opts.show_images);
+}
+
 #[tokio::test]
-async fn renders_live_timing_with_official_truecolor_ansi_and_fallback_notice() {
+async fn renders_live_timing_with_official_truecolor_ansi() {
     let server = setup_mock_server().await;
     let temp = TempDir::new().expect("tempdir");
     let config = AppConfig::default();
 
-    // Without `--cli` on a TTY: prints Milestone 3 fallback notice to stderr and renders colored table to stdout
-    let cli = Cli::parse_from(["gpterm", "live", "--lang", "en"]);
+    // Explicit `--cli` on a TTY renders colored table to stdout with zero stderr notices
+    let cli = Cli::parse_from(["gpterm", "live", "--cli", "--lang", "en"]);
     let service = mock_service(&server, &temp, &cli).expect("mock service");
     let mut out = Vec::new();
     let mut err = Vec::new();
@@ -250,8 +288,7 @@ async fn renders_live_timing_with_official_truecolor_ansi_and_fallback_notice() 
         .expect("live timing");
 
     let stdout_str = String::from_utf8(out).expect("utf8 stdout");
-    let stderr_str = String::from_utf8(err).expect("utf8 stderr");
-    assert!(stderr_str.contains("Milestone 3"));
+    assert!(err.is_empty());
     assert!(stdout_str.contains("VALENCIA TEST"));
     assert!(stdout_str.contains("Fabio QUARTARARO"));
     assert!(stdout_str.contains("Pol ESPARGARO"));

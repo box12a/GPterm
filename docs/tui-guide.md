@@ -1,0 +1,84 @@
+# GPterm Interactive TUI Guide
+
+GPterm ships a fast, keyboard-first **Ratatui** Terminal User Interface (`gpterm-tui`) backed by the UI-agnostic `gpterm-core` engine.
+
+---
+
+## Launching & CLI Deep-Linking
+
+When invoked on an interactive terminal (TTY) without `--cli`, `--json`, or `--format`, every command opens the interactive TUI directly on the matching screen:
+
+```bash
+# Default dashboard (Live Timing Tower)
+gpterm
+
+# Deep-link directly into Standings (BMW M Award, 2025)
+gpterm standings bmw --season 2025
+
+# Deep-link into the latest/live Grand Prix weekend (or a specific GP)
+gpterm event
+gpterm event THA --season 2025
+
+# Deep-link directly into a session classification (FP1, PR, SQ, Q1, Q2, SPR, RAC...)
+gpterm session RAC --event THA --season 2025
+
+# Deep-link into Riders or Teams rosters
+gpterm riders --season 2025 --category motogp
+gpterm teams --season 2025 --category motogp
+```
+
+Pass `--cli`, `--json`, or `--format table|json|csv` (or pipe stdout to another process) to bypass the TUI and emit structured output directly to stdout. See [CLI Reference](cli-reference.md) for all scripting flags.
+
+---
+
+## Tabs & Views
+
+| Key | Tab | Highlights |
+| :--- | :--- | :--- |
+| `1` | **Live** | Live Timing Tower (`LIVE`/`FINISHED`/`PIT`/`NC` badges), auto-refresh polling, official 24-bit team colors, circuit layout & highlighted rider panel |
+| `2` | **Standings** | Sub-tabs (`←`/`→` or `h`/`l`): **Riders**, **BMW M Award**, **Teams**, and **Constructors** (with official color swatches and derived standings notices) |
+| `3` | **Calendar** | Season calendar (`t` toggles official tests) → `Enter` into **Grand Prix Weekend** (auto-detected multi-era format incl. 2027+, sessions, starting grid, circuit map, **Track Weather**) → `Enter` into **Session Classification** (qualifying cutoffs like `Top 10 → Q2` / `Top 12 → Q2`, `AVG KM/H` vs `TOP KM/H`, normalized `DNF` status, **Track Weather**) |
+| `4` | **Riders** | Official riders roster with nationalities, racing number badges, official hex colors, and portrait panel |
+| `5` | **Teams** | Official teams roster with hex color swatches, constructor tags, rider lineup, and team banner panel |
+
+---
+
+## Keyboard Shortcuts
+
+Mouse capture is intentionally **disabled by default** so native terminal text selection and copy-paste always work.
+
+| Key(s) | Action |
+| :--- | :--- |
+| `1` – `5` | Jump directly to Live, Standings, Calendar, Riders, or Teams |
+| `Tab` / `Shift+Tab` | Cycle next / previous top-level tab |
+| `↑` / `↓` or `k` / `j` | Move selection cursor up / down |
+| `g` / `G` (`Home` / `End`) | Jump to first / last row |
+| `←` / `→` or `h` / `l` | Switch Standings sub-tabs (`Riders`, `BMW M Award`, `Teams`, `Constructors`) |
+| `Enter` | Drill down (`Calendar` → `Grand Prix Weekend` → `Session Classification`) |
+| `Esc` / `Backspace` | Navigate back one level (`Session` → `Event` → `Calendar`) |
+| `[` / `]` | Switch to older / newer season |
+| `c` | Cycle championship category (`MotoGP`, `Moto2`, `Moto3`, ...) |
+| `t` | Toggle official pre-season / post-season tests on Calendar |
+| `r` | Force immediate data refresh |
+| `Space` | Pause / resume Live Timing auto-refresh |
+| `L` | Switch interface language live between **English (`en`)** and **French (`fr`)** |
+| `?` | Toggle the centered keyboard shortcuts help overlay |
+| `q` / `Ctrl+C` | Quit GPterm and restore the terminal cleanly |
+
+---
+
+## Track Weather (`Météo Piste`)
+
+Whenever the MotoGP Pulselive API provides session weather conditions (`track`, `weather`, `air_temp`, `ground_temp`, `humidity`), GPterm displays:
+
+- A **compact weather summary** per session on the Grand Prix Weekend screen and directly in the Session Classification banner (e.g., `⛅ Partly-Cloudy • Dry • Air 36°C • Track 50°C • 41%`).
+- A **structured Track Weather card** in the right-hand Details & Visuals panel (shown automatically when terminal width ≥ 110 columns), highlighting `Wet` track conditions in amber.
+
+---
+
+## Official Visual Identity, Colors & Terminal Images
+
+- **Transparent Terminal Background**: GPterm renders with `Color::Reset` backgrounds so your terminal's native theme and transparency are preserved.
+- **Official 24-bit TrueColor**: Team and rider badges use the exact hex colors published by MotoGP, automatically falling back to xterm 256-color palettes when TrueColor is unavailable, or monochrome when `--no-color` or `NO_COLOR` is set.
+- **PNG/JPG & Pure-Rust SVG Images**: Official circuit maps (often `.svg`), rider portraits (`.png`/`.jpg`), and team banners are downloaded through the ETag-backed disk cache (`cache_dir/assets/`), rasterized/decoded off the UI thread (`resvg` + `image`), and displayed via `ratatui-image` using **Kitty**, **Sixel**, **iTerm2**, or **Halfblocks** fallback.
+- Pass `--no-images` (or set `show_images = false` in `config.toml`) to disable image rendering cleanly.
