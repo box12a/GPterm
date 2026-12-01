@@ -159,6 +159,34 @@ pub struct ClassificationRow {
     pub color: Option<OfficialColorPair>,
 }
 
+/// Whether a classification speed column reports race average speed or practice/qualifying top speed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SpeedKind {
+    /// Average race/sprint speed in km/h (`average_speed`).
+    Average,
+    /// Maximum speed trap reading in km/h (`top_speed`).
+    Top,
+}
+
+/// Normalizes internal MotoGP Pulselive classification status codes into compact official labels
+/// (`CL`, `DNF`, `DNS`, `DSQ`, `NC`).
+pub fn normalize_classification_status(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let upper = trimmed.to_ascii_uppercase();
+    let normalized = match upper.as_str() {
+        "INSTND" | "CL" | "FINISHED" => "CL",
+        "OUTSTND" | "NOTFINISHFIRST" | "RET" | "DNF" | "CRASH" | "NOTFINISHED" => "DNF",
+        "DNS" | "NOTSTARTED" | "DIDNOTSTART" => "DNS",
+        "DSQ" | "EX" | "EXCLUDED" | "DISQUALIFIED" => "DSQ",
+        "NC" | "NOTCLASSIFIED" => "NC",
+        _ => return Some(upper),
+    };
+    Some(normalized.to_owned())
+}
+
 /// Complete session classification domain result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionClassification {
@@ -172,6 +200,8 @@ pub struct SessionClassification {
     pub session: SessionSummary,
     /// Detected weekend format for context.
     pub weekend_format: WeekendFormat,
+    /// Whether `speed_kmh` values represent average race speed or top speed trap readings.
+    pub speed_kind: SpeedKind,
     /// Ordered classification rows.
     pub rows: Vec<ClassificationRow>,
     /// Direct URL to the official Classification PDF if available.

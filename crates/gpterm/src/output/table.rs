@@ -8,7 +8,7 @@ use anyhow::Result;
 use gpterm_api::SeasonYear;
 use gpterm_core::domain::{
     BmwAwardStandings, EventDetail, EventSummary, GroupStandings, LiveTimingSnapshot, RiderProfile,
-    RiderStandings, SessionClassification, TeamProfile,
+    RiderStandings, SessionClassification, SpeedKind, TeamProfile,
 };
 use gpterm_core::{CacheClearReport, CacheStats, GridTarget, TextKey};
 
@@ -429,6 +429,10 @@ pub fn write_session_classification_table<W: Write>(
         return Ok(());
     }
 
+    let speed_header = match data.speed_kind {
+        SpeedKind::Average => ctx.locale.t(TextKey::ColAvgSpeed),
+        SpeedKind::Top => ctx.locale.t(TextKey::ColTopSpeed),
+    };
     let headers = [
         ctx.locale.t(TextKey::ColPos),
         ctx.locale.t(TextKey::ColNum),
@@ -437,7 +441,7 @@ pub fn write_session_classification_table<W: Write>(
         ctx.locale.t(TextKey::ColTime),
         ctx.locale.t(TextKey::ColGap),
         ctx.locale.t(TextKey::ColLaps),
-        ctx.locale.t(TextKey::ColSpeed),
+        speed_header,
         ctx.locale.t(TextKey::ColPoints),
     ];
 

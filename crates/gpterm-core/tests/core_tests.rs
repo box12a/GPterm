@@ -555,3 +555,30 @@ fn selects_latest_event_prioritizing_live_then_latest_past_then_next_upcoming() 
         Some("SPA")
     );
 }
+
+#[test]
+fn normalizes_pulselive_internal_classification_status_codes() {
+    use gpterm_core::domain::normalize_classification_status;
+
+    assert_eq!(
+        normalize_classification_status(Some("INSTND")).as_deref(),
+        Some("CL")
+    );
+    assert_eq!(
+        normalize_classification_status(Some("OUTSTND")).as_deref(),
+        Some("DNF")
+    );
+    assert_eq!(
+        normalize_classification_status(Some("NOTFINISHFIRST")).as_deref(),
+        Some("DNF")
+    );
+    assert_eq!(
+        normalize_classification_status(Some("NOTCLASSIFIED")).as_deref(),
+        Some("NC")
+    );
+    assert_eq!(
+        normalize_classification_status(Some("DNS")).as_deref(),
+        Some("DNS")
+    );
+    assert_eq!(normalize_classification_status(Some("")), None);
+}

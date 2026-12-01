@@ -281,4 +281,17 @@ fn handles_degraded_and_minimal_payloads_defensively() {
             .non_empty_url()
             .is_none()
     );
+
+    // Official test session classification emits `fastest_lap` instead of `best_lap.time`
+    let test_cls: SessionClassificationResponseDto = serde_json::from_str(
+        r#"{
+            "classification": [
+                {"position": 1, "rider": {"full_name": "Fermin Aldeguer"}, "fastest_lap": "01:29.834", "total_laps": 28},
+                {"position": null, "rider": {"full_name": "Pol Espargaro"}, "fastest_lap": "", "total_laps": null}
+            ]
+        }"#,
+    )
+    .expect("test classification with fastest_lap should deserialize");
+    assert_eq!(test_cls.classification[0].primary_time(), Some("01:29.834"));
+    assert_eq!(test_cls.classification[1].primary_time(), None);
 }

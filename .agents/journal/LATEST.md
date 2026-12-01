@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#009] Parse test `fastest_lap`, label `AVG KM/H` vs `TOP KM/H`, and normalize `DNF` status codes
+
+- **Timestamp (UTC)**: 2026-12-01T20:47:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/cli-classification-display`
+- **Scope**: `cli`
+- **Commit**: Linked via `Journal-Ref: 2026-12#009`
+
+### Summary
+Added `fastest_lap` support for `test=true` classifications, distinguished `AVG KM/H` (`MOY KM/H`) vs `TOP KM/H` (`MAX KM/H`) headers via `SpeedKind`, normalized `OUTSTND`/`NOTFINISHFIRST` to compact `DNF` labels, suppressed `0.000` gaps / `0.0` speeds on DNFs, and documented quirk #11.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-api/src/models/results.rs`, `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,service.rs}`, `crates/gpterm/src/output/table.rs`, tests, `.agents/context/api-reference.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (27 passed, 1 ignored), `cargo doc` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#008] Default `event` and `session` commands to live or latest event when omitted
 
 - **Timestamp (UTC)**: 2026-12-01T20:40:00Z
