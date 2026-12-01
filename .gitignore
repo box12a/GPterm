@@ -1,0 +1,27 @@
+# Rust / Cargo build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+# Note: Cargo.lock is intentionally tracked because GPterm ships a binary application.
+
+# Local environment & runtime artifacts
+.env
+.env.*
+*.log
+*.jsonl.local
+/recordings/
+/cache/
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+*.iml
+
+# Host/system-injected skills (keep project-owned .agents/ tracked)
+/skills/system/

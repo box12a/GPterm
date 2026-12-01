@@ -1,0 +1,66 @@
+# GPterm
+
+**GPterm** is a cross-platform Rust terminal application (TUI + CLI) for following MotoGP championships live and exploring historical season data through the MotoGP Pulselive API (`https://api.motogp.pulselive.com/`).
+
+Designed with a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `gpterm-tui`, `gpterm`), GPterm starts as a fast, faithful Terminal User Interface while keeping all domain logic UI-agnostic for future desktop, tablet, and mobile graphical frontends.
+
+> **Status:** Stage 1 complete — repository governance, multi-agent engineering workflow, architecture blueprint, and API registry are in place. Rust workspace implementation begins on the `develop` branch.
+
+---
+
+## Planned Highlights
+
+- **Live Timing Across All Sessions & Categories**: Follow Free Practice (FP1/FP2), Practice, Qualifying (Q1/Q2), Sprint, WarmUp, Race, Pre-Season Tests, and every championship category dynamically exposed by the API (MotoGP, Moto2, Moto3, MotoE, and more).
+- **Beyond Live Timing (Results + Broadcast APIs)**: Season calendars across years, world standings (Riders, Constructors, Teams, Independent, Rookies, BMW M Award), detailed session classifications, circuit info, rider/team profiles, and broadcast data.
+- **Official MotoGP Visual Identity**: Uses official API color codes (24-bit TrueColor with 256-color fallback) and official visual assets (country flags, circuit layouts, rider portraits) via adaptive terminal image rendering (`ratatui-image` for Kitty/Sixel/iTerm2/Halfblocks) with clean Unicode/ISO fallbacks and `--no-images`.
+- **Deep-Linked TUI + Scriptable CLI**:
+  - `gpterm` launches the interactive TUI.
+  - Subcommands such as `gpterm standings bmw --season 2025` open directly onto the matching TUI view by default.
+  - Add `--cli`, `--json`, or `--format table|json|csv` to emit structured output directly to stdout without launching the TUI.
+- **Motorsport Power Features**:
+  - **Broadcast Delay Sync** (anti-spoiler live timing buffer to match your TV/stream delay).
+  - **Session Recording & Local Replay** (JSONL live capture with play/pause/speed/seek).
+  - **Smart Disk Cache & Offline Browsing** for historical seasons and official assets.
+  - **Terminal Charts & Session Analysis** (lap gaps, position progression, rider comparisons, sector breakdowns).
+  - **Configurable Alerts** (red flags, crashes/DNF, session start, fastest laps).
+- **Cross-Platform & Multilingual**: Built for Linux, Windows, macOS, and BSD (pure-Rust TLS via `rustls`), with i18n support (English default, French included).
+
+---
+
+## Documentation
+
+- [Documentation Index](docs/README.md)
+- [ADR-0001: Modular Workspace Architecture](docs/adr/0001-modular-workspace-architecture.md)
+- [Agent & Contributor Guidelines](AGENTS.md)
+- [Product Specification](.agents/context/product-spec.md)
+- [Architecture Blueprint](.agents/context/architecture.md)
+- [MotoGP Pulselive API Reference](.agents/context/api-reference.md)
+
+---
+
+## Branching & Contributing
+
+GPterm uses a **lightweight Git Flow** strategy:
+- `main` — always stable and tagged (`vX.Y.Z`).
+- `develop` — active integration branch.
+- `feat/*`, `fix/*`, `docs/*`, `refactor/*`, `chore/*` — short-lived working branches created from `develop`.
+- `hotfix/*` — urgent production fixes branched from `main`.
+
+Please read [AGENTS.md](AGENTS.md), [commits-and-git.md](.agents/rules/commits-and-git.md), and [rust-engineering.md](.agents/rules/rust-engineering.md) before contributing.
+
+---
+
+## Disclaimer
+
+GPterm is an independent, unofficial open-source project and is not affiliated with, endorsed by, or connected to Dorna Sports S.L., MotoGP, or Pulselive. All MotoGP trademarks, official colors, and media assets belong to their respective owners.
+
+---
+
+## License
+
+Dual-licensed under either of:
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT License ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.

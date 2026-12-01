@@ -1,0 +1,18 @@
+---
+description: GPterm master governance pointer — routes Cursor agents to AGENTS.md and .agents/
+globs:
+alwaysApply: true
+---
+
+# GPterm — Cursor Governance Pointer
+
+All authoritative rules, conventions, architecture blueprints, and API references live in `AGENTS.md` and `.agents/`.
+
+Before editing any file or running git commands, you MUST:
+1. Read and follow `AGENTS.md` in full.
+2. Read `.agents/journal/LATEST.md` to check recent agent modifications and active issues.
+3. Follow `.agents/rules/commits-and-git.md` (lightweight Git Flow: branch from `develop`, never touch `main`, never `git push`, Conventional Commits + `Journal-Ref`).
+4. Follow `.agents/rules/rust-engineering.md` (Rust Edition 2024, RFC 430, Rust API Guidelines, zero `.unwrap()`/`.expect()` in production, `fmt` + `clippy -D warnings` + `test`).
+5. Log every modification in `.agents/journal/YYYY-MM.md` and update `.agents/journal/LATEST.md` before committing.
+
+Do not duplicate rules in `.cursor/rules/`; keep `AGENTS.md` and `.agents/` as the single source of truth.

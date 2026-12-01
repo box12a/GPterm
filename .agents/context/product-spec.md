@@ -1,0 +1,124 @@
+# GPterm — Product Specification
+
+> Living product specification defining GPterm's functional scope, user experience, visual direction, and motorsport features.
+
+---
+
+## 1. Vision
+
+**GPterm** brings the full MotoGP paddock experience into the terminal—and eventually to desktop, tablet, and mobile graphical frontends—by combining **Live Timing**, **Results API**, **Broadcast API**, and **official MotoGP visual assets** in a clean, ultra-responsive Rust application.
+
+Inspiration projects (adapted natively to MotoGP's API and culture):
+- `JustAman62/undercut-f1` — Live timing TUI ergonomics, broadcast delay sync, local recording & replay.
+- `IAmTomShaw/f1-race-replay` — Race progression storytelling and replay UX.
+- `br-g/openf1` — Clean telemetry/session data modeling and structured querying.
+- `iDharshan/f1-terminal` — Compact terminal motorsport visualizations and circuit views.
+
+---
+
+## 2. Championship & Session Coverage
+
+### Categories
+- Discover and support **all championship categories dynamically exposed by the API** (do not hardcode a fixed list).
+- Default selection: **MotoGP** (premier class), with seamless switching to **Moto2**, **Moto3**, **MotoE**, Red Bull Rookies, Talent Cups, and any historical or special category returned by the API.
+
+### Session Types
+Support every session type returned by the API, including:
+- Free Practice (`FP1`, `FP2`, `FP3`, `FP4` in historical seasons)
+- Practice (`PR`)
+- Qualifying (`Q1`, `Q2`, combined qualifying)
+- Sprint Race (`SPR`)
+- WarmUp (`WUP`)
+- Grand Prix Race (`RAC`)
+- Pre-Season & Post-Season Official Tests (`TEST`, day-by-day test sessions)
+- Any additional/newly discovered session shortnames.
+
+### Data Domains Beyond Live Timing
+1. **Seasons & Calendars**: Browse any historical or current season calendar, Grand Prix weekends, session schedules (local track time + user local timezone), circuit details, and weather/track metadata.
+2. **Standings**:
+   - Riders World Championship
+   - Constructors Championship
+   - Teams Championship
+   - Independent Riders / Teams & Rookies standings (when exposed)
+   - **BMW M Award** (Qualifying Standings: `/results/standings/bmwaward?seasonUuid={seasonId}`)
+3. **Session Results & Analysis**:
+   - Full session classifications (position, rider number, name, team, bike/constructor, best lap, gap to first/prev, laps completed, top speed, status `CL`/`DNF`/`DNS`/`DSQ`/`NC`, points).
+   - Detailed lap-by-lap analysis, sector times, and links/references to official PDF/timing documents when exposed by the API.
+4. **Riders, Teams & Circuits (Broadcast API)**:
+   - Rider profiles (number, nationality, team, manufacturer, official colors, portrait asset, stats).
+   - Circuit information (country flag, length, corners, lap records, track layout asset).
+   - Broadcast metadata & regional TV broadcasters (when exposed).
+
+---
+
+## 3. CLI & TUI Interaction Contract
+
+GPterm ships a single binary (`gpterm`) supporting both interactive TUI exploration and scriptable CLI usage:
+
+1. **Default launch (`gpterm`)**:
+   - Opens the interactive TUI.
+   - If a live session is active, highlights/opens Live Timing; otherwise opens the current season dashboard / next Grand Prix.
+2. **Subcommands Deep-Link into TUI by Default**:
+   - Every API-backed data view is reachable via a clean CLI subcommand, e.g.:
+     - `gpterm live [--category motogp]`
+     - `gpterm standings riders [--season 2025] [--category motogp]`
+     - `gpterm standings constructors [--season 2025]`
+     - `gpterm standings teams [--season 2025]`
+     - `gpterm standings bmw [--season 2025]`
+     - `gpterm calendar [--season 2025]`
+     - `gpterm event <event-slug-or-round> [--season 2025]`
+     - `gpterm session <session-id-or-short> [--event ...] [--season 2025]`
+     - `gpterm riders [--season 2025] [--category motogp]`
+     - `gpterm replay <recording.jsonl>`
+   - **By default, running any subcommand launches the TUI directly on that exact screen** (pre-loaded with the requested season/category/view).
+3. **Direct Stdout Mode (`--cli`, `--json`, `--format`)**:
+   - Passing `--cli` prints a styled terminal table directly to stdout and exits (no TUI alternate screen).
+   - Passing `--json` (shorthand for `--cli --format json`) or `--format table|json|csv` outputs machine-readable or formatted data directly to stdout.
+   - When stdout is **not a TTY** (e.g., piped into `jq` or redirected to a file), automatically behave cleanly as `--cli` (defaulting to structured output without corrupting streams with TUI escape codes).
+
+---
+
+## 4. Visual Direction & Official MotoGP Assets
+
+GPterm must feel unmistakably like an official MotoGP timing screen:
+- **Official Colors First**:
+  - Always use the official hex color codes provided by the API for teams, manufacturers, riders, and badges (e.g., Ducati red, Pramac purple, VR46 neon yellow, Gresini pale blue, KTM orange, Aprilia black/red, Yamaha blue, Honda HRC).
+  - Preserve official timing semantics: **Red** (overall fastest / all-time best), **Orange** (personal best), **Grey/White** (no improvement), **Yellow/Red/Green/Checkered** track flag states, **PIT** badges.
+  - Render in **24-bit TrueColor** with automatic contrast checking and graceful degradation to **256-color / ANSI** terminals.
+- **Official Media & Image Assets (Adaptive Hybrid Rendering)**:
+  - Download and locally cache official API assets (country flags, circuit maps, rider portraits, manufacturer/team visuals).
+  - Render real images in the TUI using `ratatui-image` with automatic terminal protocol detection (**Kitty, Sixel, iTerm2, Halfblocks**).
+  - Always provide crisp, legible fallbacks (Unicode country flag emojis + ISO country codes, styled text badges, Braille/Canvas track/chart views) on basic terminals, Windows consoles, BSD consoles, or SSH sessions.
+  - Provide a global `--no-images` flag and `config.toml` toggle.
+
+---
+
+## 5. Motorsport Power Features (Roadmap)
+
+All five capabilities below are first-class architectural requirements:
+
+1. **Broadcast Delay Sync (Anti-Spoiler Buffer)**:
+   - Buffer incoming live timing snapshots in `gpterm-core` with a configurable delay (`0s` to `180s+`, quick `+1s / -1s / +5s / -5s` hotkeys) so the terminal matches TV/streaming broadcast lag.
+2. **Live Session Recording & Local Replay**:
+   - Record live timing feeds to timestamped JSONL files in the user's OS data directory.
+   - Replay recorded sessions offline inside the TUI with play/pause, speed controls (`0.5x`, `1x`, `2x`, `4x`, `8x`), and timeline scrubbing/seek—also invaluable for developing and testing live screens outside race weekends.
+3. **Smart Disk Cache & Offline Browsing**:
+   - Cache immutable historical seasons, classifications, standings, and downloaded media assets locally with smart TTL / ETag revalidation.
+   - Allow browsing previously cached seasons and replays cleanly when offline.
+4. **Terminal Charts & Session Analysis**:
+   - Native Ratatui charts/sparklines/canvas views for:
+     - Position progression over race laps
+     - Gap-to-leader evolution per lap
+     - Head-to-head rider lap time comparison
+     - Sector splits & top-speed comparisons
+5. **Configurable Alerts & Notifications**:
+   - Detect live state transitions in `gpterm-core` (Red Flag, Yellow Flag, rider Crash/DNF, Session Start/Finish, new Overall Fastest Lap, Favorite Rider updates).
+   - Surface alerts in the TUI notification bar, optional terminal bell, and optional native desktop notifications (behind a feature flag/config toggle).
+
+---
+
+## 6. Internationalization (i18n)
+
+- **English (`en`)** is the default UI language.
+- **French (`fr`)** is supported from day one.
+- All user-visible strings (headers, labels, status messages, help overlays, CLI descriptions where applicable) are keyed in `gpterm-core::i18n` so future languages can be added without modifying TUI/GUI logic.
