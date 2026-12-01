@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#005] Implement gpterm CLI subcommands, TrueColor ANSI table/JSON/CSV formatters, and CLI docs
+
+- **Timestamp (UTC)**: 2026-12-01T19:47:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/cli-commands-and-formatters`
+- **Scope**: `cli`
+- **Commit**: Linked via `Journal-Ref: 2026-12#005`
+
+### Summary
+Implemented the full `gpterm` CLI binary (`live`, `standings riders|bmw|teams|constructors`, `calendar`, `event`, `session`, `riders`, `teams`, `cache info|clear`), `Route` deep-link mapping, TrueColor ANSI MotoGP colored tables, JSON/CSV exporters, `en`/`fr` i18n, wiremock CLI integration tests, and `docs/cli-reference.md`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm/src/main.rs`, `docs/README.md`, `README.md`
+- `[NEW]` `crates/gpterm/src/{lib,cli,runner}.rs`, `crates/gpterm/src/output/{mod,ansi,table,json_out,csv_out}.rs`, `crates/gpterm/tests/cli.rs`, `docs/cli-reference.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (24 passed, 1 ignored), `cargo doc`, `cargo run -- --help` -> PASS
+
+### Known Issues & Follow-ups
+- Next: Stage 4 / Milestone 3 (`gpterm-tui` Ratatui + Crossterm + adaptive `ratatui-image` + default CLI -> TUI deep-linking) branched from `develop`.
+
+---
+
 ## [2026-12#004] Implement gpterm-core domain, multi-era GP formats, colors/flags, disk cache, and i18n
 
 - **Timestamp (UTC)**: 2026-12-01T19:42:00Z
