@@ -4,9 +4,32 @@
 
 ## Active Issues & Known Gotchas
 
-- **Constructors/Teams Standings Endpoint (v1)**: Direct `/results/standings/constructors` and `/results/standings/teams` paths return HTTP `400` on Pulselive v1; Milestone 2 will investigate `/results/standings/files` or compute/aggregate constructor & team tables in `gpterm-core`.
+- **Constructors/Teams Standings Aggregation**: Direct `/results/standings/constructors` and `/results/standings/teams` return HTTP `400` on Pulselive v1 (`standings/files` returns PDF links); `gpterm-core` provides transparent `is_derived: true` aggregation with official PDF links.
 - **Distinct Category UUIDs Across APIs**: Results API, Broadcast `/teams`, and Broadcast `/events` use different category UUIDs — always bridge them via numeric `legacy_id` / `timing_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3).
 - **Host System Skill Directory**: `/skills/system/` is intentionally ignored in `.gitignore` and must not be deleted or modified.
+
+---
+
+## [2026-12#004] Implement gpterm-core domain, multi-era GP formats, colors/flags, disk cache, and i18n
+
+- **Timestamp (UTC)**: 2026-12-01T19:42:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/core-domain-cache-i18n`
+- **Scope**: `core`
+- **Commit**: Linked via `Journal-Ref: 2026-12#004`
+
+### Summary
+Implemented UI-agnostic `gpterm-core` with multi-era `WeekendFormat` detection (pre-2023 / 2023–2026 / 2027+), official hex colors & WCAG contrast, ISO/IOC flag emojis, compile-time `en`/`fr` i18n, `config.toml`, TTL/offline `DiskCache`, `Route`/`Action` types, and `MotoGpService` with automatic color enrichment.
+
+### Files Changed
+- `[MOD]` `Cargo.toml`, `Cargo.lock`, `crates/{gpterm-core,gpterm}/Cargo.toml`, `.agents/context/api-reference.md`
+- `[NEW]` `crates/gpterm-core/src/{error,service}.rs`, `{assets,i18n,config,cache,domain,app}/...`, `tests/core_tests.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (20 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- Next: `feat/cli-commands-and-formatters` from `develop` to implement the `gpterm` CLI and table/JSON/CSV formatters.
 
 ---
 

@@ -1,0 +1,1109 @@
+//! High-level MotoGP orchestration service bridging `gpterm-api`, disk caching,
+//! Results <-> Broadcast cross-referencing, official color enrichment, and multi-era GP formats.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::time::Duration;
+
+use gpterm_api::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto};
+use gpterm_api::models::results::{
+    BmwAwardResponseDto, GridPositionDto, ResultsEventDto, ResultsSessionDto,
+    SessionClassificationResponseDto, StandingsResponseDto,
+};
+use gpterm_api::{CategoryUuid, MotoGpClient, SeasonYear};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tracing::debug;
+
+use crate::assets::{OfficialColorPair, flag_emoji_from_iso};
+use crate::cache::{CURRENT_SEASON_TTL, CachePolicy, DiskCache, HISTORICAL_TTL, METADATA_TTL};
+use crate::domain::{
+    BmwAwardRow, BmwAwardStandings, Category, ClassificationRow, EventDetail, EventSummary,
+    GridEntry, GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot, RiderProfile,
+    RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary, TeamProfile,
+    WeekendFormat,
+};
+use crate::error::{CoreError, CoreResult};
+
+/// Default Broadcast API category UUIDs indexed by shared numeric `legacy_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3).
+fn default_broadcast_category_uuid(legacy_id: Option<u32>) -> Option<CategoryUuid> {
+    match legacy_id {
+        Some(3) => Some(CategoryUuid::new("737ab122-76e1-4081-bedb-334caaa18c70")),
+        Some(2) => Some(CategoryUuid::new("ea854a67-73a4-4a28-ac77-d67b3b2a530a")),
+        Some(1) => Some(CategoryUuid::new("ac7a8466-7d92-4c93-a4d2-82a7074f22c2")),
+        _ => None,
+    }
+}
+
+/// Official color lookup table built from Broadcast `/teams` and `/riders`.
+#[derive(Debug, Default)]
+struct ColorPaletteIndex {
+    rider_api_uuids: HashMap<String, OfficialColorPair>,
+    team_legacy_ids: HashMap<u32, OfficialColorPair>,
+    team_names: HashMap<String, OfficialColorPair>,
+    constructor_names: HashMap<String, OfficialColorPair>,
+}
+
+impl ColorPaletteIndex {
+    fn ingest_teams(&mut self, teams: &[BroadcastTeamDto]) {
+        for team in teams {
+            let Some(pair) =
+                OfficialColorPair::from_api_hex(team.color.as_deref(), team.text_color.as_deref())
+            else {
+                continue;
+            };
+            if let Some(legacy_id) = team.legacy_id {
+                self.team_legacy_ids.entry(legacy_id).or_insert(pair);
+            }
+            if let Some(name) = team.name.as_deref() {
+                self.team_names
+                    .entry(normalize_lookup_key(name))
+                    .or_insert(pair);
+            }
+            if let Some(ctor) = team.constructor.as_ref().and_then(|c| c.name.as_deref()) {
+                // Prefer factory/official team color for constructor color
+                if team.team_type.as_deref() == Some("Official") {
+                    self.constructor_names
+                        .insert(normalize_lookup_key(ctor), pair);
+                } else {
+                    self.constructor_names
+                        .entry(normalize_lookup_key(ctor))
+                        .or_insert(pair);
+                }
+            }
+            for rider in &team.riders {
+                if let Some(id) = rider.id.as_ref() {
+                    self.rider_api_uuids
+                        .entry(id.as_str().to_owned())
+                        .or_insert(pair);
+                }
+            }
+        }
+    }
+
+    fn ingest_riders(&mut self, riders: &[BroadcastRiderDto]) {
+        for rider in riders {
+            let Some(step) = rider.current_career_step.as_ref() else {
+                continue;
+            };
+            let Some(team) = step.team.as_ref() else {
+                continue;
+            };
+            let Some(pair) =
+                OfficialColorPair::from_api_hex(team.color.as_deref(), team.text_color.as_deref())
+            else {
+                continue;
+            };
+            if let Some(id) = rider.id.as_ref() {
+                self.rider_api_uuids
+                    .entry(id.as_str().to_owned())
+                    .or_insert(pair);
+            }
+            if let Some(name) = team.name.as_deref() {
+                self.team_names
+                    .entry(normalize_lookup_key(name))
+                    .or_insert(pair);
+            }
+            if let Some(legacy_id) = team.legacy_id {
+                self.team_legacy_ids.entry(legacy_id).or_insert(pair);
+            }
+        }
+    }
+
+    fn lookup_rider_or_team(
+        &self,
+        rider_api_uuid: Option<&str>,
+        team_legacy_id: Option<u32>,
+        team_name: Option<&str>,
+        constructor_name: Option<&str>,
+    ) -> Option<OfficialColorPair> {
+        if let Some(uuid) = rider_api_uuid
+            && let Some(color) = self.rider_api_uuids.get(uuid)
+        {
+            return Some(*color);
+        }
+        if let Some(name) = team_name
+            && let Some(color) = self.team_names.get(&normalize_lookup_key(name))
+        {
+            return Some(*color);
+        }
+        if let Some(legacy_id) = team_legacy_id
+            && let Some(color) = self.team_legacy_ids.get(&legacy_id)
+        {
+            return Some(*color);
+        }
+        if let Some(ctor) = constructor_name
+            && let Some(color) = self.constructor_names.get(&normalize_lookup_key(ctor))
+        {
+            return Some(*color);
+        }
+        None
+    }
+
+    fn lookup_constructor(&self, constructor_name: &str) -> Option<OfficialColorPair> {
+        self.constructor_names
+            .get(&normalize_lookup_key(constructor_name))
+            .copied()
+    }
+}
+
+/// Core UI-agnostic MotoGP data service combining [`MotoGpClient`] and [`DiskCache`].
+#[derive(Debug, Clone)]
+pub struct MotoGpService<C> {
+    client: C,
+    cache: DiskCache,
+    policy: CachePolicy,
+}
+
+impl<C: MotoGpClient> MotoGpService<C> {
+    /// Creates a new service with the given API client, disk cache, and cache policy.
+    pub const fn new(client: C, cache: DiskCache, policy: CachePolicy) -> Self {
+        Self {
+            client,
+            cache,
+            policy,
+        }
+    }
+
+    /// Returns a reference to the configured [`DiskCache`].
+    pub const fn cache(&self) -> &DiskCache {
+        &self.cache
+    }
+
+    /// Lists all available championship seasons.
+    pub async fn seasons(&self) -> CoreResult<Vec<Season>> {
+        let dtos = self
+            .cached_fetch("results:seasons", METADATA_TTL, || self.client.seasons())
+            .await?;
+        Ok(dtos
+            .into_iter()
+            .map(|dto| Season {
+                id: dto.id,
+                year: dto.year,
+                is_current: dto.current,
+            })
+            .collect())
+    }
+
+    /// Resolves a season by explicit year, or picks the current / most recent season.
+    pub async fn resolve_season(&self, year: Option<SeasonYear>) -> CoreResult<Season> {
+        let seasons = self.seasons().await?;
+        if let Some(target_year) = year {
+            seasons
+                .into_iter()
+                .find(|s| s.year == target_year)
+                .ok_or_else(|| CoreError::SeasonNotFound(target_year.to_string()))
+        } else {
+            seasons
+                .iter()
+                .find(|s| s.is_current)
+                .or_else(|| seasons.first())
+                .cloned()
+                .ok_or_else(|| CoreError::SeasonNotFound("current".to_owned()))
+        }
+    }
+
+    /// Lists categories available for a season.
+    pub async fn categories(&self, season: &Season) -> CoreResult<Vec<Category>> {
+        let key = format!("results:categories:{}", season.id);
+        let ttl = season_ttl(season);
+        let dtos = self
+            .cached_fetch(&key, ttl, || self.client.categories(&season.id))
+            .await?;
+        Ok(dtos
+            .into_iter()
+            .map(|dto| Category {
+                id: dto.id,
+                name: dto.name,
+                legacy_id: dto.legacy_id,
+            })
+            .collect())
+    }
+
+    /// Resolves a category by name/slug (e.g., `"motogp"`, `"moto2"`, `"moto3"`, `"motoe"`), defaulting to MotoGP.
+    pub async fn resolve_category(
+        &self,
+        season: &Season,
+        query: Option<&str>,
+    ) -> CoreResult<Category> {
+        let categories = self.categories(season).await?;
+        let target = normalize_category_slug(query.unwrap_or("motogp"));
+
+        if let Some(found) = categories.iter().find(|cat| {
+            let clean = normalize_category_slug(&cat.name);
+            clean == target || clean.contains(&target)
+        }) {
+            return Ok(found.clone());
+        }
+
+        if query.is_none()
+            && let Some(premier) = categories
+                .iter()
+                .find(|c| c.legacy_id == Some(3))
+                .or_else(|| categories.first())
+        {
+            return Ok(premier.clone());
+        }
+
+        Err(CoreError::CategoryNotFound(target))
+    }
+
+    /// Fetches the season calendar (Grands Prix, and optionally official tests).
+    pub async fn calendar(
+        &self,
+        season_year: Option<SeasonYear>,
+        include_tests: bool,
+    ) -> CoreResult<(Season, Vec<EventSummary>)> {
+        let season = self.resolve_season(season_year).await?;
+        let key = format!("results:events:{}", season.id);
+        let ttl = season_ttl(&season);
+        let dtos = self
+            .cached_fetch(&key, ttl, || self.client.events(&season.id, None))
+            .await?;
+
+        let events = dtos
+            .into_iter()
+            .filter(|ev| include_tests || !ev.test)
+            .map(map_event_summary)
+            .collect();
+
+        Ok((season, events))
+    }
+
+    /// Fetches full details for a single Grand Prix weekend, including dynamic [`WeekendFormat`]
+    /// detection (historical pre-2023, 2023–2026, 2027+, MotoE, Tests) and starting grid.
+    pub async fn event_detail(
+        &self,
+        event_query: &str,
+        season_year: Option<SeasonYear>,
+        category_query: Option<&str>,
+    ) -> CoreResult<EventDetail> {
+        let (season, events) = self.calendar(season_year, true).await?;
+        let event = match_event(&events, event_query)?;
+        let category = self.resolve_category(&season, category_query).await?;
+        let ttl = season_ttl(&season);
+
+        let sessions_key = format!("results:sessions:{}:{}", event.id, category.id);
+        let session_dtos = self
+            .cached_fetch(&sessions_key, ttl, || {
+                self.client.sessions(&event.id, &category.id)
+            })
+            .await?;
+
+        let kind_pairs: Vec<_> = session_dtos.iter().map(|s| (s.kind(), s.number)).collect();
+        let weekend_format = WeekendFormat::detect(
+            season.year.value(),
+            category.legacy_id,
+            event.is_test,
+            &kind_pairs,
+        );
+
+        let sessions = session_dtos
+            .into_iter()
+            .map(|dto| map_session_summary(&dto, weekend_format))
+            .collect();
+
+        let palette = self.load_color_palette(&season, &category).await;
+
+        let grid_dtos = if event.is_test {
+            Vec::new()
+        } else {
+            let grid_key = format!("results:grid:{}:{}", event.id, category.id);
+            self.cached_fetch(&grid_key, ttl, || {
+                self.client.event_grid(&event.id, &category.id)
+            })
+            .await
+            .unwrap_or_default()
+        };
+
+        let starting_grid = grid_dtos
+            .into_iter()
+            .map(|g| map_grid_entry(&g, &palette))
+            .collect();
+
+        let (flag_image_url, circuit_image_url) = self.load_event_visual_urls(&event, ttl).await;
+
+        Ok(EventDetail {
+            season_year: season.year,
+            category_name: category.name,
+            event,
+            weekend_format,
+            sessions,
+            starting_grid,
+            flag_image_url,
+            circuit_image_url,
+        })
+    }
+
+    /// Fetches full session classification enriched with official MotoGP colors and [`WeekendFormat`].
+    pub async fn session_classification(
+        &self,
+        session_query: &str,
+        event_query: &str,
+        season_year: Option<SeasonYear>,
+        category_query: Option<&str>,
+    ) -> CoreResult<SessionClassification> {
+        let (season, events) = self.calendar(season_year, true).await?;
+        let event = match_event(&events, event_query)?;
+        let category = self.resolve_category(&season, category_query).await?;
+        let ttl = season_ttl(&season);
+
+        let sessions_key = format!("results:sessions:{}:{}", event.id, category.id);
+        let session_dtos = self
+            .cached_fetch(&sessions_key, ttl, || {
+                self.client.sessions(&event.id, &category.id)
+            })
+            .await?;
+
+        let kind_pairs: Vec<_> = session_dtos.iter().map(|s| (s.kind(), s.number)).collect();
+        let weekend_format = WeekendFormat::detect(
+            season.year.value(),
+            category.legacy_id,
+            event.is_test,
+            &kind_pairs,
+        );
+
+        let matched_dto = match_session(&session_dtos, session_query)?;
+        let session = map_session_summary(&matched_dto, weekend_format);
+
+        let cls_key = format!("results:classification:{}:{}", session.id, event.is_test);
+        let cls_dto: SessionClassificationResponseDto = self
+            .cached_fetch(&cls_key, ttl, || {
+                self.client
+                    .session_classification(&session.id, event.is_test)
+            })
+            .await?;
+
+        let palette = self.load_color_palette(&season, &category).await;
+        let rows = cls_dto
+            .classification
+            .into_iter()
+            .map(|entry| {
+                let iso = entry.rider.country.as_ref().and_then(|c| c.iso.clone());
+                let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
+                let team_name = entry.team.as_ref().and_then(|t| t.name.clone());
+                let team_legacy = entry.team.as_ref().and_then(|t| t.legacy_id);
+                let constructor_name = entry.constructor.as_ref().and_then(|c| c.name.clone());
+                let color = palette.lookup_rider_or_team(
+                    entry
+                        .rider
+                        .riders_api_uuid
+                        .as_ref()
+                        .map(gpterm_api::RiderUuid::as_str),
+                    team_legacy,
+                    team_name.as_deref(),
+                    constructor_name.as_deref(),
+                );
+                let time_or_best_lap = entry.best_lap.and_then(|b| b.time).or(entry.time);
+                ClassificationRow {
+                    position: entry.position,
+                    rider_number: entry.rider.number,
+                    rider_name: entry.rider.full_name.unwrap_or_default(),
+                    country_iso: iso,
+                    flag_emoji,
+                    team_name,
+                    constructor_name,
+                    time_or_best_lap,
+                    gap_first: entry.gap.and_then(|g| g.first),
+                    total_laps: entry.total_laps,
+                    speed_kmh: entry.top_speed.or(entry.average_speed),
+                    points: entry.points,
+                    status: entry.status,
+                    color,
+                }
+            })
+            .collect();
+
+        Ok(SessionClassification {
+            season_year: season.year,
+            category_name: category.name,
+            event_name: event.name,
+            session,
+            weekend_format,
+            rows,
+            pdf_url: cls_dto.file,
+        })
+    }
+
+    /// Fetches World Championship Rider Standings enriched with official MotoGP team colors.
+    pub async fn rider_standings(
+        &self,
+        season_year: Option<SeasonYear>,
+        category_query: Option<&str>,
+    ) -> CoreResult<RiderStandings> {
+        let season = self.resolve_season(season_year).await?;
+        let category = self.resolve_category(&season, category_query).await?;
+        let dto = self.fetch_standings_dto(&season, &category).await?;
+        let palette = self.load_color_palette(&season, &category).await;
+
+        let rows = dto
+            .classification
+            .into_iter()
+            .enumerate()
+            .map(|(idx, entry)| {
+                let iso = entry.rider.country.as_ref().and_then(|c| c.iso.clone());
+                let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
+                let team_name = entry.team.as_ref().and_then(|t| t.name.clone());
+                let team_legacy = entry.team.as_ref().and_then(|t| t.legacy_id);
+                let constructor_name = entry.constructor.as_ref().and_then(|c| c.name.clone());
+                let color = palette.lookup_rider_or_team(
+                    entry
+                        .rider
+                        .riders_api_uuid
+                        .as_ref()
+                        .map(gpterm_api::RiderUuid::as_str),
+                    team_legacy,
+                    team_name.as_deref(),
+                    constructor_name.as_deref(),
+                );
+                let fallback_pos = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+                RiderStandingRow {
+                    position: entry.position.unwrap_or(fallback_pos),
+                    rider_number: entry.rider.number,
+                    rider_name: entry.rider.full_name.unwrap_or_default(),
+                    country_iso: iso,
+                    flag_emoji,
+                    team_name,
+                    constructor_name,
+                    points: entry.points.unwrap_or(0.0),
+                    race_wins: entry.race_wins.unwrap_or(0),
+                    podiums: entry.podiums.unwrap_or(0),
+                    sprint_wins: entry.sprint_wins.unwrap_or(0),
+                    color,
+                }
+            })
+            .collect();
+
+        Ok(RiderStandings {
+            season_year: season.year,
+            category_name: category.name,
+            rows,
+            pdf_url: dto.file,
+        })
+    }
+
+    /// Fetches BMW M Award Qualifying Standings enriched with official MotoGP team colors.
+    pub async fn bmw_award_standings(
+        &self,
+        season_year: Option<SeasonYear>,
+    ) -> CoreResult<BmwAwardStandings> {
+        let season = self.resolve_season(season_year).await?;
+        let key = format!("results:standings:bmwaward:{}", season.id);
+        let ttl = season_ttl(&season);
+        let dto: BmwAwardResponseDto = self
+            .cached_fetch(&key, ttl, || self.client.bmw_award_standings(&season.id))
+            .await?;
+
+        let palette = match self.resolve_category(&season, Some("motogp")).await {
+            Ok(cat) => self.load_color_palette(&season, &cat).await,
+            Err(_) => ColorPaletteIndex::default(),
+        };
+
+        let rows = dto
+            .classification
+            .into_iter()
+            .enumerate()
+            .map(|(idx, entry)| {
+                let iso = entry
+                    .rider
+                    .country
+                    .as_ref()
+                    .and_then(|c| c.iso.clone())
+                    .or(entry.country_short_name);
+                let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
+                let team_name = entry.team.as_ref().and_then(|t| t.name.clone());
+                let team_legacy = entry.team.as_ref().and_then(|t| t.legacy_id);
+                let constructor_name = entry.constructor.as_ref().and_then(|c| c.name.clone());
+                let color = palette.lookup_rider_or_team(
+                    entry
+                        .rider
+                        .riders_api_uuid
+                        .as_ref()
+                        .map(gpterm_api::RiderUuid::as_str),
+                    team_legacy,
+                    team_name.as_deref(),
+                    constructor_name.as_deref(),
+                );
+                let fallback_pos = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+                BmwAwardRow {
+                    position: entry.position.unwrap_or(fallback_pos),
+                    rider_number: entry.rider.number,
+                    rider_name: entry.rider.full_name.unwrap_or_default(),
+                    country_iso: iso,
+                    flag_emoji,
+                    team_name,
+                    constructor_name,
+                    points: entry.points.unwrap_or(0.0),
+                    color,
+                }
+            })
+            .collect();
+
+        Ok(BmwAwardStandings {
+            season_year: season.year,
+            rows,
+            pdf_url: dto.file,
+        })
+    }
+
+    /// Computes Teams Championship Standings aggregated from rider standings (`is_derived: true`).
+    pub async fn team_standings(
+        &self,
+        season_year: Option<SeasonYear>,
+        category_query: Option<&str>,
+    ) -> CoreResult<GroupStandings> {
+        let riders = self.rider_standings(season_year, category_query).await?;
+        let mut by_team: HashMap<String, GroupStandingRow> = HashMap::new();
+
+        for row in riders.rows {
+            let Some(team_name) = row.team_name.filter(|t| !t.trim().is_empty()) else {
+                continue;
+            };
+            let entry = by_team
+                .entry(team_name.clone())
+                .or_insert_with(|| GroupStandingRow {
+                    position: 0,
+                    name: team_name,
+                    subtitle: row.constructor_name.clone(),
+                    points: 0.0,
+                    race_wins: 0,
+                    sprint_wins: 0,
+                    color: row.color,
+                });
+            entry.points += row.points;
+            entry.race_wins += row.race_wins;
+            entry.sprint_wins += row.sprint_wins;
+            if entry.color.is_none() {
+                entry.color = row.color;
+            }
+        }
+
+        let rows = rank_group_rows(by_team.into_values().collect());
+        Ok(GroupStandings {
+            season_year: riders.season_year,
+            category_name: riders.category_name,
+            is_derived: true,
+            rows,
+            pdf_url: riders.pdf_url,
+        })
+    }
+
+    /// Computes Constructors Championship Standings aggregated from rider standings (`is_derived: true`).
+    pub async fn constructor_standings(
+        &self,
+        season_year: Option<SeasonYear>,
+        category_query: Option<&str>,
+    ) -> CoreResult<GroupStandings> {
+        let season = self.resolve_season(season_year).await?;
+        let category = self.resolve_category(&season, category_query).await?;
+        let riders = self
+            .rider_standings(Some(season.year), Some(&category.name))
+            .await?;
+        let palette = self.load_color_palette(&season, &category).await;
+
+        let mut by_ctor: HashMap<String, GroupStandingRow> = HashMap::new();
+        for row in riders.rows {
+            let Some(ctor_name) = row.constructor_name.filter(|c| !c.trim().is_empty()) else {
+                continue;
+            };
+            let entry = by_ctor
+                .entry(ctor_name.clone())
+                .or_insert_with(|| GroupStandingRow {
+                    position: 0,
+                    name: ctor_name.clone(),
+                    subtitle: None,
+                    points: 0.0,
+                    race_wins: 0,
+                    sprint_wins: 0,
+                    color: palette.lookup_constructor(&ctor_name).or(row.color),
+                });
+            entry.points += row.points;
+            entry.race_wins += row.race_wins;
+            entry.sprint_wins += row.sprint_wins;
+        }
+
+        let rows = rank_group_rows(by_ctor.into_values().collect());
+        Ok(GroupStandings {
+            season_year: riders.season_year,
+            category_name: riders.category_name,
+            is_derived: true,
+            rows,
+            pdf_url: riders.pdf_url,
+        })
+    }
+
+    /// Fetches official riders roster from Broadcast API (with flags, official team colors, and portraits).
+    pub async fn riders(
+        &self,
+        season_year: Option<SeasonYear>,
+        category_query: Option<&str>,
+    ) -> CoreResult<(SeasonYear, Vec<RiderProfile>)> {
+        let season = self.resolve_season(season_year).await?;
+        let key = format!("broadcast:riders:{}", season.year);
+        let ttl = season_ttl(&season);
+        let dtos = self
+            .cached_fetch(&key, ttl, || self.client.broadcast_riders(season.year))
+            .await?;
+
+        let filter = category_query.map(normalize_category_slug);
+        let mut profiles: Vec<RiderProfile> = dtos
+            .into_iter()
+            .filter_map(|dto| {
+                let step = dto.current_career_step.as_ref();
+                let cat_name = step
+                    .and_then(|s| s.category.as_ref())
+                    .and_then(|c| c.name.clone());
+                if let Some(target) = filter.as_deref() {
+                    let actual = cat_name.as_deref().map(normalize_category_slug)?;
+                    if actual != target && !actual.contains(target) {
+                        return None;
+                    }
+                }
+                let full_name = format!(
+                    "{} {}",
+                    dto.name.as_deref().unwrap_or_default().trim(),
+                    dto.surname.as_deref().unwrap_or_default().trim()
+                )
+                .trim()
+                .to_owned();
+                let iso = dto.country.as_ref().and_then(|c| c.iso.clone());
+                let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
+                let flag_url = dto.country.as_ref().and_then(|c| c.flag.clone());
+                let team = step.and_then(|s| s.team.as_ref());
+                let color = team.and_then(|t| {
+                    OfficialColorPair::from_api_hex(t.color.as_deref(), t.text_color.as_deref())
+                });
+                let portrait_url = step.and_then(|s| s.pictures.as_ref()).and_then(|p| {
+                    p.portrait
+                        .clone()
+                        .or_else(|| p.profile.as_ref().and_then(|pr| pr.main.clone()))
+                });
+
+                Some(RiderProfile {
+                    id: dto.id,
+                    full_name,
+                    number: step.and_then(|s| s.number),
+                    country_iso: iso,
+                    flag_emoji,
+                    flag_url,
+                    category_name: cat_name,
+                    team_name: team
+                        .and_then(|t| t.name.clone())
+                        .or_else(|| step.and_then(|s| s.sponsored_team.clone())),
+                    constructor_name: team
+                        .and_then(|t| t.constructor.as_ref())
+                        .and_then(|c| c.name.clone()),
+                    color,
+                    portrait_url,
+                })
+            })
+            .collect();
+
+        profiles.sort_by_key(|r| (r.number.unwrap_or(u32::MAX), r.full_name.clone()));
+        Ok((season.year, profiles))
+    }
+
+    /// Fetches official teams roster from Broadcast API (with official hex colors and riders).
+    pub async fn teams(
+        &self,
+        season_year: Option<SeasonYear>,
+        category_query: Option<&str>,
+    ) -> CoreResult<(SeasonYear, String, Vec<TeamProfile>)> {
+        let season = self.resolve_season(season_year).await?;
+        let category = self.resolve_category(&season, category_query).await?;
+        let broadcast_cat_id = default_broadcast_category_uuid(category.legacy_id)
+            .ok_or_else(|| CoreError::CategoryNotFound(category.name.clone()))?;
+
+        let key = format!("broadcast:teams:{}:{}", broadcast_cat_id, season.year);
+        let ttl = season_ttl(&season);
+        let dtos = self
+            .cached_fetch(&key, ttl, || {
+                self.client.broadcast_teams(&broadcast_cat_id, season.year)
+            })
+            .await?;
+
+        let teams = dtos
+            .into_iter()
+            .map(|dto| {
+                let color = OfficialColorPair::from_api_hex(
+                    dto.color.as_deref(),
+                    dto.text_color.as_deref(),
+                );
+                let rider_names = dto
+                    .riders
+                    .into_iter()
+                    .map(|r| {
+                        format!(
+                            "{} {}",
+                            r.name.as_deref().unwrap_or_default().trim(),
+                            r.surname.as_deref().unwrap_or_default().trim()
+                        )
+                        .trim()
+                        .to_owned()
+                    })
+                    .filter(|n| !n.is_empty())
+                    .collect();
+                TeamProfile {
+                    id: dto.id,
+                    name: dto.name.unwrap_or_default(),
+                    constructor_name: dto.constructor.and_then(|c| c.name),
+                    team_type: dto.team_type,
+                    color,
+                    rider_names,
+                    picture_url: dto.picture.or(dto.background_picture),
+                }
+            })
+            .collect();
+
+        Ok((season.year, category.name, teams))
+    }
+
+    /// Fetches a real-time live timing snapshot (never served from disk cache).
+    pub async fn live_timing(&self) -> CoreResult<LiveTimingSnapshot> {
+        if self.policy == CachePolicy::OfflineOnly {
+            return Err(CoreError::OfflineCacheMiss {
+                key: "timing-gateway/livetiming-lite".to_owned(),
+            });
+        }
+        let feed = self.client.live_timing_lite().await?;
+        let session_kind = feed.head.session_kind();
+        let is_live = feed.head.is_session_live();
+
+        let country_iso = feed
+            .event
+            .as_ref()
+            .and_then(|e| e.circuit.as_ref())
+            .and_then(|c| c.iso_code.clone());
+        let flag_emoji = country_iso.as_deref().and_then(flag_emoji_from_iso);
+        let circuit_asset_url = feed
+            .event
+            .as_ref()
+            .and_then(|e| e.circuit.as_ref())
+            .and_then(|c| c.asset.clone());
+
+        let riders = feed
+            .ordered_riders()
+            .into_iter()
+            .map(|r| {
+                let name = format!(
+                    "{} {}",
+                    r.rider_name.as_deref().unwrap_or_default().trim(),
+                    r.rider_surname.as_deref().unwrap_or_default().trim()
+                )
+                .trim()
+                .to_owned();
+                let flag_emoji = r.rider_nation.as_deref().and_then(flag_emoji_from_iso);
+                let color =
+                    OfficialColorPair::from_api_hex(r.color.as_deref(), r.text_color.as_deref());
+                LiveRiderRow {
+                    position: r.pos.or(r.order),
+                    rider_number: r.rider_number.clone().unwrap_or_default(),
+                    rider_name: if name.is_empty() {
+                        r.rider_shortname.clone().unwrap_or_default()
+                    } else {
+                        name
+                    },
+                    nation: r.rider_nation.clone(),
+                    flag_emoji,
+                    team_name: r.team_name.clone(),
+                    bike_name: r.bike_name.clone(),
+                    best_lap: r.lap_time.clone(),
+                    last_lap: r.last_lap_time.clone(),
+                    laps: r.last_lap.or(r.num_lap),
+                    gap_first: r.gap_first.clone(),
+                    gap_prev: r.gap_prev.clone(),
+                    status: r.status_name.clone(),
+                    on_pit: r.on_pit,
+                    color,
+                }
+            })
+            .collect();
+
+        Ok(LiveTimingSnapshot {
+            category: feed.head.category.unwrap_or_else(|| "MotoGP".to_owned()),
+            event_name: feed
+                .head
+                .event_tv_name
+                .or_else(|| feed.event.as_ref().and_then(|e| e.name.clone()))
+                .unwrap_or_default(),
+            circuit_name: feed.head.circuit_name.unwrap_or_default(),
+            session_shortname: feed.head.session_shortname.unwrap_or_default(),
+            session_kind,
+            is_live,
+            status_code: feed.head.session_status_id,
+            date_formatted: feed.head.date_formated,
+            remaining: feed.head.remaining,
+            country_iso,
+            flag_emoji,
+            circuit_asset_url,
+            riders,
+        })
+    }
+
+    async fn fetch_standings_dto(
+        &self,
+        season: &Season,
+        category: &Category,
+    ) -> CoreResult<StandingsResponseDto> {
+        let key = format!("results:standings:{}:{}", season.id, category.id);
+        let ttl = season_ttl(season);
+        self.cached_fetch(&key, ttl, || {
+            self.client.rider_standings(&season.id, &category.id)
+        })
+        .await
+    }
+
+    async fn load_color_palette(&self, season: &Season, category: &Category) -> ColorPaletteIndex {
+        let mut palette = ColorPaletteIndex::default();
+        let ttl = season_ttl(season);
+
+        if let Some(broadcast_cat_id) = default_broadcast_category_uuid(category.legacy_id) {
+            let key = format!("broadcast:teams:{}:{}", broadcast_cat_id, season.year);
+            if let Ok(teams) = self
+                .cached_fetch(&key, ttl, || {
+                    self.client.broadcast_teams(&broadcast_cat_id, season.year)
+                })
+                .await
+            {
+                palette.ingest_teams(&teams);
+            }
+        }
+
+        let riders_key = format!("broadcast:riders:{}", season.year);
+        if let Ok(riders) = self
+            .cached_fetch(&riders_key, ttl, || {
+                self.client.broadcast_riders(season.year)
+            })
+            .await
+        {
+            palette.ingest_riders(&riders);
+        }
+
+        palette
+    }
+
+    async fn load_event_visual_urls(
+        &self,
+        event: &EventSummary,
+        ttl: Duration,
+    ) -> (Option<String>, Option<String>) {
+        let Some(broadcast_id) = event.broadcast_id.as_ref() else {
+            return (None, None);
+        };
+        let key = format!("broadcast:event:{broadcast_id}");
+        let Ok(detail) = self
+            .cached_fetch::<BroadcastEventDto, _, _>(&key, ttl, || {
+                self.client.broadcast_event(broadcast_id)
+            })
+            .await
+        else {
+            return (None, None);
+        };
+
+        let flag_url = detail
+            .assets
+            .iter()
+            .find(|a| a.kind.as_deref() == Some("FLAG"))
+            .and_then(|a| a.path.clone());
+        let circuit_url = detail.circuit.as_ref().and_then(|c| {
+            c.tracks
+                .iter()
+                .find(|t| t.is_active == Some(true))
+                .or_else(|| c.tracks.first())
+                .and_then(|t| {
+                    t.assets
+                        .get("simple")
+                        .or_else(|| t.assets.get("info"))
+                        .and_then(|opt| opt.as_ref())
+                        .and_then(|a| a.path.clone())
+                })
+        });
+
+        (flag_url, circuit_url)
+    }
+
+    async fn cached_fetch<T, F, Fut>(&self, key: &str, ttl: Duration, fetch: F) -> CoreResult<T>
+    where
+        T: Serialize + DeserializeOwned,
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = gpterm_api::ApiResult<T>>,
+    {
+        if let Some(cached) = self.cache.read_json::<T>(key, ttl, self.policy)? {
+            return Ok(cached);
+        }
+
+        if self.policy == CachePolicy::OfflineOnly {
+            return Err(CoreError::OfflineCacheMiss {
+                key: key.to_owned(),
+            });
+        }
+
+        match fetch().await {
+            Ok(data) => {
+                if let Err(err) = self.cache.write_json(key, &data) {
+                    debug!(key, error = %err, "failed to update disk cache; returning fresh data");
+                }
+                Ok(data)
+            }
+            Err(api_err) => {
+                if self.policy != CachePolicy::ForceRefresh
+                    && let Some(stale) = self.cache.read_stale_json::<T>(key)
+                {
+                    debug!(key, error = %api_err, "serving stale cached payload after API error");
+                    return Ok(stale);
+                }
+                Err(CoreError::Api(api_err))
+            }
+        }
+    }
+}
+
+const fn season_ttl(season: &Season) -> Duration {
+    if season.is_current {
+        CURRENT_SEASON_TTL
+    } else {
+        HISTORICAL_TTL
+    }
+}
+
+fn normalize_category_slug(raw: &str) -> String {
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+fn normalize_lookup_key(raw: &str) -> String {
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+fn map_event_summary(dto: ResultsEventDto) -> EventSummary {
+    let country_iso = dto.country.as_ref().and_then(|c| c.iso.clone());
+    let flag_emoji = country_iso.as_deref().and_then(flag_emoji_from_iso);
+    let name = dto
+        .sponsored_name
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(dto.name);
+    EventSummary {
+        id: dto.id,
+        broadcast_id: dto.toad_api_uuid,
+        short_name: dto.short_name.unwrap_or_default(),
+        name,
+        circuit_name: dto.circuit.and_then(|c| c.name).unwrap_or_default(),
+        country_name: dto.country.and_then(|c| c.name).unwrap_or_default(),
+        country_iso,
+        flag_emoji,
+        date_start: dto.date_start,
+        date_end: dto.date_end,
+        is_test: dto.test,
+        status: dto.status,
+    }
+}
+
+fn map_session_summary(dto: &ResultsSessionDto, format: WeekendFormat) -> SessionSummary {
+    let kind = dto.kind();
+    let conditions = dto.condition.as_ref().and_then(|cond| {
+        let track = cond.track.as_deref().unwrap_or_default().trim();
+        let weather = cond.weather.as_deref().unwrap_or_default().trim();
+        let air = cond
+            .air
+            .as_deref()
+            .map(str::trim)
+            .filter(|a| a.chars().any(|c| c.is_ascii_digit()));
+        if track.is_empty() && weather.is_empty() {
+            return None;
+        }
+        Some(match air {
+            Some(temp) => format!("{track} / {weather} ({temp})"),
+            None => format!("{track} / {weather}"),
+        })
+    });
+
+    SessionSummary {
+        id: dto.id.clone(),
+        short_label: dto.short_label(),
+        raw_type: dto.session_type.clone(),
+        number: dto.number,
+        qualifying_cutoff: format.qualifying_cutoff(&kind, dto.number),
+        grid_target: format.grid_target(&kind),
+        kind,
+        status: dto.status.clone(),
+        date: dto.date.clone(),
+        conditions,
+    }
+}
+
+fn map_grid_entry(dto: &GridPositionDto, palette: &ColorPaletteIndex) -> GridEntry {
+    let iso = dto.rider.country.as_ref().and_then(|c| c.iso.clone());
+    let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
+    let color = palette.lookup_rider_or_team(
+        dto.rider
+            .riders_api_uuid
+            .as_ref()
+            .map(gpterm_api::RiderUuid::as_str),
+        None,
+        dto.team_name.as_deref(),
+        None,
+    );
+    GridEntry {
+        position: dto.qualifying_position.unwrap_or(0),
+        rider_name: dto.rider.full_name.clone().unwrap_or_default(),
+        country_iso: iso,
+        flag_emoji,
+        team_name: dto.team_name.clone(),
+        qualifying_time: dto.qualifying_time.clone(),
+        color,
+    }
+}
+
+fn match_event(events: &[EventSummary], query: &str) -> CoreResult<EventSummary> {
+    let needle = query.trim().to_ascii_lowercase();
+    if let Some(exact) = events
+        .iter()
+        .find(|e| e.short_name.to_ascii_lowercase() == needle || e.id.as_str() == query)
+    {
+        return Ok(exact.clone());
+    }
+    if let Some(partial) = events.iter().find(|e| {
+        e.name.to_ascii_lowercase().contains(&needle)
+            || e.country_name.to_ascii_lowercase().contains(&needle)
+            || e.circuit_name.to_ascii_lowercase().contains(&needle)
+    }) {
+        return Ok(partial.clone());
+    }
+    Err(CoreError::EventNotFound(query.to_owned()))
+}
+
+fn match_session(sessions: &[ResultsSessionDto], query: &str) -> CoreResult<ResultsSessionDto> {
+    let needle = query.trim().to_ascii_uppercase();
+    if let Some(found) = sessions.iter().find(|s| {
+        s.short_label().to_ascii_uppercase() == needle
+            || s.session_type.to_ascii_uppercase() == needle
+            || s.id.as_str() == query
+    }) {
+        return Ok(found.clone());
+    }
+    Err(CoreError::SessionNotFound(query.to_owned()))
+}
+
+fn rank_group_rows(mut rows: Vec<GroupStandingRow>) -> Vec<GroupStandingRow> {
+    rows.sort_by(|a, b| {
+        b.points
+            .total_cmp(&a.points)
+            .then_with(|| b.race_wins.cmp(&a.race_wins))
+            .then_with(|| b.sprint_wins.cmp(&a.sprint_wins))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    for (idx, row) in rows.iter_mut().enumerate() {
+        row.position = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+    }
+    rows
+}
+
+/// Returns `true` when `legacy_id` corresponds to the premier MotoGP class (`3`).
+pub const fn is_premier_class(legacy_id: Option<u32>) -> bool {
+    matches!(legacy_id, Some(3))
+}

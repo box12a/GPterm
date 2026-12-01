@@ -1,20 +1,30 @@
 //! UI-agnostic MotoGP domain engine for GPterm.
 //!
-//! `gpterm-core` contains domain models, weekend format detection, live timing
-//! buffers, replay storage, disk caching, official visual asset normalization,
-//! alerts, and i18n—with strictly zero terminal, CLI, or GUI dependencies.
+//! `gpterm-core` provides domain models, multi-era Grand Prix weekend format detection
+//! (historical pre-2023, 2023–2026, and 2027+), official color & flag normalization,
+//! OS-standard disk caching, configuration, compile-time checked i18n (`en`/`fr`),
+//! navigation routes, and the high-level [`MotoGpService`]—with strictly zero
+//! terminal, CLI, or GUI dependencies.
+
+pub mod app;
+pub mod assets;
+pub mod cache;
+pub mod config;
+pub mod domain;
+pub mod error;
+pub mod i18n;
+pub mod service;
+
+pub use app::{Action, AppEvent, OutputFormat, Route, StandingsKind};
+pub use assets::{OfficialColorPair, RgbColor, flag_emoji_from_iso};
+pub use cache::{CacheClearReport, CachePolicy, CacheStats, DiskCache};
+pub use config::AppConfig;
+pub use domain::{GridTarget, QualifyingCutoff, WeekendFormat};
+pub use error::{CoreError, CoreResult};
+pub use i18n::{Locale, TextKey, translate};
+pub use service::MotoGpService;
 
 /// Returns the default MotoGP Pulselive API base URL configured in `gpterm-api`.
 pub fn default_api_base_url() -> &'static str {
     gpterm_api::DEFAULT_BASE_URL
-}
-
-#[cfg(test)]
-mod tests {
-    use super::default_api_base_url;
-
-    #[test]
-    fn exposes_api_base_url() {
-        assert_eq!(default_api_base_url(), gpterm_api::DEFAULT_BASE_URL);
-    }
 }

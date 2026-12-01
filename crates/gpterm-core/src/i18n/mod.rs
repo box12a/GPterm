@@ -1,0 +1,308 @@
+//! Compile-time checked internationalization (`en` default, `fr` supported).
+
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+/// Supported GPterm UI/CLI locales.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Locale {
+    /// English (default).
+    #[default]
+    En,
+    /// French.
+    Fr,
+}
+
+impl Locale {
+    /// Returns the BCP-47 lowercase language code (`"en"` or `"fr"`).
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Fr => "fr",
+        }
+    }
+
+    /// Detects the preferred locale from standard `LC_ALL` / `LANG` environment variables,
+    /// falling back to [`Locale::En`].
+    pub fn detect_from_env() -> Self {
+        let raw = std::env::var("LC_ALL")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var("LANG").ok());
+
+        match raw {
+            Some(val) if val.to_ascii_lowercase().starts_with("fr") => Self::Fr,
+            _ => Self::En,
+        }
+    }
+
+    /// Translates a [`TextKey`] into a static localized string.
+    pub const fn t(self, key: TextKey) -> &'static str {
+        translate(self, key)
+    }
+}
+
+impl fmt::Display for Locale {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+impl FromStr for Locale {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "en" | "en-us" | "en-gb" | "english" => Ok(Self::En),
+            "fr" | "fr-fr" | "fr-ca" | "fr-be" | "fr-ch" | "french" | "francais" | "français" => {
+                Ok(Self::Fr)
+            }
+            other => Err(format!(
+                "unsupported locale '{other}' (expected 'en' or 'fr')"
+            )),
+        }
+    }
+}
+
+/// Exhaustive catalog of translatable user-facing text keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextKey {
+    /// Column: Position.
+    ColPos,
+    /// Column: Racing number.
+    ColNum,
+    /// Column: Rider name.
+    ColRider,
+    /// Column: Team name.
+    ColTeam,
+    /// Column: Constructor / Bike.
+    ColConstructor,
+    /// Column: Points.
+    ColPoints,
+    /// Column: Wins.
+    ColWins,
+    /// Column: Podiums.
+    ColPodiums,
+    /// Column: Sprint wins.
+    ColSprintWins,
+    /// Column: Time / Best lap.
+    ColTime,
+    /// Column: Gap to leader.
+    ColGap,
+    /// Column: Laps completed.
+    ColLaps,
+    /// Column: Top or average speed.
+    ColSpeed,
+    /// Column: Status.
+    ColStatus,
+    /// Column: Round / Code.
+    ColRound,
+    /// Column: Event / Grand Prix name.
+    ColEvent,
+    /// Column: Circuit name.
+    ColCircuit,
+    /// Column: Dates.
+    ColDates,
+    /// Column: Kind (GP / Test).
+    ColKind,
+    /// Column: Session code.
+    ColSession,
+    /// Column: Weather / Track.
+    ColConditions,
+    /// Column: Riders list.
+    ColRiders,
+    /// Column: Official hex color.
+    ColColor,
+    /// Column: Nationality.
+    ColNation,
+    /// Title: Riders World Championship Standings.
+    TitleRidersStandings,
+    /// Title: BMW M Award Qualifying Standings.
+    TitleBmwAward,
+    /// Title: Teams Championship Standings.
+    TitleTeamsStandings,
+    /// Title: Constructors Championship Standings.
+    TitleConstructorsStandings,
+    /// Title: Season Calendar.
+    TitleCalendar,
+    /// Title: Event Overview.
+    TitleEventDetail,
+    /// Title: Starting Grid.
+    TitleStartingGrid,
+    /// Title: Session Classification.
+    TitleSessionClassification,
+    /// Title: Live Timing.
+    TitleLiveTiming,
+    /// Title: Riders Roster.
+    TitleRiders,
+    /// Title: Teams Roster.
+    TitleTeams,
+    /// Title: Disk Cache Info.
+    TitleCacheInfo,
+    /// Weekend format label: Legacy single qualifying (pre-2013).
+    FormatLegacyQualifying,
+    /// Weekend format label: Classic Q1/Q2 without Sprint (2013–2022 & Moto2/Moto3).
+    FormatClassicQ1Q2,
+    /// Weekend format label: Sprint Era v1 (2023–2026 unified Sprint+GP grid).
+    FormatSprintUnified2023,
+    /// Weekend format label: Sprint Era v2 (2027+ split Sprint Qualifying & GP Q1/Q2, no WarmUp).
+    FormatSprintSplit2027,
+    /// Weekend format label: Multi-race format (e.g., MotoE).
+    FormatMultiRace,
+    /// Weekend format label: Official Test.
+    FormatTest,
+    /// Weekend format label: Dynamic / custom API-driven format.
+    FormatDynamic,
+    /// Notice displayed when standings are aggregated in `gpterm-core`.
+    NoteDerivedStandings,
+    /// Notice displayed when TUI is not yet wired in Stage 3 and CLI fallback renders instead.
+    NoteTuiFallbackStage3,
+    /// Label for empty results.
+    MsgNoData,
+    /// Label for live session active badge.
+    BadgeLive,
+    /// Label for finished session badge.
+    BadgeFinished,
+    /// Label for pit lane badge.
+    BadgePit,
+    /// Label for Grand Prix kind.
+    KindGrandPrix,
+    /// Label for Test kind.
+    KindTest,
+    /// Cache cleared summary label.
+    MsgCacheCleared,
+}
+
+/// Translates a [`TextKey`] for the given [`Locale`].
+#[allow(clippy::too_many_lines, clippy::match_same_arms)]
+pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
+    match (locale, key) {
+        (Locale::En, TextKey::ColPos) => "POS",
+        (Locale::Fr, TextKey::ColPos) => "POS",
+        (Locale::En, TextKey::ColNum) => "#",
+        (Locale::Fr, TextKey::ColNum) => "#",
+        (Locale::En, TextKey::ColRider) => "RIDER",
+        (Locale::Fr, TextKey::ColRider) => "PILOTE",
+        (Locale::En, TextKey::ColTeam) => "TEAM",
+        (Locale::Fr, TextKey::ColTeam) => "ÉQUIPE",
+        (Locale::En, TextKey::ColConstructor) => "BIKE",
+        (Locale::Fr, TextKey::ColConstructor) => "MOTO",
+        (Locale::En, TextKey::ColPoints) => "PTS",
+        (Locale::Fr, TextKey::ColPoints) => "PTS",
+        (Locale::En, TextKey::ColWins) => "WINS",
+        (Locale::Fr, TextKey::ColWins) => "VICT.",
+        (Locale::En, TextKey::ColPodiums) => "POD",
+        (Locale::Fr, TextKey::ColPodiums) => "POD",
+        (Locale::En, TextKey::ColSprintWins) => "SPR W",
+        (Locale::Fr, TextKey::ColSprintWins) => "SPR V",
+        (Locale::En, TextKey::ColTime) => "TIME",
+        (Locale::Fr, TextKey::ColTime) => "TEMPS",
+        (Locale::En, TextKey::ColGap) => "GAP",
+        (Locale::Fr, TextKey::ColGap) => "ÉCART",
+        (Locale::En, TextKey::ColLaps) => "LAPS",
+        (Locale::Fr, TextKey::ColLaps) => "TOURS",
+        (Locale::En, TextKey::ColSpeed) => "KM/H",
+        (Locale::Fr, TextKey::ColSpeed) => "KM/H",
+        (Locale::En, TextKey::ColStatus) => "STATUS",
+        (Locale::Fr, TextKey::ColStatus) => "STATUT",
+        (Locale::En, TextKey::ColRound) => "CODE",
+        (Locale::Fr, TextKey::ColRound) => "CODE",
+        (Locale::En, TextKey::ColEvent) => "EVENT",
+        (Locale::Fr, TextKey::ColEvent) => "ÉVÉNEMENT",
+        (Locale::En, TextKey::ColCircuit) => "CIRCUIT",
+        (Locale::Fr, TextKey::ColCircuit) => "CIRCUIT",
+        (Locale::En, TextKey::ColDates) => "DATES",
+        (Locale::Fr, TextKey::ColDates) => "DATES",
+        (Locale::En, TextKey::ColKind) => "TYPE",
+        (Locale::Fr, TextKey::ColKind) => "TYPE",
+        (Locale::En, TextKey::ColSession) => "SESSION",
+        (Locale::Fr, TextKey::ColSession) => "SESSION",
+        (Locale::En, TextKey::ColConditions) => "TRACK / WEATHER",
+        (Locale::Fr, TextKey::ColConditions) => "PISTE / MÉTÉO",
+        (Locale::En, TextKey::ColRiders) => "RIDERS",
+        (Locale::Fr, TextKey::ColRiders) => "PILOTES",
+        (Locale::En, TextKey::ColColor) => "COLOR",
+        (Locale::Fr, TextKey::ColColor) => "COULEUR",
+        (Locale::En, TextKey::ColNation) => "NAT",
+        (Locale::Fr, TextKey::ColNation) => "NAT",
+        (Locale::En, TextKey::TitleRidersStandings) => "World Championship — Riders Standings",
+        (Locale::Fr, TextKey::TitleRidersStandings) => "Championnat du Monde — Classement Pilotes",
+        (Locale::En, TextKey::TitleBmwAward) => "BMW M Award — Qualifying Standings",
+        (Locale::Fr, TextKey::TitleBmwAward) => "BMW M Award — Classement Qualifications",
+        (Locale::En, TextKey::TitleTeamsStandings) => "World Championship — Teams Standings",
+        (Locale::Fr, TextKey::TitleTeamsStandings) => "Championnat du Monde — Classement Équipes",
+        (Locale::En, TextKey::TitleConstructorsStandings) => {
+            "World Championship — Constructors Standings"
+        }
+        (Locale::Fr, TextKey::TitleConstructorsStandings) => {
+            "Championnat du Monde — Classement Constructeurs"
+        }
+        (Locale::En, TextKey::TitleCalendar) => "Season Calendar",
+        (Locale::Fr, TextKey::TitleCalendar) => "Calendrier de la Saison",
+        (Locale::En, TextKey::TitleEventDetail) => "Grand Prix Weekend",
+        (Locale::Fr, TextKey::TitleEventDetail) => "Week-end de Grand Prix",
+        (Locale::En, TextKey::TitleStartingGrid) => "Starting Grid",
+        (Locale::Fr, TextKey::TitleStartingGrid) => "Grille de Départ",
+        (Locale::En, TextKey::TitleSessionClassification) => "Session Classification",
+        (Locale::Fr, TextKey::TitleSessionClassification) => "Classement de Session",
+        (Locale::En, TextKey::TitleLiveTiming) => "Live Timing",
+        (Locale::Fr, TextKey::TitleLiveTiming) => "Chronométrage en Direct",
+        (Locale::En, TextKey::TitleRiders) => "Official Riders Roster",
+        (Locale::Fr, TextKey::TitleRiders) => "Liste Officielle des Pilotes",
+        (Locale::En, TextKey::TitleTeams) => "Official Teams Roster",
+        (Locale::Fr, TextKey::TitleTeams) => "Liste Officielle des Équipes",
+        (Locale::En, TextKey::TitleCacheInfo) => "Disk Cache Summary",
+        (Locale::Fr, TextKey::TitleCacheInfo) => "État du Cache Disque",
+        (Locale::En, TextKey::FormatLegacyQualifying) => "Legacy Format (Single Qualifying)",
+        (Locale::Fr, TextKey::FormatLegacyQualifying) => "Format Historique (Qualification Unique)",
+        (Locale::En, TextKey::FormatClassicQ1Q2) => "Classic Q1/Q2 Format (No Sprint)",
+        (Locale::Fr, TextKey::FormatClassicQ1Q2) => "Format Classique Q1/Q2 (Sans Sprint)",
+        (Locale::En, TextKey::FormatSprintUnified2023) => {
+            "2023–2026 Sprint Format (Unified Sprint + GP Grid)"
+        }
+        (Locale::Fr, TextKey::FormatSprintUnified2023) => {
+            "Format Sprint 2023–2026 (Grille Unifiée Sprint + GP)"
+        }
+        (Locale::En, TextKey::FormatSprintSplit2027) => {
+            "2027+ Format (Split Sprint Qualifying & GP Q1/Q2, No MotoGP WarmUp)"
+        }
+        (Locale::Fr, TextKey::FormatSprintSplit2027) => {
+            "Format 2027+ (Qualif Sprint & Qualif GP Séparées, Sans WarmUp MotoGP)"
+        }
+        (Locale::En, TextKey::FormatMultiRace) => "Multi-Race Weekend Format",
+        (Locale::Fr, TextKey::FormatMultiRace) => "Format Week-end Multi-Courses",
+        (Locale::En, TextKey::FormatTest) => "Official Test Format",
+        (Locale::Fr, TextKey::FormatTest) => "Format Essais Officiels",
+        (Locale::En, TextKey::FormatDynamic) => "Dynamic API Weekend Format",
+        (Locale::Fr, TextKey::FormatDynamic) => "Format Week-end Dynamique API",
+        (Locale::En, TextKey::NoteDerivedStandings) => {
+            "Note: Aggregated from rider standings (Pulselive v1 does not expose a dedicated JSON endpoint)."
+        }
+        (Locale::Fr, TextKey::NoteDerivedStandings) => {
+            "Note : Agrégé depuis le classement pilotes (l'API Pulselive v1 n'expose pas d'endpoint JSON dédié)."
+        }
+        (Locale::En, TextKey::NoteTuiFallbackStage3) => {
+            "[GPterm] Interactive TUI launches in Milestone 3; rendering CLI table output (pass --cli or --json to silence this note)."
+        }
+        (Locale::Fr, TextKey::NoteTuiFallbackStage3) => {
+            "[GPterm] La TUI interactive arrive au Jalon 3 ; affichage direct en tableau CLI (ajoutez --cli ou --json pour masquer cette note)."
+        }
+        (Locale::En, TextKey::MsgNoData) => "No data available.",
+        (Locale::Fr, TextKey::MsgNoData) => "Aucune donnée disponible.",
+        (Locale::En, TextKey::BadgeLive) => "LIVE",
+        (Locale::Fr, TextKey::BadgeLive) => "EN DIRECT",
+        (Locale::En, TextKey::BadgeFinished) => "FINISHED",
+        (Locale::Fr, TextKey::BadgeFinished) => "TERMINÉ",
+        (Locale::En, TextKey::BadgePit) => "PIT",
+        (Locale::Fr, TextKey::BadgePit) => "STAND",
+        (Locale::En, TextKey::KindGrandPrix) => "GP",
+        (Locale::Fr, TextKey::KindGrandPrix) => "GP",
+        (Locale::En, TextKey::KindTest) => "TEST",
+        (Locale::Fr, TextKey::KindTest) => "TEST",
+        (Locale::En, TextKey::MsgCacheCleared) => "Cache cleared.",
+        (Locale::Fr, TextKey::MsgCacheCleared) => "Cache vidé.",
+    }
+}
