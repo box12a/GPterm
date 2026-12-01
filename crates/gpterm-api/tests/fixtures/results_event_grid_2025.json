@@ -1,0 +1,174 @@
+[
+  {
+    "rider": {
+      "id": "f55b433d-38b8-4d1d-bb3a-a709c82a0260",
+      "full_name": "Marc Marquez",
+      "country": {
+        "iso": "ES",
+        "name": "Spain",
+        "region_iso": ""
+      },
+      "legacy_id": 7444,
+      "riders_id": "23e50438-a657-4fb0-a190-3262b5472f29",
+      "riders_api_uuid": "23e50438-a657-4fb0-a190-3262b5472f29"
+    },
+    "category": {
+      "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+      "name": "MotoGP™",
+      "legacy_id": 3
+    },
+    "event": {
+      "id": "b84b9bd0-3ef3-4367-90cb-2840350673ca",
+      "name": "GRAND PRIX OF THAILAND",
+      "sponsored_name": "PT Grand Prix of Thailand",
+      "short_name": "THA",
+      "test": false,
+      "season": "2025",
+      "circuit": {
+        "id": "a8bd93f8-8e7e-4669-ae1c-1f3f5156b4e7",
+        "name": "Chang International Circuit",
+        "legacy_id": 106,
+        "place": "Buriram",
+        "nation": "THA",
+        "events_id": null
+      },
+      "country": {
+        "iso": "TH",
+        "name": "Thailand",
+        "region_iso": ""
+      }
+    },
+    "qualifying_position": 1,
+    "qualifying_time": "01:28.782",
+    "team_name": "Ducati Lenovo Team"
+  },
+  {
+    "rider": {
+      "id": "e7e4c72e-952e-4f64-8e8a-a47ff590fade",
+      "full_name": "Alex Marquez",
+      "country": {
+        "iso": "ES",
+        "name": "Spain",
+        "region_iso": ""
+      },
+      "legacy_id": 8173,
+      "riders_id": "41195f0f-9817-4a4d-913e-c1fbbb351d9b",
+      "riders_api_uuid": "41195f0f-9817-4a4d-913e-c1fbbb351d9b"
+    },
+    "category": {
+      "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+      "name": "MotoGP™",
+      "legacy_id": 3
+    },
+    "event": {
+      "id": "b84b9bd0-3ef3-4367-90cb-2840350673ca",
+      "name": "GRAND PRIX OF THAILAND",
+      "sponsored_name": "PT Grand Prix of Thailand",
+      "short_name": "THA",
+      "test": false,
+      "season": "2025",
+      "circuit": {
+        "id": "a8bd93f8-8e7e-4669-ae1c-1f3f5156b4e7",
+        "name": "Chang International Circuit",
+        "legacy_id": 106,
+        "place": "Buriram",
+        "nation": "THA",
+        "events_id": null
+      },
+      "country": {
+        "iso": "TH",
+        "name": "Thailand",
+        "region_iso": ""
+      }
+    },
+    "qualifying_position": 2,
+    "qualifying_time": "01:28.928",
+    "team_name": "BK8 Gresini Racing MotoGP"
+  },
+  {
+    "rider": {
+      "id": "9cb55304-0ac1-401c-beb6-1a4f445018a4",
+      "full_name": "Francesco Bagnaia",
+      "country": {
+        "iso": "IT",
+        "name": "Italy",
+        "region_iso": ""
+      },
+      "legacy_id": 8273,
+      "riders_id": "66b78301-5826-4986-b11e-fa68a7bd77a7",
+      "riders_api_uuid": "66b78301-5826-4986-b11e-fa68a7bd77a7"
+    },
+    "category": {
+      "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+      "name": "MotoGP™",
+      "legacy_id": 3
+    },
+    "event": {
+      "id": "b84b9bd0-3ef3-4367-90cb-2840350673ca",
+      "name": "GRAND PRIX OF THAILAND",
+      "sponsored_name": "PT Grand Prix of Thailand",
+      "short_name": "THA",
+      "test": false,
+      "season": "2025",
+      "circuit": {
+        "id": "a8bd93f8-8e7e-4669-ae1c-1f3f5156b4e7",
+        "name": "Chang International Circuit",
+        "legacy_id": 106,
+        "place": "Buriram",
+        "nation": "THA",
+        "events_id": null
+      },
+      "country": {
+        "iso": "TH",
+        "name": "Thailand",
+        "region_iso": ""
+      }
+    },
+    "qualifying_position": 3,
+    "qualifying_time": "01:28.955",
+    "team_name": "Ducati Lenovo Team"
+  },
+  {
+    "rider": {
+      "id": "6e940243-5167-4cc3-a343-a74337369b94",
+      "full_name": "Jack Miller",
+      "country": {
+        "iso": "AU",
+        "name": "Australia",
+        "region_iso": ""
+      },
+      "legacy_id": 8049,
+      "riders_id": "b0c1fea6-2dd5-4e26-8a18-0ac9fe6870e4",
+      "riders_api_uuid": "b0c1fea6-2dd5-4e26-8a18-0ac9fe6870e4"
+    },
+    "category": {
+      "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+      "name": "MotoGP™",
+      "legacy_id": 3
+    },
+    "event": {
+      "id": "b84b9bd0-3ef3-4367-90cb-2840350673ca",
+      "name": "GRAND PRIX OF THAILAND",
+      "sponsored_name": "PT Grand Prix of Thailand",
+      "short_name": "THA",
+      "test": false,
+      "season": "2025",
+      "circuit": {
+        "id": "a8bd93f8-8e7e-4669-ae1c-1f3f5156b4e7",
+        "name": "Chang International Circuit",
+        "legacy_id": 106,
+        "place": "Buriram",
+        "nation": "THA",
+        "events_id": null
+      },
+      "country": {
+        "iso": "TH",
+        "name": "Thailand",
+        "region_iso": ""
+      }
+    },
+    "qualifying_position": 4,
+    "qualifying_time": "01:29.090",
+    "team_name": "Prima Pramac Yamaha MotoGP"
+  }
+]

@@ -1,0 +1,206 @@
+{
+  "file": "https://resources.motogp.com/files/results/2025/VAL/MotoGP/RAC/worldstanding.pdf",
+  "classification": [
+    {
+      "id": "c02e9026-9bba-4788-95cc-cab16b3283f6",
+      "position": 1,
+      "rider": {
+        "id": "f55b433d-38b8-4d1d-bb3a-a709c82a0260",
+        "full_name": "Marc Marquez",
+        "country": {
+          "iso": "ES",
+          "name": "Spain",
+          "region_iso": ""
+        },
+        "legacy_id": 7444,
+        "riders_id": "23e50438-a657-4fb0-a190-3262b5472f29",
+        "number": 93,
+        "riders_api_uuid": "23e50438-a657-4fb0-a190-3262b5472f29"
+      },
+      "team": {
+        "id": "4728a8ee-8466-47f5-bb35-529b5c4453ef",
+        "name": "Ducati Lenovo Team",
+        "legacy_id": 24,
+        "season": {
+          "id": "ae6c6f0d-c652-44f8-94aa-420fc5b3dab4",
+          "year": 2025,
+          "current": false,
+          "active": true
+        }
+      },
+      "constructor": {
+        "id": "b9d93efb-3cd0-4681-9de4-c412a866d568",
+        "name": "Ducati",
+        "legacy_id": 110
+      },
+      "session": "RAC",
+      "points": 545,
+      "race_wins": 11,
+      "podiums": 15,
+      "last_positions": {
+        "VAL": null,
+        "POR": null,
+        "MAL": null
+      },
+      "sprint_wins": 14,
+      "sprint_podiums": 16,
+      "sprint_last_positions": {
+        "VAL": null,
+        "POR": null,
+        "MAL": null
+      },
+      "position_change": null
+    },
+    {
+      "id": "7d80901a-78fb-4d22-8155-0224e3aae2aa",
+      "position": 2,
+      "rider": {
+        "id": "e7e4c72e-952e-4f64-8e8a-a47ff590fade",
+        "full_name": "Alex Marquez",
+        "country": {
+          "iso": "ES",
+          "name": "Spain",
+          "region_iso": ""
+        },
+        "legacy_id": 8173,
+        "riders_id": "41195f0f-9817-4a4d-913e-c1fbbb351d9b",
+        "number": 73,
+        "riders_api_uuid": "41195f0f-9817-4a4d-913e-c1fbbb351d9b"
+      },
+      "team": {
+        "id": "db0d84d7-92ce-4fc0-8649-6f36171b554a",
+        "name": "BK8 Gresini Racing MotoGP",
+        "legacy_id": 21,
+        "season": {
+          "id": "ae6c6f0d-c652-44f8-94aa-420fc5b3dab4",
+          "year": 2025,
+          "current": false,
+          "active": true
+        }
+      },
+      "constructor": {
+        "id": "b9d93efb-3cd0-4681-9de4-c412a866d568",
+        "name": "Ducati",
+        "legacy_id": 110
+      },
+      "session": "RAC",
+      "points": 467,
+      "race_wins": 3,
+      "podiums": 12,
+      "last_positions": {
+        "VAL": 6,
+        "POR": 2,
+        "MAL": 1
+      },
+      "sprint_wins": 3,
+      "sprint_podiums": 15,
+      "sprint_last_positions": {
+        "VAL": 1,
+        "POR": 1,
+        "MAL": 2
+      },
+      "position_change": null
+    },
+    {
+      "id": "ca28d945-feb3-4ec0-857d-3074bb3aa62f",
+      "position": 3,
+      "rider": {
+        "id": "ab06dbae-7d6e-47c3-b63f-b7ac6b7d3bcd",
+        "full_name": "Marco Bezzecchi",
+        "country": {
+          "iso": "IT",
+          "name": "Italy",
+          "region_iso": ""
+        },
+        "legacy_id": 8688,
+        "riders_id": "e622ec5b-5ccf-457c-a67f-ec028f0ddf6e",
+        "number": 72,
+        "riders_api_uuid": "e622ec5b-5ccf-457c-a67f-ec028f0ddf6e"
+      },
+      "team": {
+        "id": "b3d6363b-dae1-4a06-8595-d9ac5f3dc1e2",
+        "name": "Aprilia Racing",
+        "legacy_id": 20,
+        "season": {
+          "id": "ae6c6f0d-c652-44f8-94aa-420fc5b3dab4",
+          "year": 2025,
+          "current": false,
+          "active": true
+        }
+      },
+      "constructor": {
+        "id": "10d5e2bc-4b0b-4875-b936-3962fbb1b877",
+        "name": "Aprilia",
+        "legacy_id": 7
+      },
+      "session": "RAC",
+      "points": 353,
+      "race_wins": 3,
+      "podiums": 9,
+      "last_positions": {
+        "VAL": 1,
+        "POR": 1,
+        "MAL": 11
+      },
+      "sprint_wins": 3,
+      "sprint_podiums": 6,
+      "sprint_last_positions": {
+        "VAL": 5,
+        "POR": 3,
+        "MAL": 6
+      },
+      "position_change": null
+    },
+    {
+      "id": "8a3a99e4-0a4b-4538-aff0-7d713cb6d29b",
+      "position": 4,
+      "rider": {
+        "id": "a6108385-dd4c-490d-b02e-542ed0275f79",
+        "full_name": "Pedro Acosta",
+        "country": {
+          "iso": "ES",
+          "name": "Spain",
+          "region_iso": ""
+        },
+        "legacy_id": 8658,
+        "riders_id": "ea39a0af-95d3-4a37-81a7-f332efdb9216",
+        "number": 37,
+        "riders_api_uuid": "ea39a0af-95d3-4a37-81a7-f332efdb9216"
+      },
+      "team": {
+        "id": "c3322c16-1d0a-4e68-a236-fb831f9ce7d1",
+        "name": "Red Bull KTM Factory Racing",
+        "legacy_id": 13,
+        "season": {
+          "id": "ae6c6f0d-c652-44f8-94aa-420fc5b3dab4",
+          "year": 2025,
+          "current": false,
+          "active": true
+        }
+      },
+      "constructor": {
+        "id": "be77c017-cc37-41eb-aa09-2977f1789b0f",
+        "name": "KTM",
+        "legacy_id": 298
+      },
+      "session": "RAC",
+      "points": 307,
+      "race_wins": 0,
+      "podiums": 5,
+      "last_positions": {
+        "VAL": 4,
+        "POR": 3,
+        "MAL": 2
+      },
+      "sprint_wins": 0,
+      "sprint_podiums": 7,
+      "sprint_last_positions": {
+        "VAL": 2,
+        "POR": 2,
+        "MAL": 3
+      },
+      "position_change": null
+    }
+  ],
+  "xmlFile": "https://resources.motogp.com/files/results/2025/VAL/MotoGP/SPR/worldstanding.XML"
+}

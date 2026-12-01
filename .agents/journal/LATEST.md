@@ -4,8 +4,33 @@
 
 ## Active Issues & Known Gotchas
 
-- **Untested Live Endpoints**: All entries in `.agents/context/api-reference.md` are currently `documented` and must be live-verified with recorded fixtures in `feat/api-pulselive-client` (`motogp-api-discovery` skill).
+- **Constructors/Teams Standings Endpoint (v1)**: Direct `/results/standings/constructors` and `/results/standings/teams` paths return HTTP `400` on Pulselive v1; Milestone 2 will investigate `/results/standings/files` or compute/aggregate constructor & team tables in `gpterm-core`.
+- **Distinct Category UUIDs Across APIs**: Results API, Broadcast `/teams`, and Broadcast `/events` use different category UUIDs — always bridge them via numeric `legacy_id` / `timing_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3).
 - **Host System Skill Directory**: `/skills/system/` is intentionally ignored in `.gitignore` and must not be deleted or modified.
+
+---
+
+## [2026-12#003] Implement gpterm-api Pulselive HTTP client, real fixtures, and wiremock tests
+
+- **Timestamp (UTC)**: 2026-12-01T19:25:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/api-pulselive-client`
+- **Scope**: `api`
+- **Commit**: Linked via `Journal-Ref: 2026-12#003`
+
+### Summary
+Verified `api.motogp.pulselive.com/motogp/v1` live, recorded 16 real JSON fixtures (+ synthetic 2027 weekend sessions), updated `.agents/context/api-reference.md`, and implemented `gpterm-api` (`reqwest` + `rustls`, backoff retries, `ETag` 304 support, binary asset downloads, mockable `MotoGpClient` trait, and defensive DTOs for Results, Broadcast, and Timing Gateway).
+
+### Files Changed
+- `[MOD]` `Cargo.toml`, `.agents/context/api-reference.md`, `crates/gpterm-api/src/lib.rs`
+- `[NEW]` `crates/gpterm-api/src/{error,types,client}.rs`, `endpoints/*.rs`, `models/*.rs`
+- `[NEW]` `crates/gpterm-api/tests/fixtures/*.json` (17 fixtures), `tests/{deserialization,http_client,live_smoke}.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (15 passed, 1 ignored), `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --offline` -> PASS
+
+### Known Issues & Follow-ups
+- Next: Stage 3 / Milestone 2 (`gpterm-core` domain, `WeekendFormat`, disk cache, i18n EN/FR, and `gpterm` CLI `--cli` stdout mode) branched from `develop`.
 
 ---
 

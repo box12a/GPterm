@@ -1,0 +1,251 @@
+//! Unit tests verifying defensive JSON deserialization against real captured MotoGP API fixtures,
+//! historical/2023–2026/2027+ weekend formats, and degraded/partial payloads.
+
+use gpterm_api::SessionKind;
+use gpterm_api::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto};
+use gpterm_api::models::live_timing::LiveTimingFeedDto;
+use gpterm_api::models::results::{
+    BmwAwardResponseDto, GridPositionDto, ResultsCategoryDto, ResultsEventDto, ResultsSessionDto,
+    SeasonDto, SessionClassificationResponseDto, StandingsResponseDto,
+};
+
+#[test]
+fn deserializes_real_results_seasons_and_categories() {
+    let seasons: Vec<SeasonDto> =
+        serde_json::from_str(include_str!("fixtures/results_seasons.json"))
+            .expect("valid seasons fixture");
+    assert!(!seasons.is_empty());
+    assert!(seasons.iter().any(|s| s.year.value() == 2027 && s.current));
+    assert!(seasons.iter().any(|s| s.year.value() == 2025));
+    assert!(seasons.iter().any(|s| s.year.value() == 2022));
+
+    let categories: Vec<ResultsCategoryDto> =
+        serde_json::from_str(include_str!("fixtures/results_categories_2025.json"))
+            .expect("valid categories fixture");
+    assert_eq!(categories.len(), 4);
+    assert!(categories.iter().any(|c| c.legacy_id == Some(3)));
+}
+
+#[test]
+fn deserializes_real_events_and_multi_era_sessions() {
+    let events: Vec<ResultsEventDto> =
+        serde_json::from_str(include_str!("fixtures/results_events_2025.json"))
+            .expect("valid events fixture");
+    assert_eq!(events.len(), 4);
+    assert!(events.iter().any(|e| !e.test && e.toad_api_uuid.is_some()));
+    assert!(events.iter().any(|e| e.test));
+
+    // Sprint Era v1 (2025): FP1, PR, FP2, Q1, Q2, SPR, WUP, RAC
+    let sessions_2025: Vec<ResultsSessionDto> =
+        serde_json::from_str(include_str!("fixtures/results_sessions_2025_tha.json"))
+            .expect("valid 2025 sessions fixture");
+    let labels_2025: Vec<String> = sessions_2025
+        .iter()
+        .map(ResultsSessionDto::short_label)
+        .collect();
+    assert_eq!(
+        labels_2025,
+        vec!["FP1", "PR", "FP2", "Q1", "Q2", "SPR", "WUP", "RAC"]
+    );
+    assert_eq!(sessions_2025[1].kind(), SessionKind::Practice);
+    assert_eq!(sessions_2025[5].kind(), SessionKind::Sprint);
+
+    // Historical pre-2023 (2022): FP1..FP4, Q1, Q2, WUP, RAC (no Sprint)
+    let sessions_2022: Vec<ResultsSessionDto> =
+        serde_json::from_str(include_str!("fixtures/results_sessions_2022_hist.json"))
+            .expect("valid 2022 historical sessions fixture");
+    assert!(
+        !sessions_2022
+            .iter()
+            .any(|s| s.kind() == SessionKind::Sprint)
+    );
+    assert!(sessions_2022.iter().any(|s| s.short_label() == "FP4"));
+
+    // Sprint Era v2 (2027+): FP1, FP2, Sprint Qualifying (SQ), FP3, Q1, Q2, SPR, Sighting Laps (SL), RAC, no WUP + future unknown code
+    let sessions_2027: Vec<ResultsSessionDto> = serde_json::from_str(include_str!(
+        "fixtures/results_sessions_2027_synthetic.json"
+    ))
+    .expect("valid 2027 synthetic sessions fixture");
+    assert!(
+        sessions_2027
+            .iter()
+            .any(|s| s.kind() == SessionKind::SprintQualifying)
+    );
+    assert!(
+        sessions_2027
+            .iter()
+            .any(|s| s.kind() == SessionKind::SightingLap)
+    );
+    assert!(
+        !sessions_2027
+            .iter()
+            .any(|s| s.kind() == SessionKind::WarmUp)
+    );
+    assert!(
+        sessions_2027
+            .iter()
+            .any(|s| s.kind() == SessionKind::Other("SUPERPOLE".to_owned()))
+    );
+}
+
+#[test]
+fn deserializes_race_and_qualifying_classifications_grid_and_standings() {
+    let race: SessionClassificationResponseDto = serde_json::from_str(include_str!(
+        "fixtures/results_classification_race_2025.json"
+    ))
+    .expect("valid race classification fixture");
+    assert_eq!(race.classification.len(), 5);
+    assert_eq!(race.classification[0].position, Some(1));
+    assert_eq!(race.classification[0].points, Some(25.0));
+    assert!(race.classification[0].time.is_some());
+    assert!(!race.records.is_empty());
+
+    let q2: SessionClassificationResponseDto =
+        serde_json::from_str(include_str!("fixtures/results_classification_q2_2025.json"))
+            .expect("valid Q2 classification fixture");
+    assert_eq!(q2.classification.len(), 3);
+    assert!(q2.classification[0].best_lap.is_some());
+    assert!(q2.classification[0].top_speed.is_some());
+    assert!(q2.classification[0].points.is_none());
+
+    let grid: Vec<GridPositionDto> =
+        serde_json::from_str(include_str!("fixtures/results_event_grid_2025.json"))
+            .expect("valid event grid fixture");
+    assert_eq!(grid.len(), 4);
+    assert_eq!(grid[0].qualifying_position, Some(1));
+
+    let standings: StandingsResponseDto =
+        serde_json::from_str(include_str!("fixtures/results_standings_riders_2025.json"))
+            .expect("valid rider standings fixture");
+    assert_eq!(standings.classification.len(), 4);
+    assert_eq!(standings.classification[0].position, Some(1));
+    assert!(standings.xml_file.is_some());
+
+    let bmw: BmwAwardResponseDto = serde_json::from_str(include_str!(
+        "fixtures/results_standings_bmwaward_2025.json"
+    ))
+    .expect("valid BMW M Award fixture");
+    assert_eq!(bmw.classification.len(), 4);
+    assert_eq!(bmw.classification[0].points, Some(351.0));
+    assert!(
+        bmw.file
+            .as_deref()
+            .unwrap_or_default()
+            .contains("BMW_Award.pdf")
+    );
+}
+
+#[test]
+fn deserializes_live_timing_feed_and_normalizes_official_colors() {
+    let feed: LiveTimingFeedDto =
+        serde_json::from_str(include_str!("fixtures/live_timing_lite_2027_test.json"))
+            .expect("valid live timing fixture");
+    assert_eq!(feed.head.category.as_deref(), Some("MotoGP"));
+    assert_eq!(feed.head.session_kind(), SessionKind::FreePractice);
+    assert!(!feed.head.is_session_live());
+
+    let ordered = feed.ordered_riders();
+    assert_eq!(ordered.len(), 4);
+    assert_eq!(ordered[0].order, Some(1));
+    // Live Timing omits leading '#', normalized_color_hex restores it
+    assert_eq!(
+        ordered[0].normalized_color_hex().as_deref(),
+        Some("#e50000")
+    );
+    assert_eq!(
+        ordered[0].normalized_text_color_hex().as_deref(),
+        Some("#ffffff")
+    );
+
+    let event = feed.event.as_ref().expect("embedded event block");
+    assert_eq!(event.season, Some(2027));
+    assert!(
+        event
+            .assets
+            .iter()
+            .any(|a| a.kind.as_deref() == Some("FLAG"))
+    );
+    assert!(
+        event
+            .circuit
+            .as_ref()
+            .and_then(|c| c.asset.as_deref())
+            .is_some()
+    );
+}
+
+#[test]
+fn deserializes_broadcast_events_riders_and_teams_including_pulselive_quirks() {
+    let events: Vec<BroadcastEventDto> =
+        serde_json::from_str(include_str!("fixtures/broadcast_events_2025.json"))
+            .expect("valid broadcast events fixture");
+    assert_eq!(events.len(), 2);
+    // Verify upstream "lenght" typo deserializes cleanly into `length`
+    let first_track = &events[0].circuit.as_ref().expect("circuit").tracks[0];
+    assert_eq!(first_track.length.as_deref(), Some("4657"));
+    assert_eq!(
+        first_track.length_units.as_ref().and_then(|u| u.meters),
+        Some(4657.0)
+    );
+
+    let detail: BroadcastEventDto =
+        serde_json::from_str(include_str!("fixtures/broadcast_event_detail_2025.json"))
+            .expect("valid broadcast event detail fixture");
+    assert_eq!(detail.broadcasts.len(), 5);
+    assert!(detail.schedule.is_some());
+    assert!(
+        detail
+            .assets
+            .iter()
+            .any(|a| a.kind.as_deref() == Some("FLAG"))
+    );
+
+    let riders: Vec<BroadcastRiderDto> =
+        serde_json::from_str(include_str!("fixtures/broadcast_riders_2025.json"))
+            .expect("valid broadcast riders fixture");
+    assert_eq!(riders.len(), 3);
+    assert!(
+        riders[0]
+            .country
+            .as_ref()
+            .and_then(|c| c.flag.as_deref())
+            .is_some()
+    );
+
+    let rider_detail: BroadcastRiderDto =
+        serde_json::from_str(include_str!("fixtures/broadcast_rider_detail.json"))
+            .expect("valid broadcast rider detail fixture");
+    assert_eq!(rider_detail.career.len(), 3);
+    assert_eq!(
+        rider_detail.career[0]
+            .team
+            .as_ref()
+            .and_then(|t| t.color.as_deref()),
+        Some("#ad0000")
+    );
+
+    let teams: Vec<BroadcastTeamDto> =
+        serde_json::from_str(include_str!("fixtures/broadcast_teams_motogp_2025.json"))
+            .expect("valid broadcast teams fixture");
+    assert_eq!(teams.len(), 3);
+    assert!(
+        teams[0]
+            .color
+            .as_deref()
+            .unwrap_or_default()
+            .starts_with('#')
+    );
+}
+
+#[test]
+fn handles_degraded_and_minimal_payloads_defensively() {
+    let empty_live: LiveTimingFeedDto =
+        serde_json::from_str("{}").expect("empty live timing object should deserialize");
+    assert!(empty_live.ordered_riders().is_empty());
+
+    let partial_cls: SessionClassificationResponseDto =
+        serde_json::from_str(r#"{"classification":[{"position":null,"rider":{}}]}"#)
+            .expect("partial classification should deserialize");
+    assert_eq!(partial_cls.classification.len(), 1);
+    assert!(partial_cls.classification[0].position.is_none());
+}
