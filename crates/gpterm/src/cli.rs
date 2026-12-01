@@ -101,8 +101,8 @@ pub enum Command {
 
     /// Inspect a Grand Prix weekend (detected format, sessions, starting grid).
     Event {
-        /// Event short code or search term (e.g., `THA`, `Qatar`, `VAL`).
-        event: String,
+        /// Optional event short code or search term (defaults to live or latest event).
+        event: Option<String>,
         /// Season year (defaults to current season).
         #[arg(long)]
         season: Option<u16>,
@@ -115,9 +115,9 @@ pub enum Command {
     Session {
         /// Session short code (e.g., `FP1`, `PR`, `Q2`, `SQ`, `SPR`, `RAC`).
         session: String,
-        /// Parent Grand Prix code or name (e.g., `THA`, `VAL`).
+        /// Optional parent Grand Prix code or name (defaults to live or latest event).
         #[arg(long)]
-        event: String,
+        event: Option<String>,
         /// Season year (defaults to current season).
         #[arg(long)]
         season: Option<u16>,

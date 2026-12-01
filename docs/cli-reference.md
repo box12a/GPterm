@@ -51,7 +51,11 @@ gpterm standings constructors --season 2025 --cli --lang fr
 gpterm calendar --season 2025 --cli
 gpterm calendar --season 2027 --tests --cli
 
-# Grand Prix weekend details (dynamically detects pre-2023, 2023–2026, and 2027+ formats)
+# Latest / live event automatically when no event name is provided
+gpterm event --cli
+gpterm event --season 2025 --cli
+
+# Specific Grand Prix weekend details (dynamically detects pre-2023, 2023–2026, and 2027+ formats)
 gpterm event THA --season 2025 --cli
 gpterm event Qatar --season 2022 --cli
 ```
@@ -59,6 +63,8 @@ gpterm event Qatar --season 2022 --cli
 ### Session Classifications
 ```bash
 # Supports FP1, FP2, FP3, FP4, PR, Q1, Q2, SQ (2027+ Sprint Qualifying), SPR, WUP, SL, RAC, TEST
+# Omit --event to automatically target the live or most recent event
+gpterm session FP1 --cli
 gpterm session RAC --event THA --season 2025 --cli
 gpterm session Q2 --event THA --season 2025 --cli
 gpterm session PR --event THA --season 2025 --format csv

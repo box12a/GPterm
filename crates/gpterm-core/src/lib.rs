@@ -22,7 +22,7 @@ pub use config::AppConfig;
 pub use domain::{GridTarget, QualifyingCutoff, WeekendFormat};
 pub use error::{CoreError, CoreResult};
 pub use i18n::{Locale, TextKey, translate};
-pub use service::MotoGpService;
+pub use service::{MotoGpService, select_latest_event};
 
 /// Returns the default MotoGP Pulselive API base URL configured in `gpterm-api`.
 pub fn default_api_base_url() -> &'static str {
