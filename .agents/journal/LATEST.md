@@ -4,9 +4,32 @@
 
 ## Active Issues & Known Gotchas
 
-- **Stage 1 Only (No Cargo Workspace Yet)**: Rust workspace files (`Cargo.toml`, `crates/`) have not been initialized yet; Stage 2 begins on a working branch from `develop`.
-- **Untested Live Endpoints**: All entries in `.agents/context/api-reference.md` are currently `documented` and must be live-verified with recorded fixtures during Milestone 1 (`motogp-api-discovery` skill).
+- **Untested Live Endpoints**: All entries in `.agents/context/api-reference.md` are currently `documented` and must be live-verified with recorded fixtures in `feat/api-pulselive-client` (`motogp-api-discovery` skill).
 - **Host System Skill Directory**: `/skills/system/` is intentionally ignored in `.gitignore` and must not be deleted or modified.
+
+---
+
+## [2026-12#002] Bootstrap Cargo workspace, strict Clippy lints, and multi-era GP format docs
+
+- **Timestamp (UTC)**: 2026-12-01T19:10:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `chore/workspace-bootstrap`
+- **Scope**: `workspace`
+- **Commit**: Linked via `Journal-Ref: 2026-12#002`
+
+### Summary
+Documented multi-era MotoGP Grand Prix weekend formats (historical pre-2023, 2023–2026, and 2027+ split Sprint/GP grids & no MotoGP WarmUp) in `product-spec.md`, `architecture.md`, and `ADR-0002`, and initialized the 4-crate Rust Edition 2024 Cargo workspace with strict Clippy/rustfmt configuration and `rustls` dependencies.
+
+### Files Changed
+- `[MOD]` `.agents/context/{product-spec,architecture}.md`, `docs/README.md`
+- `[NEW]` `docs/adr/0002-multi-era-weekend-formats.md`, `Cargo.toml`, `Cargo.lock`, `rustfmt.toml`, `clippy.toml`
+- `[NEW]` `crates/{gpterm-api,gpterm-core,gpterm-tui,gpterm}/...`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- Next: `feat/api-pulselive-client` from `develop` to verify live Pulselive API schemas, capture fixtures, and implement `gpterm-api`.
 
 ---
 

@@ -1,0 +1,15 @@
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true
+allow-dbg-in-tests = true
+doc-valid-idents = [
+    "MotoGP",
+    "MotoE",
+    "GPterm",
+    "TrueColor",
+    "WarmUp",
+    "iTerm2",
+    "macOS",
+    "FreeBSD",
+    "GitHub",
+    "..",
+]

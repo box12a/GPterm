@@ -7,6 +7,7 @@ Welcome to the GPterm documentation hub. All technical documentation is maintain
 - [Architecture Blueprint](../.agents/context/architecture.md) — Cargo workspace layout, crate dependency boundaries, UI-agnostic state machine, caching, and roadmap milestones.
 - [Product Specification](../.agents/context/product-spec.md) — Functional scope, CLI/TUI deep-linking contract, MotoGP visual identity rules, motorsport power features, and i18n.
 - [ADR-0001: Modular Workspace Architecture & Core Technical Choices](adr/0001-modular-workspace-architecture.md)
+- [ADR-0002: Multi-Era Grand Prix Weekend Format Abstraction](adr/0002-multi-era-weekend-formats.md)
 
 ## MotoGP Pulselive API
 

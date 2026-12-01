@@ -103,6 +103,11 @@ To keep TUI and future GUIs synchronized without duplicating logic, `gpterm-core
 - **`Action`**: User intents (`Navigate(Route)`, `SelectCategory(...)`, `AdjustBroadcastDelay(i32)`, `ToggleReplayPause`, `SetReplaySpeed(f32)`, `Refresh`, `SetLocale(Locale)`, etc.).
 - **`AppEvent`**: Async background notifications (`LiveSnapshotReceived`, `StandingsLoaded`, `AssetCached`, `AlertTriggered`, `ErrorOccurred`).
 
+### Multi-Era Grand Prix Weekend Format Abstraction (ADR-0002)
+To support historical formats (pre-2023), Sprint Era v1 (2023–2026), Sprint Era v2 (2027+ split Sprint/GP grids & no MotoGP WarmUp), and unknown future formats without breaking changes:
+- **`gpterm-api::SessionKind`**: An open, non-exhaustive classification enum (`FreePractice`, `Practice`, `Qualifying`, `SprintQualifying`, `Sprint`, `WarmUp`, `Race`, `SightingLap`, `Test`, `Other(String)`) that always preserves the raw API session code and description alongside the normalized kind.
+- **`gpterm-core::domain::WeekendFormat`**: Resolved dynamically from the actual sessions returned for an `(event, category, season_year)` tuple rather than hardcoded assumptions. Exposes optional era metadata (`QualifyingCutoff` such as top 10 in `PR` / top 2 in `Q1` for 2023–2026 vs top 12 in all-rider `Q1` for 2027+, and `GridTarget` distinguishing `UnifiedSprintAndGrandPrix`, `SprintOnly`, and `GrandPrixOnly`). UI views always render every session returned by the API even when no era rule matches.
+
 ---
 
 ## 4. Storage, Caching & Cross-Platform Paths
