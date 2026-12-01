@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
+use chrono::{NaiveDate, Utc};
+
 use gpterm_api::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto};
 use gpterm_api::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsEventDto, ResultsSessionDto,
@@ -272,14 +274,17 @@ impl<C: MotoGpClient> MotoGpService<C> {
 
     /// Fetches full details for a single Grand Prix weekend, including dynamic [`WeekendFormat`]
     /// detection (historical pre-2023, 2023–2026, 2027+, MotoE, Tests) and starting grid.
+    ///
+    /// When `event_query` is `None`, automatically selects the currently live event, or otherwise
+    /// the most recent finished/started event in the resolved season (falling back to the next upcoming event).
     pub async fn event_detail(
         &self,
-        event_query: &str,
+        event_query: Option<&str>,
         season_year: Option<SeasonYear>,
         category_query: Option<&str>,
     ) -> CoreResult<EventDetail> {
         let (season, events) = self.calendar(season_year, true).await?;
-        let event = match_event(&events, event_query)?;
+        let event = resolve_event(&events, event_query, Utc::now().date_naive())?;
         let category = self.resolve_category(&season, category_query).await?;
         let ttl = season_ttl(&season);
 
@@ -336,15 +341,17 @@ impl<C: MotoGpClient> MotoGpService<C> {
     }
 
     /// Fetches full session classification enriched with official MotoGP colors and [`WeekendFormat`].
+    ///
+    /// When `event_query` is `None`, automatically targets the currently live or most recent event.
     pub async fn session_classification(
         &self,
         session_query: &str,
-        event_query: &str,
+        event_query: Option<&str>,
         season_year: Option<SeasonYear>,
         category_query: Option<&str>,
     ) -> CoreResult<SessionClassification> {
         let (season, events) = self.calendar(season_year, true).await?;
-        let event = match_event(&events, event_query)?;
+        let event = resolve_event(&events, event_query, Utc::now().date_naive())?;
         let category = self.resolve_category(&season, category_query).await?;
         let ttl = season_ttl(&season);
 
@@ -1056,6 +1063,75 @@ fn map_grid_entry(dto: &GridPositionDto, palette: &ColorPaletteIndex) -> GridEnt
         team_name: dto.team_name.clone(),
         qualifying_time: dto.qualifying_time.clone(),
         color,
+    }
+}
+
+/// Selects the most relevant default event from a season calendar for a given reference date:
+/// 1. Any event currently marked `LIVE` (most recent if multiple).
+/// 2. Otherwise the latest finished or already-started event (`status == "FINISHED"` or `date_start <= today`).
+/// 3. Otherwise (upcoming season with nothing started yet) the earliest upcoming event.
+pub fn select_latest_event(events: &[EventSummary], today: NaiveDate) -> Option<&EventSummary> {
+    if events.is_empty() {
+        return None;
+    }
+
+    let parse_date = |raw: Option<&str>| -> Option<NaiveDate> {
+        raw.and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok())
+    };
+
+    let is_live = |ev: &EventSummary| {
+        ev.status
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("LIVE"))
+    };
+
+    if let Some(live) = events
+        .iter()
+        .filter(|ev| is_live(ev))
+        .max_by_key(|ev| (parse_date(ev.date_start.as_deref()), !ev.is_test))
+    {
+        return Some(live);
+    }
+
+    let is_started_or_finished = |ev: &EventSummary| {
+        ev.status
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("FINISHED"))
+            || parse_date(ev.date_start.as_deref()).is_some_and(|start| start <= today)
+    };
+
+    if let Some(latest_past) = events
+        .iter()
+        .filter(|ev| is_started_or_finished(ev))
+        .max_by_key(|ev| {
+            (
+                parse_date(ev.date_end.as_deref()).or_else(|| parse_date(ev.date_start.as_deref())),
+                parse_date(ev.date_start.as_deref()),
+                !ev.is_test,
+            )
+        })
+    {
+        return Some(latest_past);
+    }
+
+    events.iter().min_by_key(|ev| {
+        (
+            parse_date(ev.date_start.as_deref()).unwrap_or(NaiveDate::MAX),
+            ev.is_test,
+        )
+    })
+}
+
+fn resolve_event(
+    events: &[EventSummary],
+    query: Option<&str>,
+    today: NaiveDate,
+) -> CoreResult<EventSummary> {
+    match query.map(str::trim).filter(|q| !q.is_empty()) {
+        Some(q) => match_event(events, q),
+        None => select_latest_event(events, today)
+            .cloned()
+            .ok_or_else(|| CoreError::EventNotFound("latest".to_owned())),
     }
 }
 

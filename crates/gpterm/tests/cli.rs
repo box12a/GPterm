@@ -120,8 +120,29 @@ fn parses_cli_subcommands_into_deep_link_routes() {
         session.to_route(),
         Some(Route::SessionClassification {
             session_query: "Q2".to_owned(),
-            event_query: "THA".to_owned(),
+            event_query: Some("THA".to_owned()),
             season: Some(SeasonYear::new(2025)),
+            category: None,
+        })
+    );
+
+    let default_event = Cli::parse_from(["gpterm", "event"]);
+    assert_eq!(
+        default_event.to_route(),
+        Some(Route::EventDetail {
+            event_query: None,
+            season: None,
+            category: None,
+        })
+    );
+
+    let default_session = Cli::parse_from(["gpterm", "session", "FP1"]);
+    assert_eq!(
+        default_session.to_route(),
+        Some(Route::SessionClassification {
+            session_query: "FP1".to_owned(),
+            event_query: None,
+            season: None,
             category: None,
         })
     );
@@ -241,6 +262,32 @@ async fn renders_event_weekend_format_teams_standings_and_cache_commands() {
     let temp = TempDir::new().expect("tempdir");
     let config = AppConfig::default();
 
+    // Event detail without explicit event name selects latest event automatically
+    let cli_ev_default = Cli::parse_from([
+        "gpterm",
+        "event",
+        "--season",
+        "2025",
+        "--cli",
+        "--no-color",
+        "--lang",
+        "en",
+    ]);
+    let service = mock_service(&server, &temp, &cli_ev_default).expect("mock service");
+    let mut out_ev_default = Vec::new();
+    run_cli(
+        &cli_ev_default,
+        &config,
+        &service,
+        true,
+        &mut out_ev_default,
+        &mut Vec::new(),
+    )
+    .await
+    .expect("default latest event detail");
+    let ev_default_str = String::from_utf8(out_ev_default).expect("utf8");
+    assert!(ev_default_str.contains("Grand Prix Weekend"));
+
     // Event detail shows detected 2023-2026 format and starting grid
     let cli_ev = Cli::parse_from([
         "gpterm",
@@ -253,7 +300,6 @@ async fn renders_event_weekend_format_teams_standings_and_cache_commands() {
         "--lang",
         "en",
     ]);
-    let service = mock_service(&server, &temp, &cli_ev).expect("mock service");
     let mut out_ev = Vec::new();
     let mut err_ev = Vec::new();
     run_cli(&cli_ev, &config, &service, true, &mut out_ev, &mut err_ev)

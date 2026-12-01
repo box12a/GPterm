@@ -17,7 +17,7 @@ use gpterm_api::{
 };
 use gpterm_core::{
     AppConfig, CachePolicy, CoreError, DiskCache, GridTarget, Locale, MotoGpService,
-    OfficialColorPair, RgbColor, TextKey, WeekendFormat, flag_emoji_from_iso,
+    OfficialColorPair, RgbColor, TextKey, WeekendFormat, flag_emoji_from_iso, select_latest_event,
 };
 use serde::de::DeserializeOwned;
 use tempfile::TempDir;
@@ -417,9 +417,9 @@ async fn service_caches_requests_enriches_colors_and_aggregates_standings() {
     assert!(ctors.is_derived);
     assert!(!ctors.rows.is_empty());
 
-    // Event detail (2025) & Session classification
+    // Event detail (2025 explicit & default latest) & Session classification
     let detail = service
-        .event_detail("THA", Some(SeasonYear::new(2025)), Some("motogp"))
+        .event_detail(Some("THA"), Some(SeasonYear::new(2025)), Some("motogp"))
         .await
         .expect("event detail");
     assert_eq!(detail.weekend_format, WeekendFormat::SprintUnifiedGrid2023);
@@ -427,11 +427,28 @@ async fn service_caches_requests_enriches_colors_and_aggregates_standings() {
     assert_eq!(detail.starting_grid.len(), 4);
     assert!(detail.flag_image_url.is_some());
 
+    let latest_detail = service
+        .event_detail(None, Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("default latest event detail");
+    assert!(!latest_detail.event.short_name.is_empty());
+
     let cls = service
-        .session_classification("RAC", "THA", Some(SeasonYear::new(2025)), Some("motogp"))
+        .session_classification(
+            "RAC",
+            Some("THA"),
+            Some(SeasonYear::new(2025)),
+            Some("motogp"),
+        )
         .await
         .expect("race classification");
     assert_eq!(cls.rows.len(), 5);
+
+    let default_cls = service
+        .session_classification("RAC", None, Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("default latest event session classification");
+    assert_eq!(default_cls.rows.len(), 5);
 
     // Live timing (including NC rider with upstream pos: -1 mapped to None)
     let live = service.live_timing().await.expect("live timing");
@@ -465,7 +482,7 @@ async fn service_handles_2027_split_sprint_and_gp_weekend_format() {
     let service = MotoGpService::new(fake, cache, CachePolicy::Normal);
 
     let detail = service
-        .event_detail("THA", Some(SeasonYear::new(2027)), Some("motogp"))
+        .event_detail(Some("THA"), Some(SeasonYear::new(2027)), Some("motogp"))
         .await
         .expect("2027 event detail");
     assert_eq!(detail.weekend_format, WeekendFormat::SprintSplitGrid2027);
@@ -481,4 +498,60 @@ async fn service_handles_2027_split_sprint_and_gp_weekend_format() {
                 .as_ref()
                 .is_some_and(|c| c.direct_advancers == 12)
     }));
+}
+
+#[test]
+fn selects_latest_event_prioritizing_live_then_latest_past_then_next_upcoming() {
+    use chrono::NaiveDate;
+    use gpterm_core::domain::EventSummary;
+
+    let make_event =
+        |code: &str, start: &str, end: &str, status: &str, is_test: bool| EventSummary {
+            id: EventUuid::new(code),
+            broadcast_id: None,
+            short_name: code.to_owned(),
+            name: code.to_owned(),
+            circuit_name: String::new(),
+            country_name: String::new(),
+            country_iso: None,
+            flag_emoji: None,
+            date_start: Some(start.to_owned()),
+            date_end: Some(end.to_owned()),
+            is_test,
+            status: Some(status.to_owned()),
+        };
+
+    let today = NaiveDate::from_ymd_opt(2025, 4, 15).expect("valid date");
+
+    // 1. LIVE event takes precedence over finished events
+    let with_live = vec![
+        make_event("THA", "2025-02-28", "2025-03-02", "FINISHED", false),
+        make_event("QAT", "2025-04-11", "2025-04-13", "LIVE", false),
+        make_event("SPA", "2025-04-25", "2025-04-27", "NOT-STARTED", false),
+    ];
+    assert_eq!(
+        select_latest_event(&with_live, today).map(|e| e.short_name.as_str()),
+        Some("QAT")
+    );
+
+    // 2. Latest finished/started event when none is LIVE
+    let past_and_future = vec![
+        make_event("THA", "2025-02-28", "2025-03-02", "FINISHED", false),
+        make_event("ARG", "2025-03-14", "2025-03-16", "FINISHED", false),
+        make_event("SPA", "2025-04-25", "2025-04-27", "NOT-STARTED", false),
+    ];
+    assert_eq!(
+        select_latest_event(&past_and_future, today).map(|e| e.short_name.as_str()),
+        Some("ARG")
+    );
+
+    // 3. Earliest upcoming event when nothing in the season has started yet
+    let all_future = vec![
+        make_event("SPA", "2025-04-25", "2025-04-27", "NOT-STARTED", false),
+        make_event("FRA", "2025-05-09", "2025-05-11", "NOT-STARTED", false),
+    ];
+    assert_eq!(
+        select_latest_event(&all_future, today).map(|e| e.short_name.as_str()),
+        Some("SPA")
+    );
 }

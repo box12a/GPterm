@@ -62,8 +62,8 @@ pub enum Route {
     },
     /// Single Grand Prix weekend overview (sessions, detected format, starting grid).
     EventDetail {
-        /// Event code or search query (e.g., `"THA"`, `"Qatar"`, `"VAL"`).
-        event_query: String,
+        /// Optional event code or search query (defaults to live or latest event).
+        event_query: Option<String>,
         /// Optional season year.
         season: Option<SeasonYear>,
         /// Optional category filter.
@@ -73,8 +73,8 @@ pub enum Route {
     SessionClassification {
         /// Session short code (e.g., `"FP1"`, `"PR"`, `"Q2"`, `"SQ"`, `"SPR"`, `"RAC"`).
         session_query: String,
-        /// Parent event code or search query.
-        event_query: String,
+        /// Optional parent event code or search query (defaults to live or latest event).
+        event_query: Option<String>,
         /// Optional season year.
         season: Option<SeasonYear>,
         /// Optional category filter.

@@ -121,7 +121,9 @@ async fn execute_route<C: MotoGpClient, W: Write>(
             let cat = category
                 .as_deref()
                 .or(Some(config.default_category.as_str()));
-            let detail = service.event_detail(event_query, *season, cat).await?;
+            let detail = service
+                .event_detail(event_query.as_deref(), *season, cat)
+                .await?;
             match ctx.format {
                 OutputFormat::Table => table::write_event_detail_table(stdout, ctx, &detail),
                 OutputFormat::Json => json_out::write_json(stdout, &detail),
@@ -138,7 +140,7 @@ async fn execute_route<C: MotoGpClient, W: Write>(
                 .as_deref()
                 .or(Some(config.default_category.as_str()));
             let cls = service
-                .session_classification(session_query, event_query, *season, cat)
+                .session_classification(session_query, event_query.as_deref(), *season, cat)
                 .await?;
             match ctx.format {
                 OutputFormat::Table => table::write_session_classification_table(stdout, ctx, &cls),

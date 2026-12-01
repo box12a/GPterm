@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#008] Default `event` and `session` commands to live or latest event when omitted
+
+- **Timestamp (UTC)**: 2026-12-01T20:40:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/core-default-latest-event`
+- **Scope**: `core`
+- **Commit**: Linked via `Journal-Ref: 2026-12#008`
+
+### Summary
+Made event selection optional on `gpterm event` and `gpterm session <SESSION>`, adding `select_latest_event` (`LIVE` -> latest finished/started -> earliest upcoming) with deterministic unit tests, CLI tests, and updated `docs/cli-reference.md`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{app/mod.rs,lib.rs,service.rs}`, `crates/gpterm-core/tests/core_tests.rs`, `crates/gpterm/src/{cli.rs,runner.rs}`, `crates/gpterm/tests/cli.rs`, `docs/cli-reference.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (25 passed, 1 ignored), `cargo doc` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#007] Handle string-form `session_files` URLs on official test sessions
 
 - **Timestamp (UTC)**: 2026-12-01T20:28:00Z
