@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#006] Fix live timing deserialization for unclassified riders (`pos: -1`) and preserve map error diagnostics
+
+- **Timestamp (UTC)**: 2026-12-01T19:58:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/api-live-timing-negative-pos`
+- **Scope**: `api`
+- **Commit**: Linked via `Journal-Ref: 2026-12#006`
+
+### Summary
+Fixed live `livetiming-lite` deserialization when `NC` riders emit `"pos": -1` by introducing `deserialize_opt_positive_u32` / `deserialize_opt_u32_lossy`, replacing untagged `MapOrSeq` with a real `serde::de::Visitor`, displaying `NC` in CLI live timing tables, and adding a real `pos: -1` regression fixture.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-api/src/models/{common,live_timing,results}.rs`, `crates/gpterm-core/src/service.rs`, `crates/gpterm/src/output/table.rs`, fixtures & tests, `.agents/context/api-reference.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (24 passed, 1 ignored), `cargo doc` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#005] Implement gpterm CLI subcommands, TrueColor ANSI table/JSON/CSV formatters, and CLI docs
 
 - **Timestamp (UTC)**: 2026-12-01T19:47:00Z

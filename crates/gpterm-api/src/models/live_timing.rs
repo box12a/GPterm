@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::common::{
     MeasurementUnitsDto, MediaAssetDto, deserialize_map_or_empty_seq, deserialize_null_default,
-    deserialize_opt_string_from_any,
+    deserialize_opt_positive_u32, deserialize_opt_string_from_any, deserialize_opt_u32_lossy,
 };
 use crate::types::SessionKind;
 
@@ -58,11 +58,13 @@ pub struct LiveTimingHeadDto {
     /// Formatted time + date string (e.g., `"13:20 - 01/12/2026"`).
     pub date_formated: Option<String>,
     /// Total race laps (`0` for timed practice/test sessions).
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub num_laps: Option<u32>,
     /// Session numeric ID as string.
     #[serde(deserialize_with = "deserialize_opt_string_from_any")]
     pub session_id: Option<String>,
     /// Numeric session type code.
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub session_type: Option<u32>,
     /// Session display name (e.g., `"Session 2"`, `"Race"`).
     pub session_name: Option<String>,
@@ -103,6 +105,7 @@ impl LiveTimingHeadDto {
 #[serde(default)]
 pub struct LiveTimingRiderDto {
     /// Display order in the timing tower (`1`-based).
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub order: Option<u32>,
     /// Legacy numeric rider identifier.
     pub rider_id: Option<u64>,
@@ -118,7 +121,8 @@ pub struct LiveTimingRiderDto {
     pub color: Option<String>,
     /// Official foreground text hex color (**note**: Timing Gateway omits leading `#`, e.g., `"ffffff"`).
     pub text_color: Option<String>,
-    /// Current classification position (`1`-based).
+    /// Current classification position (`1`-based; `None` when upstream emits `-1` or `0` for `NC` riders).
+    #[serde(deserialize_with = "deserialize_opt_positive_u32")]
     pub pos: Option<u32>,
     /// Short surname label for compact timing towers (e.g., `"Quartararo"`).
     pub rider_shortname: Option<String>,
@@ -131,10 +135,12 @@ pub struct LiveTimingRiderDto {
     /// Best lap time string (e.g., `"1'29.271"`).
     pub lap_time: Option<String>,
     /// Lap number of best lap (or current lap).
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub num_lap: Option<u32>,
     /// Most recent completed lap time string.
     pub last_lap_time: Option<String>,
     /// Total laps completed.
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub last_lap: Option<u32>,
     /// Track status flag/indicator (e.g., `"B"` in box/pit, `"O"` on track).
     pub trac_status: Option<String>,
@@ -143,12 +149,14 @@ pub struct LiveTimingRiderDto {
     /// Constructor/bike name (e.g., `"Honda"`, `"Ducati"`).
     pub bike_name: Option<String>,
     /// Legacy numeric constructor ID.
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub bike_id: Option<u32>,
     /// Gap to the leader (e.g., `"0.000"`, `"+0.312"`).
     pub gap_first: Option<String>,
     /// Gap to the rider immediately ahead.
     pub gap_prev: Option<String>,
     /// Whether the rider is currently in the pit lane / box.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub on_pit: bool,
 }
 

@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::common::{
     CountryDto, DocumentFileDto, deserialize_map_or_empty_seq, deserialize_null_default,
-    deserialize_opt_f64_from_any, deserialize_opt_string_from_any,
+    deserialize_opt_f64_from_any, deserialize_opt_positive_u32, deserialize_opt_string_from_any,
+    deserialize_opt_u32_lossy,
 };
 use crate::types::{
     CategoryUuid, CircuitUuid, ConstructorUuid, EventUuid, RiderUuid, SeasonUuid, SeasonYear,
@@ -249,6 +250,7 @@ pub struct ClassificationEntryDto {
     /// Classification row UUID.
     pub id: Option<String>,
     /// Finishing/session position (`None` for unclassified/DNF riders).
+    #[serde(deserialize_with = "deserialize_opt_positive_u32")]
     pub position: Option<u32>,
     /// Rider identity and cross-reference IDs.
     pub rider: ResultsRiderDto,
@@ -261,6 +263,7 @@ pub struct ClassificationEntryDto {
     /// Total race/sprint time (present in race/sprint classifications).
     pub time: Option<String>,
     /// Total laps completed.
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub total_laps: Option<u32>,
     /// Average speed in km/h (race/sprint).
     #[serde(deserialize_with = "deserialize_opt_f64_from_any")]

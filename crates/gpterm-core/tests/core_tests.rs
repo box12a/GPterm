@@ -433,10 +433,12 @@ async fn service_caches_requests_enriches_colors_and_aggregates_standings() {
         .expect("race classification");
     assert_eq!(cls.rows.len(), 5);
 
-    // Live timing
+    // Live timing (including NC rider with upstream pos: -1 mapped to None)
     let live = service.live_timing().await.expect("live timing");
-    assert_eq!(live.riders.len(), 4);
+    assert_eq!(live.riders.len(), 5);
     assert!(live.riders[0].color.is_some());
+    assert_eq!(live.riders[4].position, None);
+    assert_eq!(live.riders[4].status.as_deref(), Some("NC"));
 
     // Offline service works on cached 2025 BMW Award, but fails cleanly on uncached live timing
     let offline_service = MotoGpService::new(fake, cache, CachePolicy::OfflineOnly);
