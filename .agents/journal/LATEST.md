@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#007] Handle string-form `session_files` URLs on official test sessions
+
+- **Timestamp (UTC)**: 2026-12-01T20:28:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/api-session-files-deser`
+- **Scope**: `api`
+- **Commit**: Linked via `Journal-Ref: 2026-12#007`
+
+### Summary
+Implemented a custom `serde::de::Visitor` on `DocumentFileDto` to accept both structured objects (`{"url", "menu_position"}`) and bare URL strings (`"https://.../Classification.pdf"`) returned by `/results/sessions` on official test events (e.g., 2027 `VC1`), added a unit regression test, and documented quirk #10.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-api/src/models/common.rs`, `crates/gpterm-api/tests/deserialization.rs`, `.agents/context/api-reference.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (24 passed, 1 ignored), `cargo doc` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#006] Fix live timing deserialization for unclassified riders (`pos: -1`) and preserve map error diagnostics
 
 - **Timestamp (UTC)**: 2026-12-01T19:58:00Z

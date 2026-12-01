@@ -253,4 +253,32 @@ fn handles_degraded_and_minimal_payloads_defensively() {
             .expect("partial classification should deserialize");
     assert_eq!(partial_cls.classification.len(), 1);
     assert!(partial_cls.classification[0].position.is_none());
+
+    // Official test sessions (e.g., 2027 VC1) emit `session_files` entries as bare URL strings instead of objects
+    let test_session: ResultsSessionDto = serde_json::from_str(
+        r#"{
+            "id": "vc1-fp1",
+            "type": "FP",
+            "number": 1,
+            "session_files": {
+                "classification": "https://resources.motogp.com/files/results/2027/VC1/MotoGP/FP1/Classification.pdf",
+                "analysis": {"url": "https://resources.motogp.com/files/results/2027/VC1/MotoGP/FP1/Analysis.pdf", "menu_position": 2},
+                "empty": null
+            }
+        }"#,
+    )
+    .expect("test session with string session_files should deserialize");
+    assert_eq!(
+        test_session.session_files["classification"].non_empty_url(),
+        Some("https://resources.motogp.com/files/results/2027/VC1/MotoGP/FP1/Classification.pdf")
+    );
+    assert_eq!(
+        test_session.session_files["analysis"].menu_position,
+        Some(2)
+    );
+    assert!(
+        test_session.session_files["empty"]
+            .non_empty_url()
+            .is_none()
+    );
 }
