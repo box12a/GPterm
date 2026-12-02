@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#018] Group non-classified riders (DNF/NC/DNS/DSQ) with dimmed rows and headers, and align Live banner in two exact columns
+
+- **Timestamp (UTC)**: 2026-12-02T16:24:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-nonclassified-groups-and-banner-align`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#018`
+
+### Summary
+Added `NonClassifiedGroup` (`DNF`, `NC`, `DNS`, `DSQ`) + `GroupedRiderIndices` separating non-classified riders in both Session Classifications and Live Timing with a blank spacer row, localized EN/FR section headers, `Modifier::DIM` styling (keeping official racing number badges), and exact logical-to-visual `TableState` selection mapping; aligned the Live banner into two exact columns (`FINISHED`/`LIVE` with `Next Event`/`Next Session`, and both event descriptions starting at the exact same column).
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,lib.rs}`, `crates/gpterm-tui/src/{theme.rs,views/{mod,calendar,live}.rs}`, tests
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (51 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#017] Display both client local time and circuit local time in Live Next Event and Calendar Event Details
 
 - **Timestamp (UTC)**: 2026-12-02T13:32:00Z
@@ -204,28 +226,6 @@ Added `fastest_lap` support for `test=true` classifications, distinguished `AVG 
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (27 passed, 1 ignored), `cargo doc` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#008] Default `event` and `session` commands to live or latest event when omitted
-
-- **Timestamp (UTC)**: 2026-12-01T20:40:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/core-default-latest-event`
-- **Scope**: `core`
-- **Commit**: Linked via `Journal-Ref: 2026-12#008`
-
-### Summary
-Made event selection optional on `gpterm event` and `gpterm session <SESSION>`, adding `select_latest_event` (`LIVE` -> latest finished/started -> earliest upcoming) with deterministic unit tests, CLI tests, and updated `docs/cli-reference.md`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{app/mod.rs,lib.rs,service.rs}`, `crates/gpterm-core/tests/core_tests.rs`, `crates/gpterm/src/{cli.rs,runner.rs}`, `crates/gpterm/tests/cli.rs`, `docs/cli-reference.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (25 passed, 1 ignored), `cargo doc` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

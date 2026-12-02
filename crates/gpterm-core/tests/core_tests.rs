@@ -875,6 +875,38 @@ fn formats_dual_client_and_track_local_times_including_colonless_broadcast_offse
 }
 
 #[test]
+fn classifies_non_classified_rider_groups_deterministically() {
+    use gpterm_core::{NonClassifiedGroup, classify_rider_group};
+
+    assert_eq!(classify_rider_group(Some(1), Some("CL")), None);
+    assert_eq!(classify_rider_group(Some(15), None), None);
+    assert_eq!(
+        classify_rider_group(None, Some("DNF")),
+        Some(NonClassifiedGroup::Dnf)
+    );
+    assert_eq!(
+        classify_rider_group(None, Some("OUTSTND")),
+        Some(NonClassifiedGroup::Dnf)
+    );
+    assert_eq!(
+        classify_rider_group(None, Some("NC")),
+        Some(NonClassifiedGroup::NotClassified)
+    );
+    assert_eq!(
+        classify_rider_group(None, None),
+        Some(NonClassifiedGroup::NotClassified)
+    );
+    assert_eq!(
+        classify_rider_group(None, Some("DNS")),
+        Some(NonClassifiedGroup::Dns)
+    );
+    assert_eq!(
+        classify_rider_group(None, Some("DSQ")),
+        Some(NonClassifiedGroup::Dsq)
+    );
+}
+
+#[test]
 fn selects_current_status_event_and_extracts_circuit_specs() {
     use chrono::NaiveDate;
     use gpterm_api::EventUuid;

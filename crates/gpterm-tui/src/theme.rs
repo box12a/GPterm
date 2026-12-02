@@ -1,7 +1,7 @@
 //! Transparent-background MotoGP TUI theme with official 24-bit TrueColor support,
 //! automatic 256-color fallback, and `--no-color` / `NO_COLOR` compliance.
 
-use gpterm_core::{OfficialColorPair, RgbColor};
+use gpterm_core::{NonClassifiedGroup, OfficialColorPair, RgbColor};
 use ratatui::style::{Color, Modifier, Style};
 
 /// Active color rendering capability for [`TuiTheme`].
@@ -259,6 +259,24 @@ impl TuiTheme {
             ColorMode::Monochrome => Style::new().add_modifier(Modifier::BOLD),
             _ => Style::new()
                 .fg(self.rgb(Self::SKY_CYAN))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// Subtle dimmed style for non-classified (`DNF` / `NC` / `DNS` / `DSQ`) rider rows.
+    pub const fn dimmed_row(self) -> Style {
+        Style::new().add_modifier(Modifier::DIM)
+    }
+
+    /// Style for non-classified rider group section dividers (`DNF`, `NC`, `DNS`, `DSQ`).
+    pub fn non_classified_header(self, group: NonClassifiedGroup) -> Style {
+        match (self.mode, group) {
+            (ColorMode::Monochrome, _) => Style::new().add_modifier(Modifier::BOLD),
+            (_, NonClassifiedGroup::Dnf | NonClassifiedGroup::Dsq) => Style::new()
+                .fg(self.rgb(Self::AMBER))
+                .add_modifier(Modifier::BOLD),
+            (_, NonClassifiedGroup::NotClassified | NonClassifiedGroup::Dns) => Style::new()
+                .fg(Color::DarkGray)
                 .add_modifier(Modifier::BOLD),
         }
     }
