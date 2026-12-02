@@ -250,6 +250,28 @@ pub enum TextKey {
     LegendFullSpeed,
     /// Full circuit legend: Corner numbers & Pit lane.
     LegendFullTurns,
+    /// Circuit spec label: Track length.
+    SpecLength,
+    /// Circuit spec label: Corners count.
+    SpecCorners,
+    /// Circuit spec label: Longest straight.
+    SpecStraight,
+    /// Circuit spec label: Track width.
+    SpecWidth,
+    /// Short directional indicator for left corners (`L` / `G`).
+    SpecLeftShort,
+    /// Short directional indicator for right corners (`R` / `D`).
+    SpecRightShort,
+    /// Live details label: Auto-refresh.
+    AutoRefreshLabel,
+    /// Live details prefix when actively polling (e.g., `"every"` / `"toutes les"`).
+    AutoRefreshEveryPrefix,
+    /// Live details prefix when in standby waiting for next session (e.g., `"resumes"` / `"reprise"`).
+    AutoRefreshResumesPrefix,
+    /// Live details suffix explaining wake-up window (e.g., `"2m before session"` / `"2m avant session"`).
+    AutoRefreshBeforeSession,
+    /// Live details status when no upcoming session is scheduled.
+    AutoRefreshManualHint,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -468,5 +490,27 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::LegendFullSpeed) => "Radar de vitesse max (S)",
         (Locale::En, TextKey::LegendFullTurns) => "Corner numbers & Pit lane",
         (Locale::Fr, TextKey::LegendFullTurns) => "Numéros de virages & Voie des stands",
+        (Locale::En, TextKey::SpecLength) => "Length",
+        (Locale::Fr, TextKey::SpecLength) => "Longueur",
+        (Locale::En, TextKey::SpecCorners) => "Corners",
+        (Locale::Fr, TextKey::SpecCorners) => "Virages",
+        (Locale::En, TextKey::SpecStraight) => "Straight",
+        (Locale::Fr, TextKey::SpecStraight) => "Ligne droite",
+        (Locale::En, TextKey::SpecWidth) => "Width",
+        (Locale::Fr, TextKey::SpecWidth) => "Largeur",
+        (Locale::En, TextKey::SpecLeftShort) => "L",
+        (Locale::Fr, TextKey::SpecLeftShort) => "G",
+        (Locale::En, TextKey::SpecRightShort) => "R",
+        (Locale::Fr, TextKey::SpecRightShort) => "D",
+        (Locale::En, TextKey::AutoRefreshLabel) => "Auto-refresh",
+        (Locale::Fr, TextKey::AutoRefreshLabel) => "Auto-actu",
+        (Locale::En, TextKey::AutoRefreshEveryPrefix) => "every",
+        (Locale::Fr, TextKey::AutoRefreshEveryPrefix) => "toutes les",
+        (Locale::En, TextKey::AutoRefreshResumesPrefix) => "resumes",
+        (Locale::Fr, TextKey::AutoRefreshResumesPrefix) => "reprise",
+        (Locale::En, TextKey::AutoRefreshBeforeSession) => "2m before session",
+        (Locale::Fr, TextKey::AutoRefreshBeforeSession) => "2m avant session",
+        (Locale::En, TextKey::AutoRefreshManualHint) => "manual only (r)",
+        (Locale::Fr, TextKey::AutoRefreshManualHint) => "manuel uniquement (r)",
     }
 }

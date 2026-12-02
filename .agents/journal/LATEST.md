@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#015] Strip turn badges in Braille circuits, add official circuit specs in `z` zoom, show explicit Live auto-refresh schedule, and handle `"CURRENT"` event status
+
+- **Timestamp (UTC)**: 2026-12-02T12:59:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-clean-braille-specs-and-refresh-info`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#015`
+
+### Summary
+Filtered out `#444444` turn-number circles and interior `#c6c6c6` numerals in `render_braille_circuit` so Braille maps stay clean without overlap or blurry subpixel text; added `CircuitSpecs` (length, corners L/R, longest straight, width) to `EventDetail`/`LiveTimingSnapshot` and rendered them in the `z` zoom popup; surfaced explicit Live auto-refresh scheduling (`[Auto: 3s]` / `[Standby • auto DD/MM HH:MM]` + `Details & Visuals` resume timing) with clip-free banner fitting; added `"CURRENT"` event status priority (`robschmitt/MotoGP-API#6`) and documented issues `#5` & `#6` in `api-reference.md`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-tui/src/{app.rs,images.rs,views/{circuit_zoom,live}.rs}`, tests, `.agents/context/api-reference.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (46 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#014] Add colored 2x4 Braille circuits, `z` zoom popup with legends, Next Event flag/circuit/categories, aligned Live banner, and distinct HTTP 424 notice
 
 - **Timestamp (UTC)**: 2026-12-02T12:29:00Z
@@ -207,26 +229,3 @@ Fixed live `livetiming-lite` deserialization when `NC` riders emit `"pos": -1` b
 
 ### Known Issues & Follow-ups
 - None.
-
----
-
-## [2026-12#005] Implement gpterm CLI subcommands, TrueColor ANSI table/JSON/CSV formatters, and CLI docs
-
-- **Timestamp (UTC)**: 2026-12-01T19:47:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/cli-commands-and-formatters`
-- **Scope**: `cli`
-- **Commit**: Linked via `Journal-Ref: 2026-12#005`
-
-### Summary
-Implemented the full `gpterm` CLI binary (`live`, `standings riders|bmw|teams|constructors`, `calendar`, `event`, `session`, `riders`, `teams`, `cache info|clear`), `Route` deep-link mapping, TrueColor ANSI MotoGP colored tables, JSON/CSV exporters, `en`/`fr` i18n, wiremock CLI integration tests, and `docs/cli-reference.md`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm/src/main.rs`, `docs/README.md`, `README.md`
-- `[NEW]` `crates/gpterm/src/{lib,cli,runner}.rs`, `crates/gpterm/src/output/{mod,ansi,table,json_out,csv_out}.rs`, `crates/gpterm/tests/cli.rs`, `docs/cli-reference.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (24 passed, 1 ignored), `cargo doc`, `cargo run -- --help` -> PASS
-
-### Known Issues & Follow-ups
-- Next: Stage 4 / Milestone 3 (`gpterm-tui` Ratatui + Crossterm + adaptive `ratatui-image` + default CLI -> TUI deep-linking) branched from `develop`.

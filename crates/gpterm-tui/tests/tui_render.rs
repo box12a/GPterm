@@ -12,8 +12,8 @@ use gpterm_core::domain::{
     RiderStandings, Season, SessionClassification, SessionSummary, SpeedKind, TeamProfile,
 };
 use gpterm_core::{
-    GridTarget, Locale, OfficialColorPair, QualifyingCutoff, Route, StandingsKind, TrackWeather,
-    UpcomingSchedule, WeekendFormat, format_countdown,
+    CircuitSpecs, GridTarget, Locale, OfficialColorPair, QualifyingCutoff, Route, StandingsKind,
+    TrackWeather, UpcomingSchedule, WeekendFormat, format_countdown,
 };
 use gpterm_tui::views::{contextual_footer_bar, format_country_tag, truncate_with_ellipsis};
 use gpterm_tui::{
@@ -57,6 +57,14 @@ fn sample_live_snapshot() -> LiveTimingSnapshot {
         country_iso: Some("ES".to_owned()),
         flag_emoji: Some("🇪🇸".to_owned()),
         circuit_asset_url: Some("https://resources.motogp.com/valencia.svg".to_owned()),
+        circuit_specs: Some(CircuitSpecs {
+            length_m: Some(4005),
+            width_m: Some(12),
+            longest_straight_m: Some(876),
+            left_corners: Some(9),
+            right_corners: Some(5),
+            constructed: Some(1999),
+        }),
         weather: Some(sample_weather()),
         next_up: Some(UpcomingSchedule {
             is_next_event: false,
@@ -182,6 +190,14 @@ fn sample_event_detail_2027() -> EventDetail {
         }],
         flag_image_url: None,
         circuit_image_url: Some("https://resources.motogp.com/tha.svg".to_owned()),
+        circuit_specs: Some(CircuitSpecs {
+            length_m: Some(4554),
+            width_m: Some(12),
+            longest_straight_m: Some(1000),
+            left_corners: Some(5),
+            right_corners: Some(7),
+            constructed: Some(2014),
+        }),
     }
 }
 
@@ -732,7 +748,9 @@ fn locks_season_and_category_on_live_tab_and_renders_contextual_footer_and_next_
     assert!(live_footer.contains("Space Auto"));
 
     let live_screen = render_to_string(&mut app, 128, 36);
-    assert!(live_screen.contains("Standby"));
+    assert!(live_screen.contains("Standby • auto"));
+    assert!(live_screen.contains("Auto-refresh: resumes"));
+    assert!(live_screen.contains("2m before session"));
     assert!(live_screen.contains("Next: Moto3 FP1"));
     assert!(live_screen.contains(&format_countdown(2 * 3600, Locale::En)));
     assert!(live_screen.contains("Track Weather"));
@@ -744,6 +762,9 @@ fn locks_season_and_category_on_live_tab_and_renders_contextual_footer_and_next_
             .expect("valid utc"),
     );
     assert!(app.is_live_polling_active());
+    let active_screen = render_to_string(&mut app, 128, 36);
+    assert!(active_screen.contains("[Auto: 3s]"));
+    assert!(active_screen.contains("Auto-refresh: every 3s"));
 
     // Switch to Standings: footer shows explicit `[ Prev Season` and `] Next Season`
     assert!(app.apply_command(TuiCommand::SelectTab(Tab::Standings)));
@@ -897,12 +918,92 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
     assert!(live_screen.contains("FL/I1-I3"));
     assert!(live_screen.contains("Speed Trap"));
 
-    // Toggle 'z' circuit zoom popup and verify full legend appears
+    // Toggle 'z' circuit zoom popup and verify full legend + official circuit specs appear
     assert!(!app.apply_command(TuiCommand::ToggleCircuitZoom));
     assert!(app.show_circuit_zoom);
     let zoom_screen = render_to_string(&mut app, 136, 38);
     assert!(zoom_screen.contains("Circuit Map"));
     assert!(zoom_screen.contains("Start/Finish (FL)"));
     assert!(zoom_screen.contains("Speed Trap (S)"));
-    assert!(zoom_screen.contains("Corner numbers"));
+    // In Braille mode, turn circles are stripped so "Corner numbers" legend is omitted
+    assert!(!zoom_screen.contains("Corner numbers"));
+    // Official CircuitSpecs displayed alongside legend
+    assert!(zoom_screen.contains("4.00 km (4005 m)"));
+    assert!(zoom_screen.contains("14 (9 L / 5 R)"));
+    assert!(zoom_screen.contains("876 m"));
+    assert!(zoom_screen.contains("12 m"));
+}
+
+#[test]
+fn braille_circuit_strips_turn_number_circles_and_numerals_while_keeping_track_and_markers() {
+    let theme = TuiTheme::new(ColorMode::TrueColor);
+    // 80x40 dark-matted circuit image:
+    // - Top half (y=8): clean `#a0a0a0` main track + red `FL` badge + white `S` Speed Trap
+    // - Bottom half (y=24..36): isolated `#444444` turn-number circle with `#c6c6c6` numeral inside
+    let mut rgb = RgbImage::from_pixel(80, 40, Rgb([24, 26, 32]));
+
+    // Track line on top half
+    for x in 10..70 {
+        for dy in 0..3 {
+            rgb.put_pixel(x, 7 + dy, Rgb([160, 160, 160]));
+        }
+    }
+    // Red FL marker & White Speed Trap on top half
+    for dy in 0..3 {
+        for dx in 0..4 {
+            rgb.put_pixel(16 + dx, 7 + dy, Rgb([235, 30, 30]));
+            rgb.put_pixel(60 + dx, 7 + dy, Rgb([246, 246, 246]));
+        }
+    }
+
+    // Solid `#444444` turn-number circle (radius 6) centered at (40, 30) in bottom half
+    for y in 23..=37_u32 {
+        for x in 33..=47_u32 {
+            let dx = i32::try_from(x).expect("x") - 40;
+            let dy = i32::try_from(y).expect("y") - 30;
+            if dx * dx + dy * dy <= 36 {
+                rgb.put_pixel(x, y, Rgb([68, 68, 68]));
+            }
+        }
+    }
+    // Tiny `#c6c6c6` turn numeral stroke inside the `#444444` circle
+    for y in 27..=33_u32 {
+        rgb.put_pixel(40, y, Rgb([198, 198, 198]));
+    }
+
+    let dyn_img = DynamicImage::ImageRgb8(rgb);
+    let lines = render_braille_circuit(&dyn_img, Rect::new(0, 0, 40, 10), theme);
+    assert_eq!(lines.len(), 10);
+
+    // Top rows must contain track Braille, red FL marker, and white Speed Trap marker
+    let top_has_braille = lines[..5].iter().any(|l| {
+        l.spans.iter().any(|s| {
+            s.content
+                .chars()
+                .any(|c| ('\u{2801}'..='\u{28FF}').contains(&c))
+        })
+    });
+    let top_has_red = lines[..5].iter().any(|l| {
+        l.spans
+            .iter()
+            .any(|s| s.style.fg == Some(Color::Rgb(235, 38, 32)))
+    });
+    let top_has_white = lines[..5].iter().any(|l| {
+        l.spans
+            .iter()
+            .any(|s| s.style.fg == Some(Color::Rgb(245, 245, 245)))
+    });
+    assert!(top_has_braille);
+    assert!(top_has_red);
+    assert!(top_has_white);
+
+    // Bottom rows (which ONLY contained the `#444444` turn circle + `#c6c6c6` numeral) must be blank!
+    let bottom_has_any_braille = lines[5..].iter().any(|l| {
+        l.spans.iter().any(|s| {
+            s.content
+                .chars()
+                .any(|c| ('\u{2801}'..='\u{28FF}').contains(&c))
+        })
+    });
+    assert!(!bottom_has_any_braille);
 }

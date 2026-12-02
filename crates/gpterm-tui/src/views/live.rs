@@ -114,13 +114,13 @@ fn render_live_banner(
     let locale = app.locale;
     let theme = app.theme;
 
-    let badge_span = if snapshot.is_live {
-        Span::styled(
+    let (badge_text, badge_style) = if snapshot.is_live {
+        (
             format!(" {} ", locale.t(TextKey::BadgeLive)),
             theme.live_badge(),
         )
     } else {
-        Span::styled(
+        (
             format!(" {} ", locale.t(TextKey::BadgeFinished)),
             theme.muted(),
         )
@@ -130,30 +130,33 @@ fn render_live_banner(
         snapshot.flag_emoji.as_deref(),
         snapshot.country_iso.as_deref(),
     );
-    let auto_status = if !app.auto_refresh {
-        locale.t(TextKey::StatusAutoRefreshOff)
-    } else if app.is_live_polling_active() {
-        locale.t(TextKey::StatusAutoRefreshOn)
-    } else {
-        locale.t(TextKey::StatusStandby)
-    };
+    let auto_status = format_live_banner_refresh_badge(app, snapshot);
     let rem = snapshot
         .remaining
         .as_deref()
         .filter(|r| !r.is_empty() && *r != "0")
         .map_or_else(String::new, |r| format!(" • {r}"));
 
+    let event_desc = format!(
+        "{flag}{} — {} ({}) • {}{rem}",
+        snapshot.event_name, snapshot.session_shortname, snapshot.category, snapshot.circuit_name
+    );
+    let inner_w = area.width.saturating_sub(2);
+    let badge_w = u16::try_from(Span::raw(&badge_text).width()).unwrap_or(10);
+    let auto_w = u16::try_from(Span::raw(&auto_status).width()).unwrap_or(12);
+    // Reserve space for " " + badge + " " + "  " + auto_status so the refresh schedule never clips.
+    let fixed_w = badge_w.saturating_add(auto_w).saturating_add(4);
+    let fitted_desc = if inner_w > fixed_w.saturating_add(6) {
+        truncate_with_ellipsis(&event_desc, inner_w - fixed_w)
+    } else {
+        event_desc
+    };
+
     let mut lines = vec![Line::from(vec![
         Span::raw(" "),
-        badge_span,
-        Span::raw(format!(
-            " {flag}{} — {} ({}) • {}{rem}  ",
-            snapshot.event_name,
-            snapshot.session_shortname,
-            snapshot.category,
-            snapshot.circuit_name
-        )),
-        Span::styled(format!("[{auto_status}]"), theme.muted()),
+        Span::styled(badge_text, badge_style),
+        Span::raw(format!(" {fitted_desc}  ")),
+        Span::styled(auto_status, theme.muted()),
     ])];
 
     if let Some(next) = &snapshot.next_up {
@@ -341,6 +344,7 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
         )),
         Line::from(Span::styled(snapshot.circuit_name.clone(), theme.muted())),
     ];
+    lines.extend(format_live_detail_refresh_lines(app, snapshot));
 
     if let Some(weather) = snapshot.weather.as_ref().filter(|w| !w.is_empty()) {
         lines.push(Line::default());
@@ -438,4 +442,87 @@ fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &U
             theme.cutoff_line(),
         )));
     }
+}
+
+fn format_live_banner_refresh_badge(
+    app: &TuiApp,
+    snapshot: &gpterm_core::domain::LiveTimingSnapshot,
+) -> String {
+    let locale = app.locale;
+    if !app.auto_refresh {
+        return format!("[{}]", locale.t(TextKey::StatusAutoRefreshOff));
+    }
+    if app.is_live_polling_active() {
+        let secs = (app.poll_interval_ms / 1_000).max(1);
+        return format!("[Auto: {secs}s]");
+    }
+    if let Some(resume) = snapshot
+        .next_up
+        .as_ref()
+        .and_then(UpcomingSchedule::formatted_local_resume_time)
+    {
+        return format!("[{} • auto {resume}]", locale.t(TextKey::StatusStandby));
+    }
+    format!(
+        "[{} • {}]",
+        locale.t(TextKey::StatusStandby),
+        locale.t(TextKey::AutoRefreshManualHint)
+    )
+}
+
+fn format_live_detail_refresh_lines(
+    app: &TuiApp,
+    snapshot: &gpterm_core::domain::LiveTimingSnapshot,
+) -> Vec<Line<'static>> {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    if !app.auto_refresh {
+        return vec![Line::from(Span::styled(
+            locale.t(TextKey::StatusAutoRefreshOff),
+            theme.muted(),
+        ))];
+    }
+    if app.is_live_polling_active() {
+        let secs = (app.poll_interval_ms / 1_000).max(1);
+        return vec![Line::from(vec![
+            Span::styled(
+                format!("{}: ", locale.t(TextKey::AutoRefreshLabel)),
+                theme.table_header(),
+            ),
+            Span::raw(format!(
+                "{} {secs}s",
+                locale.t(TextKey::AutoRefreshEveryPrefix)
+            )),
+        ])];
+    }
+    if let Some(resume) = snapshot
+        .next_up
+        .as_ref()
+        .and_then(UpcomingSchedule::formatted_local_resume_time)
+    {
+        return vec![
+            Line::from(vec![
+                Span::styled(
+                    format!("{}: ", locale.t(TextKey::AutoRefreshLabel)),
+                    theme.table_header(),
+                ),
+                Span::styled(
+                    format!("{} {resume}", locale.t(TextKey::AutoRefreshResumesPrefix)),
+                    theme.muted(),
+                ),
+            ]),
+            Line::from(Span::styled(
+                format!("  ({})", locale.t(TextKey::AutoRefreshBeforeSession)),
+                theme.muted(),
+            )),
+        ];
+    }
+    vec![Line::from(vec![
+        Span::styled(
+            format!("{}: ", locale.t(TextKey::AutoRefreshLabel)),
+            theme.table_header(),
+        ),
+        Span::styled(locale.t(TextKey::AutoRefreshManualHint), theme.muted()),
+    ])]
 }

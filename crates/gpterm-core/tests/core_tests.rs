@@ -746,4 +746,82 @@ fn formats_countdown_omitting_leading_zero_units_and_selects_next_upcoming_sessi
     assert!(next_ev.is_next_event);
     assert_eq!(next_ev.session_label, None);
     assert!(next_ev.seconds_until_start(now).is_some());
+    assert!(next_same.formatted_local_resume_time().is_some());
+}
+
+#[test]
+fn selects_current_status_event_and_extracts_circuit_specs() {
+    use chrono::NaiveDate;
+    use gpterm_api::EventUuid;
+    use gpterm_api::models::broadcast::{BroadcastCircuitDto, BroadcastEventDto, CircuitTrackDto};
+    use gpterm_api::models::common::MeasurementUnitsDto;
+    use gpterm_core::domain::EventSummary;
+    use gpterm_core::{extract_circuit_specs, select_latest_event};
+
+    let events = vec![
+        EventSummary {
+            id: EventUuid::new("ev-past"),
+            broadcast_id: None,
+            short_name: "THA".to_owned(),
+            name: "Thailand GP".to_owned(),
+            circuit_name: "Chang".to_owned(),
+            country_name: "Thailand".to_owned(),
+            country_iso: Some("TH".to_owned()),
+            flag_emoji: Some("🇹🇭".to_owned()),
+            date_start: Some("2026-03-01".to_owned()),
+            date_end: Some("2026-03-03".to_owned()),
+            is_test: false,
+            status: Some("FINISHED".to_owned()),
+            categories: Vec::new(),
+        },
+        EventSummary {
+            id: EventUuid::new("ev-current"),
+            broadcast_id: None,
+            short_name: "ARG".to_owned(),
+            name: "Argentina GP".to_owned(),
+            circuit_name: "Termas".to_owned(),
+            country_name: "Argentina".to_owned(),
+            country_iso: Some("AR".to_owned()),
+            flag_emoji: Some("🇦🇷".to_owned()),
+            date_start: Some("2026-03-14".to_owned()),
+            date_end: Some("2026-03-16".to_owned()),
+            is_test: false,
+            status: Some("CURRENT".to_owned()),
+            categories: Vec::new(),
+        },
+    ];
+    let today = NaiveDate::from_ymd_opt(2026, 3, 15).expect("valid date");
+    let chosen = select_latest_event(&events, today).expect("select CURRENT event");
+    assert_eq!(chosen.short_name, "ARG");
+
+    let bc_event = BroadcastEventDto {
+        circuit: Some(BroadcastCircuitDto {
+            name: Some("Circuit de Barcelona-Catalunya".to_owned()),
+            constructed: Some(1991),
+            tracks: vec![CircuitTrackDto {
+                is_active: Some(true),
+                length_units: Some(MeasurementUnitsDto {
+                    meters: Some(4657.0),
+                    kilometers: Some(4.66),
+                    ..MeasurementUnitsDto::default()
+                }),
+                width: Some("12".to_owned()),
+                longest_straight: Some("1047".to_owned()),
+                left_corners: Some("6".to_owned()),
+                right_corners: Some("8".to_owned()),
+                ..CircuitTrackDto::default()
+            }],
+            ..BroadcastCircuitDto::default()
+        }),
+        ..BroadcastEventDto::default()
+    };
+
+    let specs = extract_circuit_specs(&bc_event).expect("extract specs");
+    assert_eq!(specs.length_m, Some(4657));
+    assert_eq!(specs.width_m, Some(12));
+    assert_eq!(specs.longest_straight_m, Some(1047));
+    assert_eq!(specs.left_corners, Some(6));
+    assert_eq!(specs.right_corners, Some(8));
+    assert_eq!(specs.total_corners(), Some(14));
+    assert_eq!(specs.constructed, Some(1991));
 }
