@@ -950,7 +950,8 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
     app.raw_images.insert(circuit_url, dyn_img);
 
     let live_screen = render_to_string(&mut app, 136, 38);
-    // Verify exact 2-column horizontal alignment (labels AND descriptions):
+    // Verify exact 2-column horizontal alignment:
+    // Left edge of the " FINISHED " pill box aligns with "Next Event", and both descriptions align.
     let fin_line = live_screen
         .lines()
         .find(|l| l.contains("FINISHED") && l.contains("VALENCIA TEST"))
@@ -962,7 +963,7 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
     let col_of =
         |line: &str, needle: &str| line[..line.find(needle).expect(needle)].chars().count();
     assert_eq!(
-        col_of(fin_line, "FINISHED"),
+        col_of(fin_line, " FINISHED "),
         col_of(next_line, "Next Event")
     );
     assert_eq!(col_of(fin_line, "🇪🇸"), col_of(next_line, "🇲🇾"));
@@ -1089,10 +1090,13 @@ fn groups_non_classified_riders_in_session_classification_with_dimmed_rows_and_m
         status: Some(status.to_owned()),
         color: None,
     };
+    // Interleaved statuses must be ordered strictly DNF -> NC -> DNS -> DSQ
     cls.rows = vec![
         make_row(Some(1), 93, "Marc Marquez", "CL"),
-        make_row(None, 20, "Fabio Quartararo", "DNF"),
+        make_row(None, 73, "Alex Marquez", "DSQ"),
         make_row(None, 42, "Alex Rins", "NC"),
+        make_row(None, 20, "Fabio Quartararo", "DNF"),
+        make_row(None, 36, "Joan Mir", "DNS"),
     ];
 
     let mut app = TuiApp::new(TuiOptions {
@@ -1109,9 +1113,33 @@ fn groups_non_classified_riders_in_session_classification_with_dimmed_rows_and_m
     app.session_classification = Some(cls);
     app.session_table.select(Some(1));
 
-    let session_screen = render_to_string(&mut app, 132, 34);
-    assert!(session_screen.contains("DNF — Did Not Finish"));
-    assert!(session_screen.contains("NC — Not Classified"));
+    let session_screen = render_to_string(&mut app, 132, 36);
+    // Flush-left right against left border (`│DNF — Did Not Finish`), ordered DNF -> NC -> DNS -> DSQ
+    let pos_did_not_finish = session_screen
+        .find("│DNF — Did Not Finish ─")
+        .expect("flush-left DNF header");
+    let pos_not_classified = session_screen
+        .find("│NC — Not Classified ─")
+        .expect("flush-left NC header");
+    let pos_did_not_start = session_screen
+        .find("│DNS — Did Not Start ─")
+        .expect("flush-left DNS header");
+    let pos_disqualified = session_screen
+        .find("│DSQ — Disqualified ─")
+        .expect("flush-left DSQ header");
+    assert!(
+        pos_did_not_finish < pos_not_classified
+            && pos_not_classified < pos_did_not_start
+            && pos_did_not_start < pos_disqualified
+    );
+    // Blank spacer row sits immediately above `│DNF — Did Not Finish`
+    let lines: Vec<&str> = session_screen.lines().collect();
+    let dnf_line_idx = lines
+        .iter()
+        .position(|l| l.contains("│DNF — Did Not Finish"))
+        .expect("DNF line index");
+    let spacer_before_dnf = lines[dnf_line_idx - 1];
+    assert!(!spacer_before_dnf.contains("Marc Marquez"));
     assert!(session_screen.contains("#20"));
 
     let backend = TestBackend::new(132, 34);
@@ -1159,6 +1187,53 @@ fn groups_non_classified_riders_in_live_timing_with_localized_headers() {
     live_app.live = Some(snap);
     live_app.live_table.select(Some(2));
     let live_screen = render_to_string(&mut live_app, 132, 34);
-    assert!(live_screen.contains("NC — Non classé"));
+    assert!(live_screen.contains("│NC — Non classé ─"));
     assert!(live_screen.contains("#63"));
+}
+
+#[test]
+fn stepping_season_clears_stale_single_category_list_so_calendar_event_can_cycle_categories() {
+    use gpterm_api::CategoryUuid;
+    use gpterm_core::domain::Category;
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Calendar {
+            season: Some(SeasonYear::new(2027)),
+            include_tests: false,
+        },
+        ..TuiOptions::default()
+    });
+    app.seasons = vec![
+        Season {
+            id: gpterm_api::SeasonUuid::new("s-2027"),
+            year: SeasonYear::new(2027),
+            is_current: true,
+        },
+        Season {
+            id: gpterm_api::SeasonUuid::new("s-2026"),
+            year: SeasonYear::new(2026),
+            is_current: false,
+        },
+    ];
+    // Simulate startup on 2027 where upstream API only returned MotoGP™
+    app.categories = vec![Category {
+        id: CategoryUuid::new("cat-mgp"),
+        name: "MotoGP™".to_owned(),
+        legacy_id: Some(3),
+    }];
+
+    // Step to 2026 -> stale 2027 category list MUST be cleared immediately
+    assert!(app.apply_command(TuiCommand::PrevSeason));
+    assert_eq!(app.selected_season, Some(SeasonYear::new(2026)));
+    assert!(app.categories.is_empty());
+
+    // Enter a 2026 Grand Prix and press `c` -> cycles cleanly to Moto2 even before reload finishes
+    app.calendar_drill = CalendarDrill::Event {
+        event_query: Some("THA".to_owned()),
+    };
+    assert!(app.apply_command(TuiCommand::CycleCategory));
+    assert_eq!(app.selected_category, "moto2");
+    assert!(app.apply_command(TuiCommand::CycleCategory));
+    assert_eq!(app.selected_category, "moto3");
 }

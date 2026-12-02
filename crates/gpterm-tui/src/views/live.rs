@@ -16,8 +16,8 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, 
 use crate::app::TuiApp;
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    render_circuit_with_legend, resolve_table_col_widths, split_main_and_side,
-    truncate_with_ellipsis, weather_detail_lines,
+    render_circuit_with_legend, render_table_section_headers, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -85,7 +85,8 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     .style(theme.table_header());
 
     let grouped = group_live_riders(&snapshot);
-    let (rows, visual_row_of_logical) = build_live_rows(app, &snapshot, &grouped, &col_widths);
+    let (rows, visual_row_of_logical, section_headers) =
+        build_live_rows(app, &snapshot, &grouped, &col_widths);
 
     let mut visual_state = TableState::default();
     if let Some(sel) = app.live_table.selected()
@@ -128,6 +129,13 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .style(theme.base());
 
     frame.render_stateful_widget(table, layout[1], &mut visual_state);
+    render_table_section_headers(
+        frame,
+        layout[1],
+        visual_state.offset(),
+        &section_headers,
+        app,
+    );
 }
 
 fn render_live_banner(
@@ -150,7 +158,7 @@ fn render_live_banner(
         LiveSessionState::Delayed => (locale.t(TextKey::BadgeDelayed), theme.warning_pill_badge()),
     };
     let badge_text = format!(" {badge_word} ");
-    let badge_word_w = u16::try_from(Span::raw(badge_word).width()).unwrap_or(8);
+    let badge_box_w = u16::try_from(Span::raw(&badge_text).width()).unwrap_or(10);
 
     let next_label = snapshot.next_up.as_ref().map(|next| {
         if next.is_next_event {
@@ -162,9 +170,10 @@ fn render_live_banner(
     let next_label_w =
         next_label.map_or(0, |lbl| u16::try_from(Span::raw(lbl).width()).unwrap_or(10));
 
-    // Uniform left-column width so both the labels (col 2) AND descriptions (col 4 + label_col_w) align exactly.
-    let label_col_w = badge_word_w.max(next_label_w);
-    let badge_gap = usize::from(label_col_w.saturating_sub(badge_word_w)) + 1;
+    // Align the left edge of the colored pill box (col 1) with `Next Event` / `Next Session` (col 1),
+    // and align both descriptions to the exact same right column (`3 + left_col_w`).
+    let left_col_w = badge_box_w.max(next_label_w);
+    let badge_gap = usize::from(left_col_w.saturating_sub(badge_box_w)) + 2;
 
     let flag = format_country_prefix(
         app.emoji_flags,
@@ -182,7 +191,7 @@ fn render_live_banner(
         snapshot.event_name, snapshot.session_shortname, snapshot.category, snapshot.circuit_name
     );
     let inner_w = area.width.saturating_sub(2);
-    let desc_max_w = inner_w.saturating_sub(label_col_w.saturating_add(5));
+    let desc_max_w = inner_w.saturating_sub(left_col_w.saturating_add(4));
     let fitted_desc = if desc_max_w >= 8 {
         truncate_with_ellipsis(&event_desc, desc_max_w)
     } else {
@@ -197,7 +206,7 @@ fn render_live_banner(
     ])];
 
     if let (Some(next), Some(lbl)) = (&snapshot.next_up, next_label) {
-        let next_gap = usize::from(label_col_w.saturating_sub(next_label_w)) + 2;
+        let next_gap = usize::from(left_col_w.saturating_sub(next_label_w)) + 2;
         let body = format_upcoming_banner_body(app, next);
         let fitted_body = if desc_max_w >= 8 {
             truncate_with_ellipsis(&body, desc_max_w)
@@ -205,7 +214,7 @@ fn render_live_banner(
             body
         };
         lines.push(Line::from(vec![
-            Span::raw("  "),
+            Span::raw(" "),
             Span::styled(lbl, theme.cutoff_line()),
             Span::raw(" ".repeat(next_gap)),
             Span::styled(fitted_body, theme.cutoff_line()),
@@ -274,14 +283,21 @@ fn group_live_riders(snapshot: &gpterm_core::domain::LiveTimingSnapshot) -> Grou
     })
 }
 
+type GroupedTableRows = (
+    Vec<Row<'static>>,
+    Vec<usize>,
+    Vec<(usize, NonClassifiedGroup)>,
+);
+
 fn build_live_rows(
     app: &TuiApp,
     snapshot: &gpterm_core::domain::LiveTimingSnapshot,
     grouped: &GroupedRiderIndices,
     col_widths: &[u16],
-) -> (Vec<Row<'static>>, Vec<usize>) {
+) -> GroupedTableRows {
     let mut rows = Vec::with_capacity(snapshot.riders.len() + grouped.groups.len() * 2);
     let mut visual_row_of_logical = Vec::with_capacity(snapshot.riders.len());
+    let mut section_headers = Vec::with_capacity(grouped.groups.len());
 
     for &orig_idx in &grouped.classified {
         visual_row_of_logical.push(rows.len());
@@ -293,13 +309,13 @@ fn build_live_rows(
         ));
     }
 
-    let rider_w = col_widths.get(2).copied().unwrap_or(22);
-    let team_w = col_widths.get(3).copied().unwrap_or(18);
     for (group, indices) in &grouped.groups {
         if !rows.is_empty() {
-            rows.push(Row::default());
+            rows.push(Row::new([Cell::from("")]));
         }
-        rows.push(build_live_group_header(app, *group, rider_w, team_w));
+        section_headers.push((rows.len(), *group));
+        // 1-row placeholder rendered flush-left across full table width by `render_table_section_headers`.
+        rows.push(Row::new([Cell::from("")]));
         for &orig_idx in indices {
             visual_row_of_logical.push(rows.len());
             rows.push(build_live_row(
@@ -311,28 +327,7 @@ fn build_live_rows(
         }
     }
 
-    (rows, visual_row_of_logical)
-}
-
-fn build_live_group_header(
-    app: &TuiApp,
-    group: NonClassifiedGroup,
-    rider_w: u16,
-    team_w: u16,
-) -> Row<'static> {
-    let style = app.theme.non_classified_header(group);
-    let header_text = truncate_with_ellipsis(app.locale.t(group.header_key()), rider_w);
-    Row::new([
-        Cell::from("───"),
-        Cell::from("────"),
-        Cell::from(Span::styled(header_text, style)),
-        Cell::from("─".repeat(usize::from(team_w).min(18))),
-        Cell::from("──────────"),
-        Cell::from("────────"),
-        Cell::from("────"),
-        Cell::from("─────"),
-    ])
-    .style(style)
+    (rows, visual_row_of_logical, section_headers)
 }
 
 fn build_live_row(
