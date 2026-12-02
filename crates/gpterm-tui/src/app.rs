@@ -8,8 +8,8 @@ use chrono::{DateTime, Utc};
 use crossterm::event::{self, Event};
 use gpterm_api::{MotoGpClient, SeasonYear};
 use gpterm_core::domain::{
-    BmwAwardStandings, Category, EventDetail, EventSummary, GroupStandings, LiveTimingSnapshot,
-    RiderProfile, RiderStandings, Season, SessionClassification, TeamProfile,
+    BmwAwardStandings, Category, CircuitSpecs, EventDetail, EventSummary, GroupStandings,
+    LiveTimingSnapshot, RiderProfile, RiderStandings, Season, SessionClassification, TeamProfile,
 };
 use gpterm_core::{Locale, MotoGpService, Route, StandingsKind, TextKey};
 use image::DynamicImage;
@@ -214,6 +214,8 @@ pub struct TuiApp {
     pub teams_table: TableState,
     /// Whether live timing auto-refresh is enabled.
     pub auto_refresh: bool,
+    /// Configured live timing polling interval in milliseconds (minimum `1000`).
+    pub poll_interval_ms: u64,
     /// Whether the help overlay (`?`) is open.
     pub show_help: bool,
     /// Whether the zoomed fullscreen circuit map popup (`z`) is open.
@@ -274,6 +276,7 @@ impl TuiApp {
             riders_table: TableState::default(),
             teams_table: TableState::default(),
             auto_refresh: true,
+            poll_interval_ms: options.poll_interval_ms.max(1_000),
             show_help: false,
             show_circuit_zoom: false,
             use_braille_circuits: true,
@@ -459,6 +462,18 @@ impl TuiApp {
                 )
             }
             _ => (None, String::new()),
+        }
+    }
+
+    /// Returns the active circuit technical specifications when available for the current view.
+    pub fn active_circuit_specs(&self) -> Option<&CircuitSpecs> {
+        match self.active_tab {
+            Tab::Live => self.live.as_ref().and_then(|s| s.circuit_specs.as_ref()),
+            Tab::Calendar if !matches!(self.calendar_drill, CalendarDrill::List) => self
+                .event_detail
+                .as_ref()
+                .and_then(|d| d.circuit_specs.as_ref()),
+            _ => None,
         }
     }
 

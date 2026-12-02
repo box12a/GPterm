@@ -244,6 +244,10 @@ fn rasterize_svg(bytes: &[u8]) -> TuiResult<DynamicImage> {
 /// Renders a decoded circuit image into high-resolution colored Unicode Braille (`2×4` subpixels
 /// per terminal cell = 4× sharper than Halfblocks), preserving aspect ratio and prioritizing
 /// red `FL`/`I1-I3` markers and white `Speed Trap` markers over gray track lines.
+///
+/// On dark-matted official MotoGP `info.svg` maps, dark-gray (`#444444`) turn-number circles and
+/// their tiny interior bitmap numerals are automatically stripped so the Braille outline stays
+/// crisp without overlapping or illegible subpixel text.
 pub fn render_braille_circuit(
     img: &DynamicImage,
     area: Rect,
@@ -260,6 +264,13 @@ pub fn render_braille_circuit(
     }
 
     let matte = detect_corner_matte(&rgb);
+    let matte_is_dark = u16::from(matte[0]) + u16::from(matte[1]) + u16::from(matte[2]) < 360;
+    let ignored_mask = if matte_is_dark {
+        build_turn_badge_mask(&rgb, matte)
+    } else {
+        Vec::new()
+    };
+
     let total_sub_w = u32::from(area.width) * 2;
     let total_sub_h = u32::from(area.height) * 4;
 
@@ -280,13 +291,15 @@ pub fn render_braille_circuit(
         off_x,
         off_y,
         matte,
+        matte_is_dark,
     };
 
     let mut lines = Vec::with_capacity(usize::from(area.height));
     for cell_y in 0..u32::from(area.height) {
         let mut spans = Vec::with_capacity(usize::from(area.width));
         for cell_x in 0..u32::from(area.width) {
-            let (braille_char, fg) = sample_braille_cell(&rgb, cell_x, cell_y, layout, theme);
+            let (braille_char, fg) =
+                sample_braille_cell(&rgb, &ignored_mask, cell_x, cell_y, layout, theme);
             let style = match fg {
                 Some(color) => Style::new().fg(color).bg(Color::Reset),
                 None => Style::new().bg(Color::Reset),
@@ -307,6 +320,7 @@ struct BrailleFit {
     off_x: u32,
     off_y: u32,
     matte: [u8; 3],
+    matte_is_dark: bool,
 }
 
 fn detect_corner_matte(rgb: &RgbImage) -> [u8; 3] {
@@ -320,8 +334,161 @@ fn detect_corner_matte(rgb: &RgbImage) -> [u8; 3] {
     ]
 }
 
+/// Identifies pixels belonging to official MotoGP `#444444` turn-number badges and their interior
+/// `#c6c6c6` bitmap numerals so Braille rendering preserves only the clean track, pit lane, red
+/// `FL`/`I1-I3` markers, and white `Speed Trap (S)` marker.
+fn build_turn_badge_mask(rgb: &RgbImage, matte: [u8; 3]) -> Vec<bool> {
+    let (w, h) = rgb.dimensions();
+    let total = (w as usize).saturating_mul(h as usize);
+    let mut is_disc_px = vec![false; total];
+
+    for (x, y, p) in rgb.enumerate_pixels() {
+        if is_turn_disc_gray([p[0], p[1], p[2]]) {
+            is_disc_px[(y * w + x) as usize] = true;
+        }
+    }
+
+    // Keep only solid `#444444` interior pixels (>= 5 matching neighbors in 3x3) so 1px
+    // anti-aliased edges of the `#a0a0a0` track or `#606060` pit lane are never matched.
+    let mut disc_interior = vec![false; total];
+    for y in 1..h.saturating_sub(1) {
+        for x in 1..w.saturating_sub(1) {
+            let idx = (y * w + x) as usize;
+            if !is_disc_px[idx] {
+                continue;
+            }
+            let mut neighbors = 0_u8;
+            for ny in (y - 1)..=(y + 1) {
+                for nx in (x - 1)..=(x + 1) {
+                    if (nx != x || ny != y) && is_disc_px[(ny * w + nx) as usize] {
+                        neighbors += 1;
+                    }
+                }
+            }
+            if neighbors >= 5 {
+                disc_interior[idx] = true;
+            }
+        }
+    }
+
+    let mut mask = disc_interior.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) as usize;
+            if mask[idx] {
+                continue;
+            }
+            let p = rgb.get_pixel(x, y);
+            let px = [p[0], p[1], p[2]];
+            if color_distance(px, matte) < 20 || !is_neutral_non_white(px) {
+                continue;
+            }
+            let max_ch = px[0].max(px[1]).max(px[2]);
+            if max_ch <= 86 && has_disc_within(x, y, w, h, &disc_interior, 2) {
+                // Outer 1–2px anti-aliased rim of the `#444444` circle.
+                mask[idx] = true;
+            } else if is_enclosed_by_disc(rgb, &disc_interior, x, y, w, h, matte) {
+                // Interior `#c6c6c6` turn numeral strictly trapped inside a `#444444` disc.
+                mask[idx] = true;
+            }
+        }
+    }
+
+    mask
+}
+
+fn is_turn_disc_gray(px: [u8; 3]) -> bool {
+    let min_ch = px[0].min(px[1]).min(px[2]);
+    let max_ch = px[0].max(px[1]).max(px[2]);
+    max_ch.saturating_sub(min_ch) <= 14 && (48..=84).contains(&min_ch) && max_ch <= 86
+}
+
+fn is_neutral_non_white(px: [u8; 3]) -> bool {
+    let min_ch = px[0].min(px[1]).min(px[2]);
+    let max_ch = px[0].max(px[1]).max(px[2]);
+    max_ch.saturating_sub(min_ch) <= 18 && max_ch <= 218
+}
+
+fn has_disc_within(x: u32, y: u32, w: u32, h: u32, disc: &[bool], radius: u32) -> bool {
+    let x0 = x.saturating_sub(radius);
+    let y0 = y.saturating_sub(radius);
+    let x1 = x.saturating_add(radius).min(w.saturating_sub(1));
+    let y1 = y.saturating_add(radius).min(h.saturating_sub(1));
+    for ny in y0..=y1 {
+        for nx in x0..=x1 {
+            if disc[(ny * w + nx) as usize] {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_enclosed_by_disc(
+    rgb: &RgbImage,
+    disc: &[bool],
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    matte: [u8; 3],
+) -> bool {
+    let hit_left = ray_hits_disc(rgb, disc, x, y, -1, 0, w, h, matte);
+    let hit_right = ray_hits_disc(rgb, disc, x, y, 1, 0, w, h, matte);
+    if hit_left && hit_right {
+        return true;
+    }
+    let hit_up = ray_hits_disc(rgb, disc, x, y, 0, -1, w, h, matte);
+    let hit_down = ray_hits_disc(rgb, disc, x, y, 0, 1, w, h, matte);
+    hit_up && hit_down
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ray_hits_disc(
+    rgb: &RgbImage,
+    disc: &[bool],
+    start_x: u32,
+    start_y: u32,
+    dx: i32,
+    dy: i32,
+    width: u32,
+    height: u32,
+    matte: [u8; 3],
+) -> bool {
+    const MAX_RAY_PX: i32 = 16;
+    for step in 1..=MAX_RAY_PX {
+        let Some(nx) = i32::try_from(start_x)
+            .ok()
+            .and_then(|v| v.checked_add(dx * step))
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|&v| v < width)
+        else {
+            return false;
+        };
+        let Some(ny) = i32::try_from(start_y)
+            .ok()
+            .and_then(|v| v.checked_add(dy * step))
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|&v| v < height)
+        else {
+            return false;
+        };
+        if disc[(ny * width + nx) as usize] {
+            return true;
+        }
+        let pixel = rgb.get_pixel(nx, ny);
+        let px = [pixel[0], pixel[1], pixel[2]];
+        // Stop at background matte or vivid markers so rays never bridge across empty space.
+        if color_distance(px, matte) < 20 || !is_neutral_non_white(px) {
+            return false;
+        }
+    }
+    false
+}
+
 fn sample_braille_cell(
     rgb: &RgbImage,
+    ignored_mask: &[bool],
     cell_x: u32,
     cell_y: u32,
     fit: BrailleFit,
@@ -346,8 +513,6 @@ fn sample_braille_cell(
     let mut count = 0_u32;
     let mut has_red_marker = false;
     let mut has_white_marker = false;
-    let matte_is_dark =
-        u16::from(fit.matte[0]) + u16::from(fit.matte[1]) + u16::from(fit.matte[2]) < 360;
 
     for (dx, dy, bit) in DOT_BITS {
         let sx = cell_x * 2 + dx;
@@ -359,7 +524,7 @@ fn sample_braille_cell(
         {
             continue;
         }
-        let px = sample_max_contrast_pixel(rgb, sx - fit.off_x, sy - fit.off_y, fit);
+        let px = sample_max_contrast_pixel(rgb, ignored_mask, sx - fit.off_x, sy - fit.off_y, fit);
         if color_distance(px, fit.matte) >= 34 {
             mask |= bit;
             sum_r += u32::from(px[0]);
@@ -368,7 +533,7 @@ fn sample_braille_cell(
             count += 1;
             if px[0] >= 165 && px[1] <= 85 && px[2] <= 85 {
                 has_red_marker = true;
-            } else if matte_is_dark && px[0] >= 225 && px[1] >= 225 && px[2] >= 225 {
+            } else if fit.matte_is_dark && px[0] >= 225 && px[1] >= 225 && px[2] >= 225 {
                 has_white_marker = true;
             }
         }
@@ -393,7 +558,13 @@ fn sample_braille_cell(
     (ch, (color != Color::Reset).then_some(color))
 }
 
-fn sample_max_contrast_pixel(rgb: &RgbImage, sub_x: u32, sub_y: u32, fit: BrailleFit) -> [u8; 3] {
+fn sample_max_contrast_pixel(
+    rgb: &RgbImage,
+    ignored_mask: &[bool],
+    sub_x: u32,
+    sub_y: u32,
+    fit: BrailleFit,
+) -> [u8; 3] {
     let x0 = (sub_x * fit.src_w) / fit.draw_w;
     let y0 = (sub_y * fit.src_h) / fit.draw_h;
     let x1 = (((sub_x + 1) * fit.src_w) / fit.draw_w)
@@ -414,6 +585,11 @@ fn sample_max_contrast_pixel(rgb: &RgbImage, sub_x: u32, sub_y: u32, fit: Braill
     while y < y1 {
         let mut x = x0;
         while x < x1 {
+            let idx = (y * fit.src_w + x) as usize;
+            if ignored_mask.get(idx).copied().unwrap_or(false) {
+                x += step_x;
+                continue;
+            }
             let p = rgb.get_pixel(x, y);
             let candidate = [p[0], p[1], p[2]];
             let dist = color_distance(candidate, fit.matte);

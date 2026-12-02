@@ -25,10 +25,11 @@ use crate::cache::{
     HISTORICAL_TTL, METADATA_TTL,
 };
 use crate::domain::{
-    BmwAwardRow, BmwAwardStandings, Category, ClassificationRow, EventDetail, EventSummary,
-    GridEntry, GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot, RiderProfile,
-    RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary, SpeedKind,
-    TeamProfile, TrackWeather, UpcomingSchedule, WeekendFormat, normalize_classification_status,
+    BmwAwardRow, BmwAwardStandings, Category, CircuitSpecs, ClassificationRow, EventDetail,
+    EventSummary, GridEntry, GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot,
+    RiderProfile, RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary,
+    SpeedKind, TeamProfile, TrackWeather, UpcomingSchedule, WeekendFormat,
+    normalize_classification_status,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -389,7 +390,8 @@ impl<C: MotoGpClient> MotoGpService<C> {
             .map(|g| map_grid_entry(&g, &palette))
             .collect();
 
-        let (flag_image_url, circuit_image_url) = self.load_event_visual_urls(&event, ttl).await;
+        let (flag_image_url, circuit_image_url, circuit_specs) =
+            self.load_event_visual_urls(&event, ttl).await;
 
         Ok(EventDetail {
             season_year: season.year,
@@ -400,6 +402,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             starting_grid,
             flag_image_url,
             circuit_image_url,
+            circuit_specs,
         })
     }
 
@@ -927,13 +930,14 @@ impl<C: MotoGpClient> MotoGpService<C> {
             .clone()
             .unwrap_or_else(|| "MotoGP".to_owned());
         let event_shortname = feed.head.event_shortname.clone();
+        let circuit_name = feed.head.circuit_name.unwrap_or_default();
         let session_shortname = feed.head.session_shortname.clone().unwrap_or_default();
 
         let weather = self
             .lookup_live_session_weather(event_shortname.as_deref(), &category, &session_shortname)
             .await;
-        let next_up = self
-            .lookup_next_upcoming_schedule(event_shortname.as_deref(), Utc::now())
+        let (next_up, circuit_specs) = self
+            .lookup_live_schedule_and_specs(event_shortname.as_deref(), &circuit_name, Utc::now())
             .await;
 
         Ok(LiveTimingSnapshot {
@@ -943,7 +947,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 .event_tv_name
                 .or_else(|| feed.event.as_ref().and_then(|e| e.name.clone()))
                 .unwrap_or_default(),
-            circuit_name: feed.head.circuit_name.unwrap_or_default(),
+            circuit_name,
             session_shortname,
             session_kind,
             is_live,
@@ -953,6 +957,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             country_iso,
             flag_emoji,
             circuit_asset_url,
+            circuit_specs,
             weather,
             next_up,
             riders,
@@ -982,11 +987,12 @@ impl<C: MotoGpClient> MotoGpService<C> {
             .filter(|w| !w.is_empty())
     }
 
-    async fn lookup_next_upcoming_schedule(
+    async fn lookup_live_schedule_and_specs(
         &self,
         current_event_short: Option<&str>,
+        current_circuit_name: &str,
         now: DateTime<Utc>,
-    ) -> Option<UpcomingSchedule> {
+    ) -> (Option<UpcomingSchedule>, Option<CircuitSpecs>) {
         let current_year = u16::try_from(now.year()).unwrap_or(2026);
         let mut all_events = Vec::new();
         for year_raw in [current_year, current_year.saturating_add(1)] {
@@ -1001,6 +1007,9 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 all_events.extend(events);
             }
         }
+
+        let circuit_specs =
+            find_circuit_specs_for_live(&all_events, current_event_short, current_circuit_name);
 
         if let Some(mut upcoming) =
             select_next_upcoming_from_broadcast_events(&all_events, current_event_short, now)
@@ -1029,7 +1038,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
                     upcoming.end_iso.clone_from(&slot.date_end);
                 }
             }
-            return Some(upcoming);
+            return (Some(upcoming), circuit_specs);
         }
 
         // Fallback to Results calendar dates if Broadcast `/events` returned no future slots.
@@ -1043,23 +1052,26 @@ impl<C: MotoGpClient> MotoGpService<C> {
             }) {
                 let is_next =
                     current_event_short.is_none_or(|cur| !cur.eq_ignore_ascii_case(&ev.short_name));
-                return Some(UpcomingSchedule {
-                    is_next_event: is_next,
-                    event_name: ev.name,
-                    event_short_name: Some(ev.short_name),
-                    country_iso: ev.country_iso,
-                    flag_emoji: ev.flag_emoji,
-                    circuit_name: (!ev.circuit_name.is_empty()).then_some(ev.circuit_name),
-                    event_categories: ev.categories,
-                    category_name: None,
-                    session_label: None,
-                    start_iso: ev.date_start,
-                    end_iso: ev.date_end,
-                });
+                return (
+                    Some(UpcomingSchedule {
+                        is_next_event: is_next,
+                        event_name: ev.name,
+                        event_short_name: Some(ev.short_name),
+                        country_iso: ev.country_iso,
+                        flag_emoji: ev.flag_emoji,
+                        circuit_name: (!ev.circuit_name.is_empty()).then_some(ev.circuit_name),
+                        event_categories: ev.categories,
+                        category_name: None,
+                        session_label: None,
+                        start_iso: ev.date_start,
+                        end_iso: ev.date_end,
+                    }),
+                    circuit_specs,
+                );
             }
         }
 
-        None
+        (None, circuit_specs)
     }
 
     async fn fetch_standings_dto(
@@ -1119,9 +1131,9 @@ impl<C: MotoGpClient> MotoGpService<C> {
         &self,
         event: &EventSummary,
         ttl: Duration,
-    ) -> (Option<String>, Option<String>) {
+    ) -> (Option<String>, Option<String>, Option<CircuitSpecs>) {
         let Some(broadcast_id) = event.broadcast_id.as_ref() else {
-            return (None, None);
+            return (None, None, None);
         };
         let key = format!("broadcast:event:{broadcast_id}");
         let Ok(detail) = self
@@ -1130,7 +1142,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             })
             .await
         else {
-            return (None, None);
+            return (None, None, None);
         };
 
         let flag_url = detail
@@ -1151,8 +1163,9 @@ impl<C: MotoGpClient> MotoGpService<C> {
                         .and_then(|a| a.path.clone())
                 })
         });
+        let circuit_specs = extract_circuit_specs(&detail);
 
-        (flag_url, circuit_url)
+        (flag_url, circuit_url, circuit_specs)
     }
 
     async fn cached_fetch<T, F, Fut>(&self, key: &str, ttl: Duration, fetch: F) -> CoreResult<T>
@@ -1336,8 +1349,94 @@ fn map_grid_entry(dto: &GridPositionDto, palette: &ColorPaletteIndex) -> GridEnt
     }
 }
 
+/// Extracts official circuit technical specifications from a Broadcast event payload.
+///
+/// Prefers the active track layout (`is_active == Some(true)`), falling back to the first track.
+/// Returns `None` when no numeric track specifications are available.
+pub fn extract_circuit_specs(ev: &BroadcastEventDto) -> Option<CircuitSpecs> {
+    let circuit = ev.circuit.as_ref()?;
+    let track = circuit
+        .tracks
+        .iter()
+        .find(|t| t.is_active == Some(true))
+        .or_else(|| circuit.tracks.first());
+
+    let round_positive_meters = |val: f64| -> Option<u32> {
+        if !val.is_finite() || val <= 0.0 || val > f64::from(u32::MAX) {
+            return None;
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Some(val.round() as u32)
+    };
+    let parse_meters_str = |opt: Option<&str>| -> Option<u32> {
+        opt.and_then(|s| s.trim().parse::<f64>().ok())
+            .and_then(round_positive_meters)
+    };
+    let parse_corners = |opt: Option<&str>| -> Option<u8> {
+        opt.and_then(|s| s.trim().parse::<u8>().ok())
+            .filter(|&v| v > 0)
+    };
+    let units_meters = |units: Option<&gpterm_api::models::common::MeasurementUnitsDto>| {
+        units
+            .and_then(|u| u.meters.or_else(|| u.kilometers.map(|km| km * 1_000.0)))
+            .and_then(round_positive_meters)
+    };
+
+    let specs = CircuitSpecs {
+        length_m: track.and_then(|t| {
+            units_meters(t.length_units.as_ref()).or_else(|| parse_meters_str(t.length.as_deref()))
+        }),
+        width_m: track.and_then(|t| {
+            units_meters(t.width_units.as_ref()).or_else(|| parse_meters_str(t.width.as_deref()))
+        }),
+        longest_straight_m: track.and_then(|t| {
+            units_meters(t.longest_straight_units.as_ref())
+                .or_else(|| parse_meters_str(t.longest_straight.as_deref()))
+        }),
+        left_corners: track.and_then(|t| parse_corners(t.left_corners.as_deref())),
+        right_corners: track.and_then(|t| parse_corners(t.right_corners.as_deref())),
+        constructed: circuit.constructed,
+    };
+
+    if specs.is_empty() { None } else { Some(specs) }
+}
+
+fn find_circuit_specs_for_live(
+    events: &[BroadcastEventDto],
+    current_event_short: Option<&str>,
+    current_circuit_name: &str,
+) -> Option<CircuitSpecs> {
+    let circuit_key = normalize_lookup_key(current_circuit_name);
+    if !circuit_key.is_empty()
+        && let Some(specs) = events
+            .iter()
+            .filter(|ev| {
+                ev.circuit
+                    .as_ref()
+                    .and_then(|c| c.name.as_deref())
+                    .is_some_and(|n| normalize_lookup_key(n) == circuit_key)
+            })
+            .find_map(extract_circuit_specs)
+    {
+        return Some(specs);
+    }
+
+    let short = current_event_short?.trim();
+    if short.is_empty() {
+        return None;
+    }
+    events
+        .iter()
+        .filter(|ev| {
+            ev.shortname
+                .as_deref()
+                .is_some_and(|s| s.eq_ignore_ascii_case(short))
+        })
+        .find_map(extract_circuit_specs)
+}
+
 /// Selects the most relevant default event from a season calendar for a given reference date:
-/// 1. Any event currently marked `LIVE` (most recent if multiple).
+/// 1. Any event currently marked `LIVE` or `CURRENT` (most recent if multiple).
 /// 2. Otherwise the latest finished or already-started event (`status == "FINISHED"` or `date_start <= today`).
 /// 3. Otherwise (upcoming season with nothing started yet) the earliest upcoming event.
 pub fn select_latest_event(events: &[EventSummary], today: NaiveDate) -> Option<&EventSummary> {
@@ -1352,7 +1451,7 @@ pub fn select_latest_event(events: &[EventSummary], today: NaiveDate) -> Option<
     let is_live = |ev: &EventSummary| {
         ev.status
             .as_deref()
-            .is_some_and(|s| s.eq_ignore_ascii_case("LIVE"))
+            .is_some_and(|s| s.eq_ignore_ascii_case("LIVE") || s.eq_ignore_ascii_case("CURRENT"))
     };
 
     if let Some(live) = events

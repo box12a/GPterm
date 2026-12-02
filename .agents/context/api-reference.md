@@ -106,3 +106,9 @@
 
 12. **HTTP `424 Failed Dependency` (`"WAF block detected."`) on 2026 Standings (2026-12-02)**:
     - `GET /results/standings` for season `2026` (`e88b4e43-2209-47aa-8e83-0e0b1cedde6e`) currently returns HTTP `424` with body `"WAF block detected."` (upstream Pulselive server-to-server block, while `2025` returns `200`). `gpterm-core` sets `api_blocked: true` on `424` (distinct from `404`/empty unpublished standings) so the TUI surfaces a clear upstream notice.
+13. **Ongoing GP Weekend Omitted by `isFinished=false` & `"CURRENT"` Status (2026-12-02, `robschmitt/MotoGP-API#6`)**:
+    - Calling `GET /results/events?seasonUuid=...&isFinished=false` omits an event that is currently underway, and ongoing Grand Prix weekends may carry `"status": "CURRENT"` rather than `"LIVE"`.
+    - **Rule**: Always omit `isFinished` (pass `None`, as `gpterm-core` does) and treat both `"LIVE"` and `"CURRENT"` as active in `select_latest_event`.
+14. **Mislabeled `+00:00` Offset on `/results/sessions` `date` Field (2026-12-02, `robschmitt/MotoGP-API#5`)**:
+    - `GET /results/sessions` emits `date` formatted with `+00:00` even though the wall-clock time is actually the local circuit time (not UTC).
+    - **Rule**: Never compute UTC countdowns or live wake-up windows from `/results/sessions` `date`. Always use Broadcast `GET /events` `broadcasts[].date_start` / `date_end`, which include accurate local timezone offsets (e.g., `+07:00`, `+01:00`).

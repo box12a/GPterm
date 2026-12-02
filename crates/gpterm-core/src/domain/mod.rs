@@ -186,6 +186,39 @@ pub struct GridEntry {
     pub color: Option<OfficialColorPair>,
 }
 
+/// Technical circuit specifications extracted from the Broadcast API's active track configuration.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CircuitSpecs {
+    /// Track length in meters (e.g., `4657`).
+    pub length_m: Option<u32>,
+    /// Track width in meters (e.g., `12`).
+    pub width_m: Option<u32>,
+    /// Longest straight in meters (e.g., `1047`).
+    pub longest_straight_m: Option<u32>,
+    /// Number of left corners.
+    pub left_corners: Option<u8>,
+    /// Number of right corners.
+    pub right_corners: Option<u8>,
+    /// Construction year when provided.
+    pub constructed: Option<u16>,
+}
+
+impl CircuitSpecs {
+    /// Returns `true` when no technical specifications are populated.
+    pub const fn is_empty(&self) -> bool {
+        self.length_m.is_none()
+            && self.width_m.is_none()
+            && self.longest_straight_m.is_none()
+            && self.left_corners.is_none()
+            && self.right_corners.is_none()
+    }
+
+    /// Returns total corners (`left + right`) when both counts are available.
+    pub fn total_corners(&self) -> Option<u8> {
+        Some(self.left_corners?.saturating_add(self.right_corners?))
+    }
+}
+
 /// Detailed view of a single Grand Prix weekend, its detected format, sessions, and starting grid.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventDetail {
@@ -205,6 +238,9 @@ pub struct EventDetail {
     pub flag_image_url: Option<String>,
     /// Official circuit layout image URL (SVG or PNG) from Broadcast API when available.
     pub circuit_image_url: Option<String>,
+    /// Official circuit technical specifications (length, corners, straight, width) when available.
+    #[serde(default)]
+    pub circuit_specs: Option<CircuitSpecs>,
 }
 
 /// Single row in a session classification (Race, Sprint, Practice, Qualifying, or Test).
@@ -561,6 +597,15 @@ impl UpcomingSchedule {
         }
         Some(raw.to_owned())
     }
+
+    /// Formats the exact local timestamp when smart auto-refresh wakes up (`start - 2 minutes`),
+    /// e.g. `"29/01 00:58"`.
+    pub fn formatted_local_resume_time(&self) -> Option<String> {
+        let raw = self.start_iso.as_deref()?.trim();
+        let dt = DateTime::parse_from_rfc3339(raw).ok()?;
+        let resume = dt.with_timezone(&Local) - chrono::Duration::minutes(2);
+        Some(resume.format("%d/%m %H:%M").to_string())
+    }
 }
 
 fn parse_iso_to_utc(raw: &str) -> Option<DateTime<Utc>> {
@@ -641,6 +686,9 @@ pub struct LiveTimingSnapshot {
     pub flag_emoji: Option<String>,
     /// Official circuit layout image URL when present.
     pub circuit_asset_url: Option<String>,
+    /// Official circuit technical specifications when enriched from Broadcast API.
+    #[serde(default)]
+    pub circuit_specs: Option<CircuitSpecs>,
     /// Structured track weather enriched best-effort from Results API sessions when published.
     pub weather: Option<TrackWeather>,
     /// Next scheduled track session (all categories) or next upcoming event with countdown timestamp.

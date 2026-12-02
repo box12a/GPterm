@@ -1,7 +1,8 @@
 //! Centered fullscreen circuit map zoom popup (`z`) with high-resolution rendering
-//! (native Kitty/Sixel/iTerm2 HD pixels or 2×4 colored Unicode Braille) and complete legend.
+//! (native Kitty/Sixel/iTerm2 HD pixels or 2×4 colored Unicode Braille), official marker legend,
+//! and official circuit technical specifications.
 
-use gpterm_core::{RgbColor, TextKey};
+use gpterm_core::{CircuitSpecs, Locale, RgbColor, TextKey};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
@@ -9,6 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
 use crate::app::TuiApp;
+use crate::theme::TuiTheme;
 use crate::views::render_circuit_image_box;
 
 /// Renders the centered zoomed circuit popup over the active view.
@@ -20,6 +22,8 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let theme = app.theme;
 
     let (circuit_url, circuit_name) = app.active_circuit_context();
+    let specs = app.active_circuit_specs().cloned();
+    let use_braille = app.use_braille_circuits;
     let title = if circuit_name.is_empty() {
         format!(" {} ", locale.t(TextKey::CircuitZoomTitle))
     } else {
@@ -38,9 +42,10 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
 
+    let footer_h = if specs.is_some() { 5 } else { 4 };
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Min(8), Constraint::Length(4)])
+        .constraints([Constraint::Min(8), Constraint::Length(footer_h)])
         .split(inner);
 
     render_circuit_image_box(
@@ -51,11 +56,48 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         &circuit_name,
     );
 
+    let legend_lines = build_legend_lines(locale, theme, use_braille);
+
+    if let Some(ref circuit_specs) = specs
+        && sections[1].width >= 60
+    {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
+            .split(sections[1]);
+
+        frame.render_widget(
+            Paragraph::new(legend_lines)
+                .style(theme.base())
+                .wrap(Wrap { trim: true }),
+            cols[0],
+        );
+        frame.render_widget(
+            Paragraph::new(build_specs_lines(locale, theme, circuit_specs))
+                .style(theme.base())
+                .wrap(Wrap { trim: true }),
+            cols[1],
+        );
+    } else {
+        let mut combined = legend_lines;
+        if let Some(ref circuit_specs) = specs {
+            combined.extend(build_specs_lines(locale, theme, circuit_specs));
+        }
+        frame.render_widget(
+            Paragraph::new(combined)
+                .style(theme.base())
+                .wrap(Wrap { trim: true }),
+            sections[1],
+        );
+    }
+}
+
+fn build_legend_lines(locale: Locale, theme: TuiTheme, use_braille: bool) -> Vec<Line<'static>> {
     let red = Style::new().fg(theme.rgb(RgbColor::new(235, 38, 32)));
     let white = Style::new().fg(theme.rgb(RgbColor::new(245, 245, 245)));
     let gray = theme.muted();
 
-    let legend_lines = vec![
+    let mut lines = vec![
         Line::from(vec![
             Span::raw("  "),
             Span::styled("■ ", red),
@@ -66,17 +108,67 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             Span::styled("■ ", white),
             Span::raw(locale.t(TextKey::LegendFullSpeed)),
         ]),
-        Line::from(vec![
+    ];
+    // Turn-number circles are intentionally stripped in Braille mode to keep the track crisp;
+    // keep the legend entry on native HD pixel terminals (Kitty / Sixel / iTerm2).
+    if !use_braille {
+        lines.push(Line::from(vec![
             Span::raw("  "),
             Span::styled("● ", gray),
             Span::raw(locale.t(TextKey::LegendFullTurns)),
-        ]),
-    ];
+        ]));
+    }
+    lines
+}
 
-    let legend = Paragraph::new(legend_lines)
-        .style(theme.base())
-        .wrap(Wrap { trim: true });
-    frame.render_widget(legend, sections[1]);
+fn build_specs_lines(locale: Locale, theme: TuiTheme, specs: &CircuitSpecs) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    if let Some(length_m) = specs.length_m {
+        let km = f64::from(length_m) / 1_000.0;
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{}: ", locale.t(TextKey::SpecLength)),
+                theme.table_header(),
+            ),
+            Span::raw(format!("{km:.2} km ({length_m} m)")),
+        ]));
+    }
+    if let Some(total) = specs.total_corners() {
+        let detail = match (specs.left_corners, specs.right_corners) {
+            (Some(left), Some(right)) => format!(
+                "{total} ({left} {} / {right} {})",
+                locale.t(TextKey::SpecLeftShort),
+                locale.t(TextKey::SpecRightShort)
+            ),
+            _ => total.to_string(),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{}: ", locale.t(TextKey::SpecCorners)),
+                theme.table_header(),
+            ),
+            Span::raw(detail),
+        ]));
+    }
+    if let Some(straight_m) = specs.longest_straight_m {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{}: ", locale.t(TextKey::SpecStraight)),
+                theme.table_header(),
+            ),
+            Span::raw(format!("{straight_m} m")),
+        ]));
+    }
+    if let Some(width_m) = specs.width_m {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{}: ", locale.t(TextKey::SpecWidth)),
+                theme.table_header(),
+            ),
+            Span::raw(format!("{width_m} m")),
+        ]));
+    }
+    lines
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
