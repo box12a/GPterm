@@ -1237,3 +1237,31 @@ fn stepping_season_clears_stale_single_category_list_so_calendar_event_can_cycle
     assert!(app.apply_command(TuiCommand::CycleCategory));
     assert_eq!(app.selected_category, "moto3");
 }
+
+#[test]
+fn requests_synchronized_clear_when_moving_selection_with_emoji_flags_enabled() {
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        emoji_flags: true,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.live = Some(sample_live_snapshot());
+    app.live_table.select(Some(0));
+    let _ = app.take_needs_clear();
+
+    // Moving down to a new rider with emoji flags enabled triggers a synchronized clear
+    assert!(!app.apply_command(TuiCommand::MoveDown));
+    assert_eq!(app.live_table.selected(), Some(1));
+    assert!(app.take_needs_clear());
+
+    // Pressing down at the last row does not change selection -> no unnecessary clear
+    assert!(!app.apply_command(TuiCommand::MoveDown));
+    assert!(!app.take_needs_clear());
+
+    // With `--ascii-flags`, selection movement stays purely incremental (no clear needed)
+    app.emoji_flags = false;
+    assert!(!app.apply_command(TuiCommand::MoveUp));
+    assert_eq!(app.live_table.selected(), Some(0));
+    assert!(!app.take_needs_clear());
+}

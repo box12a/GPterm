@@ -532,19 +532,27 @@ impl TuiApp {
                 true
             }
             TuiCommand::MoveUp => {
-                self.move_selection(-1);
+                if self.move_selection(-1) && self.emoji_flags {
+                    self.needs_clear = true;
+                }
                 false
             }
             TuiCommand::MoveDown => {
-                self.move_selection(1);
+                if self.move_selection(1) && self.emoji_flags {
+                    self.needs_clear = true;
+                }
                 false
             }
             TuiCommand::MoveTop => {
-                self.select_edge(true);
+                if self.select_edge(true) && self.emoji_flags {
+                    self.needs_clear = true;
+                }
                 false
             }
             TuiCommand::MoveBottom => {
-                self.select_edge(false);
+                if self.select_edge(false) && self.emoji_flags {
+                    self.needs_clear = true;
+                }
                 false
             }
             TuiCommand::PrevSubTab => self.cycle_sub_tab(-1),
@@ -617,32 +625,39 @@ impl TuiApp {
         }
     }
 
-    fn move_selection(&mut self, delta: isize) {
+    fn move_selection(&mut self, delta: isize) -> bool {
         let len = self.active_table_len();
         if len == 0 {
-            self.active_table_state_mut().select(None);
-            return;
+            let state = self.active_table_state_mut();
+            let changed = state.selected().is_some();
+            state.select(None);
+            return changed;
         }
         let state = self.active_table_state_mut();
-        let current = state.selected().unwrap_or(0);
+        let prev = state.selected();
+        let current = prev.unwrap_or(0);
         let next = if delta < 0 {
             current.saturating_sub(delta.unsigned_abs())
         } else {
             (current + delta.unsigned_abs()).min(len - 1)
         };
         state.select(Some(next));
+        prev != Some(next)
     }
 
-    fn select_edge(&mut self, top: bool) {
+    fn select_edge(&mut self, top: bool) -> bool {
         let len = self.active_table_len();
         let state = self.active_table_state_mut();
-        if len == 0 {
-            state.select(None);
+        let prev = state.selected();
+        let next = if len == 0 {
+            None
         } else if top {
-            state.select(Some(0));
+            Some(0)
         } else {
-            state.select(Some(len - 1));
-        }
+            Some(len - 1)
+        };
+        state.select(next);
+        prev != next
     }
 
     fn cycle_sub_tab(&mut self, delta: i8) -> bool {
@@ -898,12 +913,8 @@ where
             spawn_categories_fetch(&service, year, tx.clone());
         }
 
-        if app.take_needs_clear() {
-            guard.terminal_mut().clear()?;
-        }
-        guard
-            .terminal_mut()
-            .draw(|frame| views::render(frame, &mut app))?;
+        let full_clear = app.take_needs_clear();
+        guard.draw_frame(full_clear, |frame| views::render(frame, &mut app))?;
 
         // Drain all ready background messages before polling keyboard input.
         while let Ok(msg) = rx.try_recv() {
@@ -1327,6 +1338,7 @@ fn apply_decoded_image(
                 let proto = p.new_resize_protocol(dyn_img);
                 app.images.insert(url, proto);
             }
+            app.needs_clear = true;
         }
         Err(err) => {
             debug!(%url, %err, "visual asset could not be decoded for TUI panel");

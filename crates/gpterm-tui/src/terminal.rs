@@ -8,10 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::execute;
 use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
+    disable_raw_mode, enable_raw_mode,
 };
-use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use ratatui::{Frame, Terminal};
 
 use crate::error::TuiResult;
 
@@ -60,6 +61,25 @@ impl TerminalGuard {
     pub const fn terminal_mut(&mut self) -> &mut Terminal<CrosstermBackend<Stdout>> {
         &mut self.terminal
     }
+
+    /// Renders a frame, optionally performing a full clear + redraw wrapped in DEC Private Mode
+    /// 2026 (`BeginSynchronizedUpdate` / `EndSynchronizedUpdate`) so supporting terminals apply
+    /// the wipe and new frame atomically with zero flicker and zero leftover ghost characters.
+    pub fn draw_frame<F>(&mut self, full_clear: bool, render_fn: F) -> TuiResult<()>
+    where
+        F: FnOnce(&mut Frame<'_>),
+    {
+        if full_clear {
+            let _ = execute!(self.terminal.backend_mut(), BeginSynchronizedUpdate);
+            let clear_res = self.terminal.clear();
+            let draw_res = clear_res.and_then(|()| self.terminal.draw(render_fn).map(|_| ()));
+            let _ = execute!(self.terminal.backend_mut(), EndSynchronizedUpdate);
+            draw_res?;
+        } else {
+            self.terminal.draw(render_fn)?;
+        }
+        Ok(())
+    }
 }
 
 impl Drop for TerminalGuard {
@@ -74,7 +94,7 @@ pub fn restore_terminal_best_effort() {
     if TERMINAL_ACTIVE.swap(false, Ordering::SeqCst) {
         let _ = disable_raw_mode();
         let mut stdout = io::stdout();
-        let _ = execute!(stdout, LeaveAlternateScreen);
+        let _ = execute!(stdout, EndSynchronizedUpdate, LeaveAlternateScreen);
     }
 }
 
