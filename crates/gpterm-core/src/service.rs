@@ -987,9 +987,9 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 .or_else(|| c.tracks.first())
                 .and_then(|t| {
                     t.assets
-                        .get("simple")
-                        .or_else(|| t.assets.get("info"))
+                        .get("info")
                         .and_then(|opt| opt.as_ref())
+                        .or_else(|| t.assets.get("simple").and_then(|opt| opt.as_ref()))
                         .and_then(|a| a.path.clone())
                 })
         });

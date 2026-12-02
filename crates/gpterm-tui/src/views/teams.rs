@@ -1,5 +1,5 @@
 //! Official Teams Roster view (`Tab::Teams`) with official MotoGP hex color swatches,
-//! rider rosters, and team banner side panel.
+//! ellipsis truncation, rider rosters, and team banner side panel.
 
 use gpterm_core::TextKey;
 use ratatui::Frame;
@@ -8,7 +8,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 
 use crate::app::TuiApp;
-use crate::views::{render_image_box, split_main_and_side};
+use crate::views::{
+    TABLE_COL_SPACING, render_image_box, resolve_table_col_widths, split_main_and_side,
+    truncate_with_ellipsis,
+};
 
 /// Renders the Official Teams Roster tab.
 pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
@@ -22,6 +25,14 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .map_or_else(|| "—".to_owned(), |y| y.to_string());
     let title = format!(" {} ({season_str}) ", locale.t(TextKey::TitleTeams));
 
+    let widths = [
+        Constraint::Length(10),
+        Constraint::Min(24),
+        Constraint::Length(12),
+        Constraint::Min(24),
+    ];
+    let col_widths = resolve_table_col_widths(main_area, &widths);
+
     let header = Row::new([
         Cell::from(locale.t(TextKey::ColColor)),
         Cell::from(locale.t(TextKey::ColTeam)),
@@ -29,6 +40,10 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         Cell::from(locale.t(TextKey::ColRiders)),
     ])
     .style(theme.table_header());
+
+    let team_w = col_widths.get(1).copied().unwrap_or(24);
+    let ctor_w = col_widths.get(2).copied().unwrap_or(12);
+    let riders_w = col_widths.get(3).copied().unwrap_or(24);
 
     let rows: Vec<Row<'_>> = app
         .teams
@@ -45,22 +60,19 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             );
             Row::new([
                 Cell::from(Line::from(swatch)),
-                Cell::from(t.name.clone()),
-                Cell::from(t.constructor_name.as_deref().unwrap_or("-")),
-                Cell::from(t.rider_names.join(", ")),
+                Cell::from(truncate_with_ellipsis(&t.name, team_w)),
+                Cell::from(truncate_with_ellipsis(
+                    t.constructor_name.as_deref().unwrap_or("-"),
+                    ctor_w,
+                )),
+                Cell::from(truncate_with_ellipsis(&t.rider_names.join(", "), riders_w)),
             ])
         })
         .collect();
 
-    let widths = [
-        Constraint::Length(10),
-        Constraint::Min(24),
-        Constraint::Length(12),
-        Constraint::Min(24),
-    ];
-
     let table = Table::new(rows, widths)
         .header(header)
+        .column_spacing(TABLE_COL_SPACING)
         .row_highlight_style(theme.selected_row())
         .block(
             Block::default()

@@ -1,16 +1,25 @@
 //! Country ISO-2 / MotoGP IOC alpha-3 code to Unicode regional indicator flag conversion.
 
+/// Normalizes a 2-letter ISO 3166-1 alpha-2 code (e.g., `"ES"`, `"fr"`) or a 3-letter
+/// MotoGP IOC nation code (e.g., `"SPA"`, `"FRA"`, `"ITA"`, `"THA"`) into an uppercase
+/// 2-letter ISO code (`"ES"`, `"FR"`, `"IT"`, `"TH"`).
+///
+/// Returns `None` if the input is empty or unrecognized.
+pub fn country_iso2(code: &str) -> Option<String> {
+    let trimmed = code.trim().to_ascii_uppercase();
+    match trimmed.len() {
+        2 if trimmed.bytes().all(|b| b.is_ascii_uppercase()) => Some(trimmed),
+        3 => ioc_to_alpha2(&trimmed).map(ToOwned::to_owned),
+        _ => None,
+    }
+}
+
 /// Converts a two-letter ISO 3166-1 alpha-2 code (e.g., `"ES"`, `"FR"`) or a MotoGP three-letter
 /// nation code (e.g., `"SPA"`, `"FRA"`, `"ITA"`, `"THA"`) into a Unicode flag emoji (`🇪🇸`, `🇫🇷`, etc.).
 ///
 /// Returns `None` if the code is unknown or cannot form a valid regional indicator pair.
 pub fn flag_emoji_from_iso(code: &str) -> Option<String> {
-    let trimmed = code.trim().to_ascii_uppercase();
-    let alpha2 = match trimmed.len() {
-        2 if trimmed.bytes().all(|b| b.is_ascii_uppercase()) => trimmed.as_str(),
-        3 => ioc_to_alpha2(&trimmed)?,
-        _ => return None,
-    };
+    let alpha2 = country_iso2(code)?;
 
     let mut out = String::with_capacity(8);
     for byte in alpha2.bytes() {

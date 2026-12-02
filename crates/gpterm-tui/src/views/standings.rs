@@ -4,11 +4,15 @@
 use gpterm_core::{StandingsKind, TextKey};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Tabs, Wrap};
 
 use crate::app::{StandingsData, TuiApp};
-use crate::views::split_main_and_side;
+use crate::views::{
+    TABLE_COL_SPACING, format_country_tag, resolve_table_col_widths, split_main_and_side,
+    truncate_with_ellipsis,
+};
 
 const SUB_TABS: [(StandingsKind, TextKey); 4] = [
     (StandingsKind::Riders, TextKey::SubTabRiders),
@@ -38,9 +42,22 @@ fn render_sub_tabs(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
 
+    // Style only the exact label Span (with plain un-underlined spaces around it and empty Tabs
+    // padding) so the underline stops strictly at the text boundaries.
     let titles: Vec<Line<'_>> = SUB_TABS
         .iter()
-        .map(|(_, key)| Line::from(format!(" {} ", locale.t(*key))))
+        .map(|(kind, key)| {
+            let style = if *kind == app.standings_kind {
+                theme.active_sub_tab()
+            } else {
+                theme.inactive_tab()
+            };
+            Line::from(vec![
+                Span::raw(" "),
+                Span::styled(locale.t(*key), style),
+                Span::raw(" "),
+            ])
+        })
         .collect();
     let selected = SUB_TABS
         .iter()
@@ -49,8 +66,9 @@ fn render_sub_tabs(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 
     let tabs = Tabs::new(titles)
         .select(selected)
-        .style(theme.base().patch(theme.inactive_tab()))
-        .highlight_style(theme.active_sub_tab())
+        .padding("", "")
+        .style(theme.base())
+        .highlight_style(Style::default())
         .divider(Span::styled("│", theme.muted()))
         .block(
             Block::default()
@@ -102,6 +120,18 @@ fn render_riders_table(
         standings.category_name,
         standings.season_year
     );
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Length(5),
+        Constraint::Min(22),
+        Constraint::Min(20),
+        Constraint::Length(6),
+        Constraint::Length(5),
+        Constraint::Length(6),
+        Constraint::Length(5),
+    ];
+    let col_widths = resolve_table_col_widths(area, &widths);
+
     let header = Row::new([
         Cell::from(locale.t(TextKey::ColPos)),
         Cell::from(locale.t(TextKey::ColNum)),
@@ -114,6 +144,9 @@ fn render_riders_table(
     ])
     .style(theme.table_header());
 
+    let rider_w = col_widths.get(2).copied().unwrap_or(22).saturating_sub(1);
+    let team_w = col_widths.get(3).copied().unwrap_or(20);
+
     let rows: Vec<Row<'_>> = standings
         .rows
         .iter()
@@ -121,18 +154,17 @@ fn render_riders_table(
             let num = r
                 .rider_number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
-            let flag = r
-                .flag_emoji
-                .as_deref()
-                .map_or_else(String::new, |f| format!("{f} "));
+            let tag = format_country_tag(r.country_iso.as_deref());
+            let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.rider_name), rider_w);
+            let team_text = truncate_with_ellipsis(r.team_name.as_deref().unwrap_or("-"), team_w);
             Row::new([
                 Cell::from(format!("{:>2}", r.position)),
                 Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
                 Cell::from(Line::from(vec![
                     Span::styled("▎", theme.official_accent(r.color)),
-                    Span::raw(format!("{flag}{}", r.rider_name)),
+                    Span::raw(rider_text),
                 ])),
-                Cell::from(r.team_name.as_deref().unwrap_or("-")),
+                Cell::from(team_text),
                 Cell::from(format_points(r.points)),
                 Cell::from(r.race_wins.to_string()),
                 Cell::from(r.sprint_wins.to_string()),
@@ -141,19 +173,9 @@ fn render_riders_table(
         })
         .collect();
 
-    let widths = [
-        Constraint::Length(4),
-        Constraint::Length(5),
-        Constraint::Min(22),
-        Constraint::Min(20),
-        Constraint::Length(6),
-        Constraint::Length(5),
-        Constraint::Length(6),
-        Constraint::Length(5),
-    ];
-
     let table = Table::new(rows, widths)
         .header(header)
+        .column_spacing(TABLE_COL_SPACING)
         .row_highlight_style(theme.selected_row())
         .block(
             Block::default()
@@ -179,6 +201,16 @@ fn render_bmw_table(
         locale.t(TextKey::TitleBmwAward),
         standings.season_year
     );
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Length(5),
+        Constraint::Min(22),
+        Constraint::Min(20),
+        Constraint::Length(12),
+        Constraint::Length(6),
+    ];
+    let col_widths = resolve_table_col_widths(area, &widths);
+
     let header = Row::new([
         Cell::from(locale.t(TextKey::ColPos)),
         Cell::from(locale.t(TextKey::ColNum)),
@@ -189,6 +221,10 @@ fn render_bmw_table(
     ])
     .style(theme.table_header());
 
+    let rider_w = col_widths.get(2).copied().unwrap_or(22).saturating_sub(1);
+    let team_w = col_widths.get(3).copied().unwrap_or(20);
+    let ctor_w = col_widths.get(4).copied().unwrap_or(12);
+
     let rows: Vec<Row<'_>> = standings
         .rows
         .iter()
@@ -196,35 +232,31 @@ fn render_bmw_table(
             let num = r
                 .rider_number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
-            let flag = r
-                .flag_emoji
-                .as_deref()
-                .map_or_else(String::new, |f| format!("{f} "));
+            let tag = format_country_tag(r.country_iso.as_deref());
+            let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.rider_name), rider_w);
             Row::new([
                 Cell::from(format!("{:>2}", r.position)),
                 Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
                 Cell::from(Line::from(vec![
                     Span::styled("▎", theme.official_accent(r.color)),
-                    Span::raw(format!("{flag}{}", r.rider_name)),
+                    Span::raw(rider_text),
                 ])),
-                Cell::from(r.team_name.as_deref().unwrap_or("-")),
-                Cell::from(r.constructor_name.as_deref().unwrap_or("-")),
+                Cell::from(truncate_with_ellipsis(
+                    r.team_name.as_deref().unwrap_or("-"),
+                    team_w,
+                )),
+                Cell::from(truncate_with_ellipsis(
+                    r.constructor_name.as_deref().unwrap_or("-"),
+                    ctor_w,
+                )),
                 Cell::from(format_points(r.points)),
             ])
         })
         .collect();
 
-    let widths = [
-        Constraint::Length(4),
-        Constraint::Length(5),
-        Constraint::Min(22),
-        Constraint::Min(20),
-        Constraint::Length(12),
-        Constraint::Length(6),
-    ];
-
     let table = Table::new(rows, widths)
         .header(header)
+        .column_spacing(TABLE_COL_SPACING)
         .row_highlight_style(theme.selected_row())
         .block(
             Block::default()
@@ -256,6 +288,16 @@ fn render_group_table(
         group.category_name,
         group.season_year
     );
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Min(26),
+        Constraint::Length(14),
+        Constraint::Length(7),
+        Constraint::Length(6),
+        Constraint::Length(6),
+    ];
+    let col_widths = resolve_table_col_widths(area, &widths);
+
     let header = Row::new([
         Cell::from(locale.t(TextKey::ColPos)),
         Cell::from(locale.t(TextKey::ColTeam)),
@@ -266,6 +308,9 @@ fn render_group_table(
     ])
     .style(theme.table_header());
 
+    let name_w = col_widths.get(1).copied().unwrap_or(26).saturating_sub(3);
+    let sub_w = col_widths.get(2).copied().unwrap_or(14);
+
     let rows: Vec<Row<'_>> = group
         .rows
         .iter()
@@ -274,9 +319,12 @@ fn render_group_table(
                 Cell::from(format!("{:>2}", r.position)),
                 Cell::from(Line::from(vec![
                     Span::styled("██ ", theme.official_accent(r.color)),
-                    Span::raw(r.name.clone()),
+                    Span::raw(truncate_with_ellipsis(&r.name, name_w)),
                 ])),
-                Cell::from(r.subtitle.as_deref().unwrap_or("-")),
+                Cell::from(truncate_with_ellipsis(
+                    r.subtitle.as_deref().unwrap_or("-"),
+                    sub_w,
+                )),
                 Cell::from(format_points(r.points)),
                 Cell::from(r.race_wins.to_string()),
                 Cell::from(r.sprint_wins.to_string()),
@@ -284,17 +332,9 @@ fn render_group_table(
         })
         .collect();
 
-    let widths = [
-        Constraint::Length(4),
-        Constraint::Min(26),
-        Constraint::Length(14),
-        Constraint::Length(7),
-        Constraint::Length(6),
-        Constraint::Length(6),
-    ];
-
     let table = Table::new(rows, widths)
         .header(header)
+        .column_spacing(TABLE_COL_SPACING)
         .row_highlight_style(theme.selected_row())
         .block(
             Block::default()
@@ -342,9 +382,10 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
                     format!(" #{} ", r.rider_number.unwrap_or(0)),
                     theme.official_badge(r.color),
                 );
+                let tag = format_country_tag(r.country_iso.as_deref());
                 lines.push(Line::from(vec![
                     badge,
-                    Span::raw(format!(" {}", r.rider_name)),
+                    Span::raw(format!(" {tag}{}", r.rider_name)),
                 ]));
                 lines.push(Line::default());
                 if let Some(team) = &r.team_name {
@@ -381,9 +422,10 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
                     format!(" #{} ", r.rider_number.unwrap_or(0)),
                     theme.official_badge(r.color),
                 );
+                let tag = format_country_tag(r.country_iso.as_deref());
                 lines.push(Line::from(vec![
                     badge,
-                    Span::raw(format!(" {}", r.rider_name)),
+                    Span::raw(format!(" {tag}{}", r.rider_name)),
                 ]));
                 lines.push(Line::default());
                 if let Some(team) = &r.team_name {
