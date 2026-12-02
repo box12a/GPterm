@@ -2,7 +2,7 @@
 
 pub mod format;
 
-use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone, Utc};
 use gpterm_api::{
     CategoryUuid, EventUuid, RiderUuid, SeasonUuid, SeasonYear, SessionKind, SessionUuid, TeamUuid,
 };
@@ -585,27 +585,56 @@ impl UpcomingSchedule {
         now >= window_start && now <= window_end
     }
 
-    /// Formats `start_iso` in the user's local timezone (e.g., `"28/02 10:45"` or `"2027-02-26"`).
+    /// Formats `start_iso` in the user's local timezone using unambiguous 24h `HHhMM` format,
+    /// automatically appending `/YYYY` whenever the year differs from the current local year
+    /// (e.g., `"29/01/2027 01h00"` in 2026, or `"15/03 14h00"` within the same year).
     pub fn formatted_local_start(&self) -> Option<String> {
+        self.formatted_local_start_at(Utc::now())
+    }
+
+    /// Deterministic variant of [`Self::formatted_local_start`] evaluated relative to `now`.
+    pub fn formatted_local_start_at(&self, now: DateTime<Utc>) -> Option<String> {
         let raw = self.start_iso.as_deref()?.trim();
+        let current_year = now.with_timezone(&Local).year();
         if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
             let local = dt.with_timezone(&Local);
-            return Some(local.format("%d/%m %H:%M").to_string());
+            return Some(format_local_datetime_24h(local, current_year));
         }
         if let Ok(date) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-            return Some(date.format("%d/%m/%Y").to_string());
+            let fmt = if date.year() == current_year {
+                "%d/%m"
+            } else {
+                "%d/%m/%Y"
+            };
+            return Some(date.format(fmt).to_string());
         }
         Some(raw.to_owned())
     }
 
-    /// Formats the exact local timestamp when smart auto-refresh wakes up (`start - 2 minutes`),
-    /// e.g. `"29/01 00:58"`.
+    /// Formats the exact local timestamp when smart auto-refresh wakes up (`start - 2 minutes`)
+    /// in unambiguous 24h `HHhMM` format, appending `/YYYY` when the year differs from today
+    /// (e.g. `"29/01/2027 00h58"`).
     pub fn formatted_local_resume_time(&self) -> Option<String> {
+        self.formatted_local_resume_time_at(Utc::now())
+    }
+
+    /// Deterministic variant of [`Self::formatted_local_resume_time`] evaluated relative to `now`.
+    pub fn formatted_local_resume_time_at(&self, now: DateTime<Utc>) -> Option<String> {
         let raw = self.start_iso.as_deref()?.trim();
         let dt = DateTime::parse_from_rfc3339(raw).ok()?;
         let resume = dt.with_timezone(&Local) - chrono::Duration::minutes(2);
-        Some(resume.format("%d/%m %H:%M").to_string())
+        let current_year = now.with_timezone(&Local).year();
+        Some(format_local_datetime_24h(resume, current_year))
     }
+}
+
+fn format_local_datetime_24h(local: DateTime<Local>, reference_year: i32) -> String {
+    let fmt = if local.year() == reference_year {
+        "%d/%m %Hh%M"
+    } else {
+        "%d/%m/%Y %Hh%M"
+    };
+    local.format(fmt).to_string()
 }
 
 fn parse_iso_to_utc(raw: &str) -> Option<DateTime<Utc>> {
@@ -659,6 +688,21 @@ pub fn format_countdown(total_secs: u64, locale: Locale) -> String {
     parts.join(" ")
 }
 
+/// Normalized operational state of a live timing session for visual emphasis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LiveSessionState {
+    /// Session is actively running (`is_live == true`).
+    Live,
+    /// Session halted under a Red Flag (`status_code == "R"` / `"RED"`).
+    RedFlag,
+    /// Session temporarily interrupted (`status_code == "I"` / `"INTERRUPTED"`).
+    Interrupted,
+    /// Session start delayed (`status_code == "D"` / `"DELAYED"`).
+    Delayed,
+    /// Session has ended (`status_code == "F"` or `!is_live`).
+    Finished,
+}
+
 /// Live timing snapshot domain model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveTimingSnapshot {
@@ -695,4 +739,24 @@ pub struct LiveTimingSnapshot {
     pub next_up: Option<UpcomingSchedule>,
     /// Ordered rider rows.
     pub riders: Vec<LiveRiderRow>,
+}
+
+impl LiveTimingSnapshot {
+    /// Classifies the current session state from `status_code` and `is_live`.
+    pub fn session_state(&self) -> LiveSessionState {
+        if let Some(code) = self.status_code.as_deref().map(str::trim) {
+            let upper = code.to_ascii_uppercase();
+            match upper.as_str() {
+                "R" | "RED" | "RED_FLAG" | "REDFLAG" => return LiveSessionState::RedFlag,
+                "I" | "INT" | "INTERRUPTED" => return LiveSessionState::Interrupted,
+                "D" | "DEL" | "DELAYED" => return LiveSessionState::Delayed,
+                _ => {}
+            }
+        }
+        if self.is_live {
+            LiveSessionState::Live
+        } else {
+            LiveSessionState::Finished
+        }
+    }
 }

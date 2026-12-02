@@ -748,14 +748,56 @@ fn locks_season_and_category_on_live_tab_and_renders_contextual_footer_and_next_
     assert!(live_footer.contains("Space Auto"));
 
     let live_screen = render_to_string(&mut app, 128, 36);
+    assert!(live_screen.contains("Last Session — Finished"));
     assert!(live_screen.contains("Standby • auto"));
+    // `[Standby • auto ...]` sits on the table header row alongside `Last Session — Finished`, not in the top banner.
+    let table_header_row = live_screen
+        .lines()
+        .find(|line| line.contains("Last Session — Finished"))
+        .expect("finished table title present");
+    assert!(table_header_row.contains("[Standby • auto"));
+    assert!(table_header_row.contains('h'));
+    let banner_row = live_screen
+        .lines()
+        .find(|line| line.contains("FINISHED"))
+        .expect("FINISHED badge present");
+    assert!(!banner_row.contains("Standby"));
+
     assert!(live_screen.contains("Auto-refresh: resumes"));
     assert!(live_screen.contains("2m before session"));
     assert!(live_screen.contains("Next: Moto3 FP1"));
     assert!(live_screen.contains(&format_countdown(2 * 3600, Locale::En)));
     assert!(live_screen.contains("Track Weather"));
 
-    // At T-1 min before next session, smart polling wakes up automatically
+    // Verify high-contrast pill styling on FINISHED badge in TrueColor mode
+    app.theme = TuiTheme::new(ColorMode::TrueColor);
+    let backend = TestBackend::new(128, 36);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let _ = terminal.draw(|frame| render(frame, &mut app));
+    let buf = terminal.backend().buffer();
+    let fin_cell = (0..buf.area.height)
+        .find_map(|y| {
+            let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+            row.find("FINISHED").map(|byte_idx| {
+                let x = u16::try_from(row[..byte_idx].chars().count()).expect("x fits u16");
+                buf[(x, y)].bg
+            })
+        })
+        .expect("FINISHED cell found");
+    assert_eq!(fin_cell, Color::Rgb(203, 213, 225));
+
+    // Verify RED FLAG state adapts both badge and table title
+    if let Some(live) = app.live.as_mut() {
+        live.status_code = Some("R".to_owned());
+    }
+    let red_flag_screen = render_to_string(&mut app, 128, 36);
+    assert!(red_flag_screen.contains("RED FLAG"));
+    assert!(red_flag_screen.contains("Live Timing — Red Flag"));
+
+    // Restore normal finished state -> at T-1 min before next session, smart polling wakes up automatically
+    if let Some(live) = app.live.as_mut() {
+        live.status_code = Some("F".to_owned());
+    }
     app.now_override = Some(
         Utc.with_ymd_and_hms(2026, 12, 2, 13, 59, 0)
             .single()
@@ -910,11 +952,12 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
         .expect("Next Event present");
     assert_eq!(fin_col, next_col);
 
-    // Verify country flag, circuit name, test category, and compact legend
+    // Verify country flag, circuit name, test category, 2027 year + 24h HHhMM format, and compact legend
     assert!(live_screen.contains("🇲🇾"));
     assert!(live_screen.contains("SHAKEDOWN TEST"));
     assert!(live_screen.contains("Petronas Sepang"));
     assert!(live_screen.contains("MotoGP"));
+    assert!(live_screen.contains("29/01/2027 "));
     assert!(live_screen.contains("FL/I1-I3"));
     assert!(live_screen.contains("Speed Trap"));
 

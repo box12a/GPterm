@@ -22,8 +22,8 @@ pub use cache::{
 };
 pub use config::AppConfig;
 pub use domain::{
-    CircuitSpecs, GridTarget, QualifyingCutoff, TrackWeather, UpcomingSchedule, WeekendFormat,
-    format_countdown,
+    CircuitSpecs, GridTarget, LiveSessionState, QualifyingCutoff, TrackWeather, UpcomingSchedule,
+    WeekendFormat, format_countdown,
 };
 pub use error::{CoreError, CoreResult};
 pub use i18n::{Locale, TextKey, translate};

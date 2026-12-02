@@ -56,6 +56,8 @@ impl TuiTheme {
     pub const LIVE_GREEN: RgbColor = RgbColor::new(34, 197, 94);
     /// Amber warning / wet track / pit accent (`#f59e0b`).
     pub const AMBER: RgbColor = RgbColor::new(245, 158, 11);
+    /// High-contrast neutral silver-slate pill for finished sessions (`#cbd5e1`).
+    pub const FINISHED_SLATE: RgbColor = RgbColor::new(203, 213, 225);
     /// Cool sky cyan for headers and cutoffs (`#38bdf8`).
     pub const SKY_CYAN: RgbColor = RgbColor::new(56, 189, 248);
 
@@ -197,6 +199,45 @@ impl TuiTheme {
                 .add_modifier(Modifier::REVERSED),
             _ => Style::new()
                 .bg(self.rgb(Self::LIVE_GREEN))
+                .fg(self.rgb(RgbColor::DARK_TEXT))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// High-contrast pill badge for `FINISHED` sessions (clearly distinct from active live timing).
+    pub fn finished_badge(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new()
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::REVERSED),
+            _ => Style::new()
+                .bg(self.rgb(Self::FINISHED_SLATE))
+                .fg(self.rgb(RgbColor::DARK_TEXT))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// High-contrast MotoGP crimson pill badge for `RED FLAG` sessions.
+    pub fn red_flag_badge(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new()
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::REVERSED),
+            _ => Style::new()
+                .bg(self.rgb(Self::MOTOGP_RED))
+                .fg(self.rgb(RgbColor::WHITE))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
+    /// High-contrast amber pill badge for `INTERRUPTED` or `DELAYED` sessions.
+    pub fn warning_pill_badge(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new()
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::REVERSED),
+            _ => Style::new()
+                .bg(self.rgb(Self::AMBER))
                 .fg(self.rgb(RgbColor::DARK_TEXT))
                 .add_modifier(Modifier::BOLD),
         }

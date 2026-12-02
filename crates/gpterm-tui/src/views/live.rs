@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use gpterm_core::{TextKey, UpcomingSchedule, format_countdown};
+use gpterm_core::{LiveSessionState, TextKey, UpcomingSchedule, format_countdown};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -86,6 +86,20 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .map(|rider| build_live_row(app, rider, &col_widths))
         .collect();
 
+    let table_title_key = match snapshot.session_state() {
+        LiveSessionState::Live => TextKey::TitleLiveTiming,
+        LiveSessionState::Finished => TextKey::TitleLastSessionFinished,
+        LiveSessionState::RedFlag => TextKey::TitleLiveRedFlag,
+        LiveSessionState::Interrupted => TextKey::TitleLiveInterrupted,
+        LiveSessionState::Delayed => TextKey::TitleLiveDelayed,
+    };
+    let auto_badge = format_live_refresh_badge(app, &snapshot);
+    let auto_style = if app.is_live_polling_active() {
+        theme.cutoff_line()
+    } else {
+        theme.muted()
+    };
+
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -96,9 +110,12 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                 .border_style(theme.border())
                 .style(theme.base())
                 .title(Span::styled(
-                    format!(" {} ", locale.t(TextKey::TitleLiveTiming)),
+                    format!(" {} ", locale.t(table_title_key)),
                     theme.brand_title(),
-                )),
+                ))
+                .title_top(
+                    Line::from(Span::styled(format!(" {auto_badge} "), auto_style)).right_aligned(),
+                ),
         )
         .style(theme.base());
 
@@ -114,23 +131,33 @@ fn render_live_banner(
     let locale = app.locale;
     let theme = app.theme;
 
-    let (badge_text, badge_style) = if snapshot.is_live {
-        (
+    let (badge_text, badge_style) = match snapshot.session_state() {
+        LiveSessionState::Live => (
             format!(" {} ", locale.t(TextKey::BadgeLive)),
             theme.live_badge(),
-        )
-    } else {
-        (
+        ),
+        LiveSessionState::Finished => (
             format!(" {} ", locale.t(TextKey::BadgeFinished)),
-            theme.muted(),
-        )
+            theme.finished_badge(),
+        ),
+        LiveSessionState::RedFlag => (
+            format!(" {} ", locale.t(TextKey::BadgeRedFlag)),
+            theme.red_flag_badge(),
+        ),
+        LiveSessionState::Interrupted => (
+            format!(" {} ", locale.t(TextKey::BadgeInterrupted)),
+            theme.warning_pill_badge(),
+        ),
+        LiveSessionState::Delayed => (
+            format!(" {} ", locale.t(TextKey::BadgeDelayed)),
+            theme.warning_pill_badge(),
+        ),
     };
     let flag = format_country_prefix(
         app.emoji_flags,
         snapshot.flag_emoji.as_deref(),
         snapshot.country_iso.as_deref(),
     );
-    let auto_status = format_live_banner_refresh_badge(app, snapshot);
     let rem = snapshot
         .remaining
         .as_deref()
@@ -143,9 +170,7 @@ fn render_live_banner(
     );
     let inner_w = area.width.saturating_sub(2);
     let badge_w = u16::try_from(Span::raw(&badge_text).width()).unwrap_or(10);
-    let auto_w = u16::try_from(Span::raw(&auto_status).width()).unwrap_or(12);
-    // Reserve space for " " + badge + " " + "  " + auto_status so the refresh schedule never clips.
-    let fixed_w = badge_w.saturating_add(auto_w).saturating_add(4);
+    let fixed_w = badge_w.saturating_add(3);
     let fitted_desc = if inner_w > fixed_w.saturating_add(6) {
         truncate_with_ellipsis(&event_desc, inner_w - fixed_w)
     } else {
@@ -155,14 +180,13 @@ fn render_live_banner(
     let mut lines = vec![Line::from(vec![
         Span::raw(" "),
         Span::styled(badge_text, badge_style),
-        Span::raw(format!(" {fitted_desc}  ")),
-        Span::styled(auto_status, theme.muted()),
+        Span::raw(format!(" {fitted_desc}")),
     ])];
 
     if let Some(next) = &snapshot.next_up {
         let compact = format_upcoming_banner_line(app, next);
         let max_w = area.width.saturating_sub(5);
-        // Two leading spaces align "Next Event:" flush with the text inside " FINISHED " / " LIVE ".
+        // Two leading spaces align "Next Event:" flush with the text inside the status badge.
         lines.push(Line::from(Span::styled(
             format!("  {}", truncate_with_ellipsis(&compact, max_w)),
             theme.cutoff_line(),
@@ -217,10 +241,11 @@ fn format_upcoming_banner_line(app: &TuiApp, next: &UpcomingSchedule) -> String 
     {
         let _ = write!(summary, " • {circuit}");
     }
-    if let Some(local_start) = next.formatted_local_start() {
+    let now = app.current_utc();
+    if let Some(local_start) = next.formatted_local_start_at(now) {
         let _ = write!(summary, " ({local_start})");
     }
-    if let Some(secs) = next.seconds_until_start(app.current_utc()) {
+    if let Some(secs) = next.seconds_until_start(now) {
         let _ = write!(summary, " • {}", format_countdown(secs, locale));
     }
     summary
@@ -430,13 +455,14 @@ fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &U
     if let Some(desc) = session_desc {
         lines.push(Line::from(desc));
     }
-    if let Some(local_start) = next.formatted_local_start() {
+    let now = app.current_utc();
+    if let Some(local_start) = next.formatted_local_start_at(now) {
         lines.push(Line::from(Span::styled(
             format!("  {local_start}"),
             theme.muted(),
         )));
     }
-    if let Some(secs) = next.seconds_until_start(app.current_utc()) {
+    if let Some(secs) = next.seconds_until_start(now) {
         lines.push(Line::from(Span::styled(
             format!("  {}", format_countdown(secs, locale)),
             theme.cutoff_line(),
@@ -444,7 +470,7 @@ fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &U
     }
 }
 
-fn format_live_banner_refresh_badge(
+fn format_live_refresh_badge(
     app: &TuiApp,
     snapshot: &gpterm_core::domain::LiveTimingSnapshot,
 ) -> String {
@@ -456,10 +482,11 @@ fn format_live_banner_refresh_badge(
         let secs = (app.poll_interval_ms / 1_000).max(1);
         return format!("[Auto: {secs}s]");
     }
+    let now = app.current_utc();
     if let Some(resume) = snapshot
         .next_up
         .as_ref()
-        .and_then(UpcomingSchedule::formatted_local_resume_time)
+        .and_then(|next| next.formatted_local_resume_time_at(now))
     {
         return format!("[{} • auto {resume}]", locale.t(TextKey::StatusStandby));
     }
@@ -496,10 +523,11 @@ fn format_live_detail_refresh_lines(
             )),
         ])];
     }
+    let now = app.current_utc();
     if let Some(resume) = snapshot
         .next_up
         .as_ref()
-        .and_then(UpcomingSchedule::formatted_local_resume_time)
+        .and_then(|next| next.formatted_local_resume_time_at(now))
     {
         return vec![
             Line::from(vec![

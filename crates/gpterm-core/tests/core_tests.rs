@@ -746,7 +746,101 @@ fn formats_countdown_omitting_leading_zero_units_and_selects_next_upcoming_sessi
     assert!(next_ev.is_next_event);
     assert_eq!(next_ev.session_label, None);
     assert!(next_ev.seconds_until_start(now).is_some());
-    assert!(next_same.formatted_local_resume_time().is_some());
+}
+
+#[test]
+fn formats_local_24h_times_with_automatic_year_and_classifies_live_session_state() {
+    use chrono::{TimeZone, Utc};
+    use gpterm_api::SessionKind;
+    use gpterm_core::domain::LiveTimingSnapshot;
+    use gpterm_core::{LiveSessionState, UpcomingSchedule};
+
+    let now = Utc
+        .with_ymd_and_hms(2026, 12, 2, 12, 0, 0)
+        .single()
+        .expect("valid utc");
+
+    let same_year = UpcomingSchedule {
+        is_next_event: false,
+        event_name: "VALENCIA TEST".to_owned(),
+        event_short_name: Some("VC1".to_owned()),
+        country_iso: Some("ES".to_owned()),
+        flag_emoji: Some("🇪🇸".to_owned()),
+        circuit_name: Some("Circuit Ricardo Tormo".to_owned()),
+        event_categories: vec!["MotoGP".to_owned()],
+        category_name: Some("Moto3".to_owned()),
+        session_label: Some("FP1".to_owned()),
+        start_iso: Some("2026-12-02T14:00:00+00:00".to_owned()),
+        end_iso: None,
+    };
+    let same_start = same_year
+        .formatted_local_start_at(now)
+        .expect("same-year start");
+    assert!(same_start.contains('h'));
+    assert!(!same_start.contains(':'));
+    assert!(!same_start.contains("/2026"));
+
+    let same_resume = same_year
+        .formatted_local_resume_time_at(now)
+        .expect("same-year resume");
+    assert!(same_resume.contains('h'));
+    assert!(!same_resume.contains(':'));
+    assert!(!same_resume.contains("/2026"));
+
+    let next_year = UpcomingSchedule {
+        is_next_event: true,
+        event_name: "SHAKEDOWN TEST".to_owned(),
+        event_short_name: Some("MY1".to_owned()),
+        country_iso: Some("MY".to_owned()),
+        flag_emoji: Some("🇲🇾".to_owned()),
+        circuit_name: Some("Sepang".to_owned()),
+        event_categories: vec!["MotoGP".to_owned()],
+        category_name: None,
+        session_label: None,
+        start_iso: Some("2027-01-29T00:00:00+00:00".to_owned()),
+        end_iso: None,
+    };
+    let next_start = next_year
+        .formatted_local_start_at(now)
+        .expect("next-year start");
+    assert!(next_start.contains("/2027 "));
+    assert!(next_start.contains('h'));
+    assert!(!next_start.contains(':'));
+
+    let next_resume = next_year
+        .formatted_local_resume_time_at(now)
+        .expect("next-year resume");
+    assert!(next_resume.contains("/2027 "));
+    assert!(next_resume.contains('h'));
+
+    let mut snap = LiveTimingSnapshot {
+        category: "MotoGP".to_owned(),
+        event_name: "VALENCIA TEST".to_owned(),
+        circuit_name: "Circuit Ricardo Tormo".to_owned(),
+        session_shortname: "FP2".to_owned(),
+        session_kind: SessionKind::FreePractice,
+        is_live: true,
+        status_code: Some("S".to_owned()),
+        date_formatted: None,
+        remaining: None,
+        country_iso: None,
+        flag_emoji: None,
+        circuit_asset_url: None,
+        circuit_specs: None,
+        weather: None,
+        next_up: None,
+        riders: Vec::new(),
+    };
+    assert_eq!(snap.session_state(), LiveSessionState::Live);
+    snap.status_code = Some("R".to_owned());
+    assert_eq!(snap.session_state(), LiveSessionState::RedFlag);
+    snap.status_code = Some("I".to_owned());
+    assert_eq!(snap.session_state(), LiveSessionState::Interrupted);
+    snap.status_code = Some("D".to_owned());
+    assert_eq!(snap.session_state(), LiveSessionState::Delayed);
+    snap.status_code = Some("F".to_owned());
+    snap.is_live = false;
+    assert_eq!(snap.session_state(), LiveSessionState::Finished);
 }
 
 #[test]
