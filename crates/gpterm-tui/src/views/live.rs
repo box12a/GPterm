@@ -4,16 +4,20 @@
 
 use std::fmt::Write as _;
 
-use gpterm_core::{LiveSessionState, TextKey, UpcomingSchedule, format_countdown};
+use gpterm_core::{
+    LiveSessionState, NonClassifiedGroup, TextKey, UpcomingSchedule, classify_rider_group,
+    format_countdown,
+};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
+use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, Wrap};
 
 use crate::app::TuiApp;
 use crate::views::{
-    TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix, render_circuit_with_legend,
-    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
+    render_circuit_with_legend, resolve_table_col_widths, split_main_and_side,
+    truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -80,11 +84,15 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     ])
     .style(theme.table_header());
 
-    let rows: Vec<Row<'_>> = snapshot
-        .riders
-        .iter()
-        .map(|rider| build_live_row(app, rider, &col_widths))
-        .collect();
+    let grouped = group_live_riders(&snapshot);
+    let (rows, visual_row_of_logical) = build_live_rows(app, &snapshot, &grouped, &col_widths);
+
+    let mut visual_state = TableState::default();
+    if let Some(sel) = app.live_table.selected()
+        && let Some(&visual_idx) = visual_row_of_logical.get(sel)
+    {
+        visual_state.select(Some(visual_idx));
+    }
 
     let table_title_key = match snapshot.session_state() {
         LiveSessionState::Live => TextKey::TitleLiveTiming,
@@ -119,7 +127,7 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
         .style(theme.base());
 
-    frame.render_stateful_widget(table, layout[1], &mut app.live_table);
+    frame.render_stateful_widget(table, layout[1], &mut visual_state);
 }
 
 fn render_live_banner(
@@ -131,28 +139,33 @@ fn render_live_banner(
     let locale = app.locale;
     let theme = app.theme;
 
-    let (badge_text, badge_style) = match snapshot.session_state() {
-        LiveSessionState::Live => (
-            format!(" {} ", locale.t(TextKey::BadgeLive)),
-            theme.live_badge(),
-        ),
-        LiveSessionState::Finished => (
-            format!(" {} ", locale.t(TextKey::BadgeFinished)),
-            theme.finished_badge(),
-        ),
-        LiveSessionState::RedFlag => (
-            format!(" {} ", locale.t(TextKey::BadgeRedFlag)),
-            theme.red_flag_badge(),
-        ),
+    let (badge_word, badge_style) = match snapshot.session_state() {
+        LiveSessionState::Live => (locale.t(TextKey::BadgeLive), theme.live_badge()),
+        LiveSessionState::Finished => (locale.t(TextKey::BadgeFinished), theme.finished_badge()),
+        LiveSessionState::RedFlag => (locale.t(TextKey::BadgeRedFlag), theme.red_flag_badge()),
         LiveSessionState::Interrupted => (
-            format!(" {} ", locale.t(TextKey::BadgeInterrupted)),
+            locale.t(TextKey::BadgeInterrupted),
             theme.warning_pill_badge(),
         ),
-        LiveSessionState::Delayed => (
-            format!(" {} ", locale.t(TextKey::BadgeDelayed)),
-            theme.warning_pill_badge(),
-        ),
+        LiveSessionState::Delayed => (locale.t(TextKey::BadgeDelayed), theme.warning_pill_badge()),
     };
+    let badge_text = format!(" {badge_word} ");
+    let badge_word_w = u16::try_from(Span::raw(badge_word).width()).unwrap_or(8);
+
+    let next_label = snapshot.next_up.as_ref().map(|next| {
+        if next.is_next_event {
+            locale.t(TextKey::LabelNextEvent)
+        } else {
+            locale.t(TextKey::LabelNextSession)
+        }
+    });
+    let next_label_w =
+        next_label.map_or(0, |lbl| u16::try_from(Span::raw(lbl).width()).unwrap_or(10));
+
+    // Uniform left-column width so both the labels (col 2) AND descriptions (col 4 + label_col_w) align exactly.
+    let label_col_w = badge_word_w.max(next_label_w);
+    let badge_gap = usize::from(label_col_w.saturating_sub(badge_word_w)) + 1;
+
     let flag = format_country_prefix(
         app.emoji_flags,
         snapshot.flag_emoji.as_deref(),
@@ -169,10 +182,9 @@ fn render_live_banner(
         snapshot.event_name, snapshot.session_shortname, snapshot.category, snapshot.circuit_name
     );
     let inner_w = area.width.saturating_sub(2);
-    let badge_w = u16::try_from(Span::raw(&badge_text).width()).unwrap_or(10);
-    let fixed_w = badge_w.saturating_add(3);
-    let fitted_desc = if inner_w > fixed_w.saturating_add(6) {
-        truncate_with_ellipsis(&event_desc, inner_w - fixed_w)
+    let desc_max_w = inner_w.saturating_sub(label_col_w.saturating_add(5));
+    let fitted_desc = if desc_max_w >= 8 {
+        truncate_with_ellipsis(&event_desc, desc_max_w)
     } else {
         event_desc
     };
@@ -180,17 +192,24 @@ fn render_live_banner(
     let mut lines = vec![Line::from(vec![
         Span::raw(" "),
         Span::styled(badge_text, badge_style),
-        Span::raw(format!(" {fitted_desc}")),
+        Span::raw(" ".repeat(badge_gap)),
+        Span::raw(fitted_desc),
     ])];
 
-    if let Some(next) = &snapshot.next_up {
-        let compact = format_upcoming_banner_line(app, next);
-        let max_w = area.width.saturating_sub(5);
-        // Two leading spaces align "Next Event:" flush with the text inside the status badge.
-        lines.push(Line::from(Span::styled(
-            format!("  {}", truncate_with_ellipsis(&compact, max_w)),
-            theme.cutoff_line(),
-        )));
+    if let (Some(next), Some(lbl)) = (&snapshot.next_up, next_label) {
+        let next_gap = usize::from(label_col_w.saturating_sub(next_label_w)) + 2;
+        let body = format_upcoming_banner_body(app, next);
+        let fitted_body = if desc_max_w >= 8 {
+            truncate_with_ellipsis(&body, desc_max_w)
+        } else {
+            body
+        };
+        lines.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled(lbl, theme.cutoff_line()),
+            Span::raw(" ".repeat(next_gap)),
+            Span::styled(fitted_body, theme.cutoff_line()),
+        ]));
     }
 
     let banner = Paragraph::new(lines)
@@ -204,14 +223,8 @@ fn render_live_banner(
     frame.render_widget(banner, area);
 }
 
-fn format_upcoming_banner_line(app: &TuiApp, next: &UpcomingSchedule) -> String {
+fn format_upcoming_banner_body(app: &TuiApp, next: &UpcomingSchedule) -> String {
     let locale = app.locale;
-    let label = if next.is_next_event {
-        locale.t(TextKey::LabelNextEvent)
-    } else {
-        locale.t(TextKey::LabelNext)
-    };
-
     let mut target = Vec::new();
     if next.is_next_event && !next.event_name.is_empty() {
         let flag = format_country_prefix(
@@ -235,7 +248,7 @@ fn format_upcoming_banner_line(app: &TuiApp, next: &UpcomingSchedule) -> String 
         target.push(part);
     }
 
-    let mut summary = format!("{label}: {}", target.join(" — "));
+    let mut summary = target.join(" — ");
     if next.is_next_event
         && let Some(circuit) = &next.circuit_name
     {
@@ -254,10 +267,79 @@ fn format_upcoming_banner_line(app: &TuiApp, next: &UpcomingSchedule) -> String 
     summary
 }
 
+fn group_live_riders(snapshot: &gpterm_core::domain::LiveTimingSnapshot) -> GroupedRiderIndices {
+    GroupedRiderIndices::partition(snapshot.riders.len(), |idx| {
+        let rider = &snapshot.riders[idx];
+        classify_rider_group(rider.position, rider.status.as_deref())
+    })
+}
+
+fn build_live_rows(
+    app: &TuiApp,
+    snapshot: &gpterm_core::domain::LiveTimingSnapshot,
+    grouped: &GroupedRiderIndices,
+    col_widths: &[u16],
+) -> (Vec<Row<'static>>, Vec<usize>) {
+    let mut rows = Vec::with_capacity(snapshot.riders.len() + grouped.groups.len() * 2);
+    let mut visual_row_of_logical = Vec::with_capacity(snapshot.riders.len());
+
+    for &orig_idx in &grouped.classified {
+        visual_row_of_logical.push(rows.len());
+        rows.push(build_live_row(
+            app,
+            &snapshot.riders[orig_idx],
+            col_widths,
+            false,
+        ));
+    }
+
+    let rider_w = col_widths.get(2).copied().unwrap_or(22);
+    let team_w = col_widths.get(3).copied().unwrap_or(18);
+    for (group, indices) in &grouped.groups {
+        if !rows.is_empty() {
+            rows.push(Row::default());
+        }
+        rows.push(build_live_group_header(app, *group, rider_w, team_w));
+        for &orig_idx in indices {
+            visual_row_of_logical.push(rows.len());
+            rows.push(build_live_row(
+                app,
+                &snapshot.riders[orig_idx],
+                col_widths,
+                true,
+            ));
+        }
+    }
+
+    (rows, visual_row_of_logical)
+}
+
+fn build_live_group_header(
+    app: &TuiApp,
+    group: NonClassifiedGroup,
+    rider_w: u16,
+    team_w: u16,
+) -> Row<'static> {
+    let style = app.theme.non_classified_header(group);
+    let header_text = truncate_with_ellipsis(app.locale.t(group.header_key()), rider_w);
+    Row::new([
+        Cell::from("───"),
+        Cell::from("────"),
+        Cell::from(Span::styled(header_text, style)),
+        Cell::from("─".repeat(usize::from(team_w).min(18))),
+        Cell::from("──────────"),
+        Cell::from("────────"),
+        Cell::from("────"),
+        Cell::from("─────"),
+    ])
+    .style(style)
+}
+
 fn build_live_row(
     app: &TuiApp,
     rider: &gpterm_core::domain::LiveRiderRow,
     col_widths: &[u16],
+    dimmed: bool,
 ) -> Row<'static> {
     let theme = app.theme;
     let locale = app.locale;
@@ -299,7 +381,7 @@ fn build_live_row(
         ))
     };
 
-    Row::new([
+    let built = Row::new([
         Cell::from(pos),
         Cell::from(Line::from(num_badge)),
         Cell::from(rider_line),
@@ -314,7 +396,12 @@ fn build_live_row(
         )),
         Cell::from(rider.laps.map_or_else(|| "-".to_owned(), |l| l.to_string())),
         status_cell,
-    ])
+    ]);
+    if dimmed {
+        built.style(theme.dimmed_row())
+    } else {
+        built
+    }
 }
 
 fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
@@ -383,8 +470,13 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
         append_live_next_lines(&mut lines, app, next);
     }
 
+    let grouped = group_live_riders(snapshot);
     let idx = app.live_table.selected().unwrap_or(0);
-    if let Some(rider) = snapshot.riders.get(idx) {
+    if let Some(rider) = grouped
+        .logical_order
+        .get(idx)
+        .and_then(|&orig| snapshot.riders.get(orig))
+    {
         lines.push(Line::default());
         let badge = Span::styled(
             format!(" #{} ", rider.rider_number),

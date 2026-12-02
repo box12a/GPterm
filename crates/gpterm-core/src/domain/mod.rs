@@ -9,7 +9,7 @@ use gpterm_api::{
 use serde::{Deserialize, Serialize};
 
 use crate::assets::OfficialColorPair;
-use crate::i18n::Locale;
+use crate::i18n::{Locale, TextKey};
 pub use format::{GridTarget, QualifyingCutoff, WeekendFormat};
 
 /// Championship season domain summary.
@@ -313,6 +313,56 @@ pub fn normalize_classification_status(raw: Option<&str>) -> Option<String> {
         _ => return Some(upper),
     };
     Some(normalized.to_owned())
+}
+
+/// Non-classified rider grouping used to visually separate riders who did not finish or were not
+/// classified below classified riders in session classifications and live timing towers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum NonClassifiedGroup {
+    /// Did Not Finish (`DNF`, `RET`, `CRASH`, `OUTSTND`, `NOTFINISHFIRST`).
+    Dnf,
+    /// Not Classified (`NC`, `NOTCLASSIFIED`, or unclassified rider with `position: None`).
+    NotClassified,
+    /// Did Not Start (`DNS`, `NOTSTARTED`, `DIDNOTSTART`).
+    Dns,
+    /// Disqualified (`DSQ`, `EX`, `EXCLUDED`, `DISQUALIFIED`).
+    Dsq,
+}
+
+impl NonClassifiedGroup {
+    /// Ordered sequence of non-classified groups for consistent display.
+    pub const ALL: [Self; 4] = [Self::Dnf, Self::NotClassified, Self::Dns, Self::Dsq];
+
+    /// Localized [`TextKey`] for the group's section header.
+    pub const fn header_key(self) -> TextKey {
+        match self {
+            Self::Dnf => TextKey::GroupDnfHeader,
+            Self::NotClassified => TextKey::GroupNcHeader,
+            Self::Dns => TextKey::GroupDnsHeader,
+            Self::Dsq => TextKey::GroupDsqHeader,
+        }
+    }
+}
+
+/// Classifies a rider row into `None` (classified) or `Some(NonClassifiedGroup)` based on
+/// its position and normalized status code.
+pub fn classify_rider_group(
+    position: Option<u32>,
+    status: Option<&str>,
+) -> Option<NonClassifiedGroup> {
+    let norm = normalize_classification_status(status);
+    match norm.as_deref() {
+        Some("DNF") => return Some(NonClassifiedGroup::Dnf),
+        Some("DNS") => return Some(NonClassifiedGroup::Dns),
+        Some("DSQ") => return Some(NonClassifiedGroup::Dsq),
+        Some("NC") => return Some(NonClassifiedGroup::NotClassified),
+        _ => {}
+    }
+    if position.is_none() {
+        Some(NonClassifiedGroup::NotClassified)
+    } else {
+        None
+    }
 }
 
 /// Complete session classification domain result.

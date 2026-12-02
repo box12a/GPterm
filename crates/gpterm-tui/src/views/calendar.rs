@@ -3,8 +3,10 @@
 //! contextual Race/Sprint Starting Grid, and structured `TrackWeather` cards.
 
 use gpterm_api::SessionKind;
-use gpterm_core::domain::{EventDetail, SessionClassification, SessionSummary, SpeedKind};
-use gpterm_core::{GridTarget, TextKey};
+use gpterm_core::domain::{
+    ClassificationRow, EventDetail, SessionClassification, SessionSummary, SpeedKind,
+};
+use gpterm_core::{GridTarget, NonClassifiedGroup, TextKey, classify_rider_group};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -12,9 +14,9 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, 
 
 use crate::app::{CalendarDrill, TuiApp};
 use crate::views::{
-    TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix, format_weather_compact,
-    render_circuit_with_legend, resolve_table_col_widths, split_main_and_side,
-    truncate_with_ellipsis, weather_detail_lines,
+    GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
+    format_weather_compact, render_circuit_with_legend, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -643,16 +645,16 @@ fn render_session_table(
         .as_ref()
         .map(|c| (usize::from(c.direct_advancers), c.target_phase.as_str()));
 
-    let rows = build_classification_rows(app, cls, cutoff_after, &col_widths);
+    let grouped = group_classification_rows(cls);
+    let (rows, visual_row_of_logical) =
+        build_classification_rows(app, cls, &grouped, cutoff_after, &col_widths);
 
-    // Map logical row selection into visual row index when a cutoff separator precedes it.
+    // Map logical rider selection into the exact visual table row (skipping cutoff & group headers).
     let mut visual_state = TableState::default();
-    if let Some(sel) = app.session_table.selected() {
-        let adjusted = match cutoff_after {
-            Some((advancers, _)) if sel >= advancers && advancers < cls.rows.len() => sel + 1,
-            _ => sel,
-        };
-        visual_state.select(Some(adjusted));
+    if let Some(sel) = app.session_table.selected()
+        && let Some(&visual_idx) = visual_row_of_logical.get(sel)
+    {
+        visual_state.select(Some(visual_idx));
     }
 
     let table = Table::new(rows, widths)
@@ -721,73 +723,40 @@ fn render_session_banner(
     frame.render_widget(banner, area);
 }
 
+fn group_classification_rows(cls: &SessionClassification) -> GroupedRiderIndices {
+    GroupedRiderIndices::partition(cls.rows.len(), |idx| {
+        let row = &cls.rows[idx];
+        classify_rider_group(row.position, row.status.as_deref())
+    })
+}
+
 fn build_classification_rows(
     app: &TuiApp,
     cls: &SessionClassification,
+    grouped: &GroupedRiderIndices,
     cutoff_after: Option<(usize, &str)>,
     col_widths: &[u16],
-) -> Vec<Row<'static>> {
+) -> (Vec<Row<'static>>, Vec<usize>) {
     let theme = app.theme;
+    let locale = app.locale;
     let rider_w = col_widths.get(2).copied().unwrap_or(21).saturating_sub(1);
     let team_w = col_widths.get(3).copied().unwrap_or(18);
     let time_w = col_widths.get(4).copied().unwrap_or(10);
     let gap_w = col_widths.get(5).copied().unwrap_or(8);
 
-    let mut rows = Vec::with_capacity(cls.rows.len() + 1);
-    for (idx, row) in cls.rows.iter().enumerate() {
-        let pos = row.position.map_or_else(
-            || row.status.as_deref().unwrap_or("NC").to_owned(),
-            |p| format!("{p:>2}"),
-        );
-        let num = row
-            .rider_number
-            .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
-        let tag = format_country_prefix(
-            app.emoji_flags,
-            row.flag_emoji.as_deref(),
-            row.country_iso.as_deref(),
-        );
-        let rider_text = truncate_with_ellipsis(&format!("{tag}{}", row.rider_name), rider_w);
-        let speed = row
-            .speed_kmh
-            .map_or_else(|| "-".to_owned(), |s| format!("{s:.1}"));
-        let pts = row
-            .points
-            .map_or_else(|| "-".to_owned(), |p| format!("{p:.0}"));
+    let mut rows = Vec::with_capacity(cls.rows.len() + 1 + grouped.groups.len() * 2);
+    let mut visual_row_of_logical = Vec::with_capacity(cls.rows.len());
 
-        rows.push(Row::new([
-            Cell::from(truncate_with_ellipsis(&pos, 4)),
-            Cell::from(Line::from(Span::styled(
-                num,
-                theme.official_badge(row.color),
-            ))),
-            Cell::from(Line::from(vec![
-                Span::styled("▎", theme.official_accent(row.color)),
-                Span::raw(rider_text),
-            ])),
-            Cell::from(truncate_with_ellipsis(
-                row.team_name.as_deref().unwrap_or("-"),
-                team_w,
-            )),
-            Cell::from(truncate_with_ellipsis(
-                row.time_or_best_lap.as_deref().unwrap_or("-"),
-                time_w,
-            )),
-            Cell::from(truncate_with_ellipsis(
-                row.gap_first.as_deref().unwrap_or("-"),
-                gap_w,
-            )),
-            Cell::from(
-                row.total_laps
-                    .map_or_else(|| "-".to_owned(), |l| l.to_string()),
-            ),
-            Cell::from(speed),
-            Cell::from(pts),
-        ]));
+    for (classified_pos, &orig_idx) in grouped.classified.iter().enumerate() {
+        let row = &cls.rows[orig_idx];
+        visual_row_of_logical.push(rows.len());
+        rows.push(build_single_classification_row(
+            app, row, rider_w, team_w, time_w, gap_w, false,
+        ));
 
         if let Some((advancers, target)) = cutoff_after
-            && idx + 1 == advancers
-            && idx + 1 < cls.rows.len()
+            && classified_pos + 1 == advancers
+            && classified_pos + 1 < grouped.classified.len()
         {
             let sep = format!("┄┄ Top {advancers} → {target} ┄┄");
             rows.push(
@@ -809,7 +778,114 @@ fn build_classification_rows(
             );
         }
     }
-    rows
+
+    for (group, indices) in &grouped.groups {
+        if !rows.is_empty() {
+            rows.push(Row::default());
+        }
+        rows.push(build_classification_group_header(
+            app, *group, locale, rider_w, team_w,
+        ));
+        for &orig_idx in indices {
+            let row = &cls.rows[orig_idx];
+            visual_row_of_logical.push(rows.len());
+            rows.push(build_single_classification_row(
+                app, row, rider_w, team_w, time_w, gap_w, true,
+            ));
+        }
+    }
+
+    (rows, visual_row_of_logical)
+}
+
+fn build_single_classification_row(
+    app: &TuiApp,
+    row: &ClassificationRow,
+    rider_w: u16,
+    team_w: u16,
+    time_w: u16,
+    gap_w: u16,
+    dimmed: bool,
+) -> Row<'static> {
+    let theme = app.theme;
+    let pos = row.position.map_or_else(
+        || row.status.as_deref().unwrap_or("NC").to_owned(),
+        |p| format!("{p:>2}"),
+    );
+    let num = row
+        .rider_number
+        .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
+    let tag = format_country_prefix(
+        app.emoji_flags,
+        row.flag_emoji.as_deref(),
+        row.country_iso.as_deref(),
+    );
+    let rider_text = truncate_with_ellipsis(&format!("{tag}{}", row.rider_name), rider_w);
+    let speed = row
+        .speed_kmh
+        .map_or_else(|| "-".to_owned(), |s| format!("{s:.1}"));
+    let pts = row
+        .points
+        .map_or_else(|| "-".to_owned(), |p| format!("{p:.0}"));
+
+    let built = Row::new([
+        Cell::from(truncate_with_ellipsis(&pos, 4)),
+        Cell::from(Line::from(Span::styled(
+            num,
+            theme.official_badge(row.color),
+        ))),
+        Cell::from(Line::from(vec![
+            Span::styled("▎", theme.official_accent(row.color)),
+            Span::raw(rider_text),
+        ])),
+        Cell::from(truncate_with_ellipsis(
+            row.team_name.as_deref().unwrap_or("-"),
+            team_w,
+        )),
+        Cell::from(truncate_with_ellipsis(
+            row.time_or_best_lap.as_deref().unwrap_or("-"),
+            time_w,
+        )),
+        Cell::from(truncate_with_ellipsis(
+            row.gap_first.as_deref().unwrap_or("-"),
+            gap_w,
+        )),
+        Cell::from(
+            row.total_laps
+                .map_or_else(|| "-".to_owned(), |l| l.to_string()),
+        ),
+        Cell::from(speed),
+        Cell::from(pts),
+    ]);
+    if dimmed {
+        built.style(theme.dimmed_row())
+    } else {
+        built
+    }
+}
+
+fn build_classification_group_header(
+    app: &TuiApp,
+    group: NonClassifiedGroup,
+    locale: gpterm_core::Locale,
+    rider_w: u16,
+    team_w: u16,
+) -> Row<'static> {
+    let style = app.theme.non_classified_header(group);
+    let header_text =
+        truncate_with_ellipsis(locale.t(group.header_key()), rider_w.saturating_add(1));
+    Row::new([
+        Cell::from("───"),
+        Cell::from("────"),
+        Cell::from(Span::styled(header_text, style)),
+        Cell::from("─".repeat(usize::from(team_w).min(18))),
+        Cell::from("─────────"),
+        Cell::from("───────"),
+        Cell::from("────"),
+        Cell::from("────────"),
+        Cell::from("───"),
+    ])
+    .style(style)
 }
 
 fn render_session_side_panel(
@@ -855,8 +931,13 @@ fn render_session_side_panel(
         lines.push(Line::default());
     }
 
+    let grouped = group_classification_rows(cls);
     let idx = app.session_table.selected().unwrap_or(0);
-    if let Some(r) = cls.rows.get(idx) {
+    if let Some(r) = grouped
+        .logical_order
+        .get(idx)
+        .and_then(|&orig| cls.rows.get(orig))
+    {
         let badge = Span::styled(
             format!(" #{} ", r.rider_number.unwrap_or(0)),
             theme.official_badge(r.color),

@@ -294,6 +294,16 @@ pub enum TextKey {
     SuffixTrackShort,
     /// Section heading for session schedule timestamps in Calendar Event details (`Schedule` / `Horaire`).
     LabelSessionSchedule,
+    /// Live banner label when the next scheduled slot is a session in the current event (`Next Session` / `Prochaine session`).
+    LabelNextSession,
+    /// Non-classified section header for DNF riders (`DNF — Did Not Finish` / `DNF — Abandon`).
+    GroupDnfHeader,
+    /// Non-classified section header for NC riders (`NC — Not Classified` / `NC — Non classé`).
+    GroupNcHeader,
+    /// Non-classified section header for DNS riders (`DNS — Did Not Start` / `DNS — Non partant`).
+    GroupDnsHeader,
+    /// Non-classified section header for DSQ riders (`DSQ — Disqualified` / `DSQ — Disqualifié`).
+    GroupDsqHeader,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -556,5 +566,15 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::SuffixTrackShort) => "circuit",
         (Locale::En, TextKey::LabelSessionSchedule) => "Schedule",
         (Locale::Fr, TextKey::LabelSessionSchedule) => "Horaire",
+        (Locale::En, TextKey::LabelNextSession) => "Next Session",
+        (Locale::Fr, TextKey::LabelNextSession) => "Prochaine session",
+        (Locale::En, TextKey::GroupDnfHeader) => "DNF — Did Not Finish",
+        (Locale::Fr, TextKey::GroupDnfHeader) => "DNF — Abandon",
+        (Locale::En, TextKey::GroupNcHeader) => "NC — Not Classified",
+        (Locale::Fr, TextKey::GroupNcHeader) => "NC — Non classé",
+        (Locale::En, TextKey::GroupDnsHeader) => "DNS — Did Not Start",
+        (Locale::Fr, TextKey::GroupDnsHeader) => "DNS — Non partant",
+        (Locale::En, TextKey::GroupDsqHeader) => "DSQ — Disqualified",
+        (Locale::Fr, TextKey::GroupDsqHeader) => "DSQ — Disqualifié",
     }
 }

@@ -9,7 +9,8 @@ pub mod standings;
 pub mod teams;
 
 use gpterm_core::{
-    DualTimeDisplay, Locale, RgbColor, TextKey, TrackWeather, country_iso2, flag_emoji_from_iso,
+    DualTimeDisplay, Locale, NonClassifiedGroup, RgbColor, TextKey, TrackWeather, country_iso2,
+    flag_emoji_from_iso,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -420,6 +421,65 @@ pub fn render_circuit_with_legend(
     ]))
     .style(theme.base());
     frame.render_widget(legend, chunks[1]);
+}
+
+/// Partitioned rider row indices separating classified riders from non-classified groups
+/// (`DNF`, `NC`, `DNS`, `DSQ`) while preserving deterministic logical selection order.
+pub struct GroupedRiderIndices {
+    /// Original indices of classified riders in display order.
+    pub classified: Vec<usize>,
+    /// Non-empty non-classified groups in canonical display order (`DNF`, `NC`, `DNS`, `DSQ`).
+    pub groups: Vec<(NonClassifiedGroup, Vec<usize>)>,
+    /// Flat logical selection order (`classified` followed by each non-classified group).
+    pub logical_order: Vec<usize>,
+}
+
+impl GroupedRiderIndices {
+    /// Partitions `0..len` using `classify`, preserving relative order within each bucket.
+    pub fn partition<F>(len: usize, mut classify: F) -> Self
+    where
+        F: FnMut(usize) -> Option<NonClassifiedGroup>,
+    {
+        let mut classified = Vec::with_capacity(len);
+        let mut dnf = Vec::new();
+        let mut nc = Vec::new();
+        let mut dns = Vec::new();
+        let mut dsq = Vec::new();
+
+        for idx in 0..len {
+            match classify(idx) {
+                None => classified.push(idx),
+                Some(NonClassifiedGroup::Dnf) => dnf.push(idx),
+                Some(NonClassifiedGroup::NotClassified) => nc.push(idx),
+                Some(NonClassifiedGroup::Dns) => dns.push(idx),
+                Some(NonClassifiedGroup::Dsq) => dsq.push(idx),
+            }
+        }
+
+        let mut groups = Vec::new();
+        for (kind, bucket) in [
+            (NonClassifiedGroup::Dnf, dnf),
+            (NonClassifiedGroup::NotClassified, nc),
+            (NonClassifiedGroup::Dns, dns),
+            (NonClassifiedGroup::Dsq, dsq),
+        ] {
+            if !bucket.is_empty() {
+                groups.push((kind, bucket));
+            }
+        }
+
+        let mut logical_order = Vec::with_capacity(len);
+        logical_order.extend_from_slice(&classified);
+        for (_, bucket) in &groups {
+            logical_order.extend_from_slice(bucket);
+        }
+
+        Self {
+            classified,
+            groups,
+            logical_order,
+        }
+    }
 }
 
 /// Builds localized client + circuit local time detail lines for `Details & Visuals` panels,

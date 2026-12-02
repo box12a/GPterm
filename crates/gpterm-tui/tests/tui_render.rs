@@ -773,7 +773,8 @@ fn locks_season_and_category_on_live_tab_and_renders_contextual_footer_and_next_
 
     assert!(live_screen.contains("Auto-refresh: resumes"));
     assert!(live_screen.contains("2m before session"));
-    assert!(live_screen.contains("Next: Moto3 FP1"));
+    assert!(live_screen.contains("Next Session"));
+    assert!(live_screen.contains("Moto3 FP1"));
     assert!(live_screen.contains(&format_countdown(2 * 3600, Locale::En)));
     assert!(live_screen.contains("Track Weather"));
 
@@ -949,16 +950,22 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
     app.raw_images.insert(circuit_url, dyn_img);
 
     let live_screen = render_to_string(&mut app, 136, 38);
-    // Verify exact horizontal alignment of "FINISHED" and "Next Event:"
-    let fin_col = live_screen
+    // Verify exact 2-column horizontal alignment (labels AND descriptions):
+    let fin_line = live_screen
         .lines()
-        .find_map(|l| l.find("FINISHED").map(|b| l[..b].chars().count()))
-        .expect("FINISHED present");
-    let next_col = live_screen
+        .find(|l| l.contains("FINISHED") && l.contains("VALENCIA TEST"))
+        .expect("FINISHED banner line");
+    let next_line = live_screen
         .lines()
-        .find_map(|l| l.find("Next Event:").map(|b| l[..b].chars().count()))
-        .expect("Next Event present");
-    assert_eq!(fin_col, next_col);
+        .find(|l| l.contains("Next Event") && l.contains("SHAKEDOWN TEST"))
+        .expect("Next Event banner line");
+    let col_of =
+        |line: &str, needle: &str| line[..line.find(needle).expect(needle)].chars().count();
+    assert_eq!(
+        col_of(fin_line, "FINISHED"),
+        col_of(next_line, "Next Event")
+    );
+    assert_eq!(col_of(fin_line, "🇪🇸"), col_of(next_line, "🇲🇾"));
 
     // Verify country flag, circuit name, test category, 2027 year + 24h HHhMM client & track times, and compact legend
     assert!(live_screen.contains("🇲🇾"));
@@ -1061,4 +1068,97 @@ fn braille_circuit_strips_turn_number_circles_and_numerals_while_keeping_track_a
         })
     });
     assert!(!bottom_has_any_braille);
+}
+
+#[test]
+fn groups_non_classified_riders_in_session_classification_with_dimmed_rows_and_mapped_selection() {
+    let mut cls = sample_q1_2027_classification();
+    let make_row = |pos, num, name: &str, status: &str| ClassificationRow {
+        position: pos,
+        rider_number: Some(num),
+        rider_name: name.to_owned(),
+        country_iso: Some("ES".to_owned()),
+        flag_emoji: Some("🇪🇸".to_owned()),
+        team_name: Some("MotoGP Team".to_owned()),
+        constructor_name: Some("Ducati".to_owned()),
+        time_or_best_lap: pos.map(|_| "1'29.100".to_owned()),
+        gap_first: None,
+        total_laps: Some(11),
+        speed_kmh: None,
+        points: None,
+        status: Some(status.to_owned()),
+        color: None,
+    };
+    cls.rows = vec![
+        make_row(Some(1), 93, "Marc Marquez", "CL"),
+        make_row(None, 20, "Fabio Quartararo", "DNF"),
+        make_row(None, 42, "Alex Rins", "NC"),
+    ];
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        show_images: false,
+        initial_route: Route::SessionClassification {
+            session_query: "RAC".to_owned(),
+            event_query: Some("THA".to_owned()),
+            season: Some(SeasonYear::new(2027)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.session_classification = Some(cls);
+    app.session_table.select(Some(1));
+
+    let session_screen = render_to_string(&mut app, 132, 34);
+    assert!(session_screen.contains("DNF — Did Not Finish"));
+    assert!(session_screen.contains("NC — Not Classified"));
+    assert!(session_screen.contains("#20"));
+
+    let backend = TestBackend::new(132, 34);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let _ = terminal.draw(|frame| render(frame, &mut app));
+    let buf = terminal.backend().buffer();
+    let nc_dimmed = (0..buf.area.height)
+        .find_map(|y| {
+            let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+            row.find("Alex Rins").map(|byte_idx| {
+                let x = u16::try_from(row[..byte_idx].chars().count()).expect("x fits u16");
+                buf[(x, y)].modifier.contains(Modifier::DIM)
+            })
+        })
+        .expect("Alex Rins row found");
+    assert!(nc_dimmed);
+}
+
+#[test]
+fn groups_non_classified_riders_in_live_timing_with_localized_headers() {
+    let mut live_app = TuiApp::new(TuiOptions {
+        locale: Locale::Fr,
+        show_images: false,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    let mut snap = sample_live_snapshot();
+    snap.riders.push(LiveRiderRow {
+        position: None,
+        rider_number: "63".to_owned(),
+        rider_name: "Francesco BAGNAIA".to_owned(),
+        nation: Some("ITA".to_owned()),
+        flag_emoji: Some("🇮🇹".to_owned()),
+        team_name: Some("Ducati Lenovo Team".to_owned()),
+        bike_name: Some("Ducati".to_owned()),
+        best_lap: None,
+        last_lap: None,
+        laps: Some(0),
+        gap_first: None,
+        gap_prev: None,
+        status: Some("NC".to_owned()),
+        on_pit: true,
+        color: None,
+    });
+    live_app.live = Some(snap);
+    live_app.live_table.select(Some(2));
+    let live_screen = render_to_string(&mut live_app, 132, 34);
+    assert!(live_screen.contains("NC — Non classé"));
+    assert!(live_screen.contains("#63"));
 }
