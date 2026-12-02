@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#016] Highlight Live session states with high-contrast badges and adaptive titles, move Standby indicator to table border, and format local 24h `HHhMM` times with automatic year
+
+- **Timestamp (UTC)**: 2026-12-02T13:21:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-live-status-badge-and-24h-dates`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#016`
+
+### Summary
+Added `LiveSessionState` (`Live`, `RedFlag`, `Interrupted`, `Delayed`, `Finished`) with high-contrast pill badges (`finished_badge`, `red_flag_badge`, `warning_pill_badge`) and adaptive table titles (`Last Session — Finished` / `Dernière Session — Terminée`, `Red Flag`, etc.); moved `[Standby • auto ...]` / `[Auto: 3s]` to the timing table top-right border opposite the title; switched local timestamps to unambiguous 24h `HHhMM` format with automatic `/YYYY` whenever the year differs from the current year.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,lib.rs}`, `crates/gpterm-tui/src/{theme.rs,views/live.rs}`, tests
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (47 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#015] Strip turn badges in Braille circuits, add official circuit specs in `z` zoom, show explicit Live auto-refresh schedule, and handle `"CURRENT"` event status
 
 - **Timestamp (UTC)**: 2026-12-02T12:59:00Z
@@ -201,28 +223,6 @@ Implemented a custom `serde::de::Visitor` on `DocumentFileDto` to accept both st
 
 ### Files Changed
 - `[MOD]` `crates/gpterm-api/src/models/common.rs`, `crates/gpterm-api/tests/deserialization.rs`, `.agents/context/api-reference.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (24 passed, 1 ignored), `cargo doc` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#006] Fix live timing deserialization for unclassified riders (`pos: -1`) and preserve map error diagnostics
-
-- **Timestamp (UTC)**: 2026-12-01T19:58:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/api-live-timing-negative-pos`
-- **Scope**: `api`
-- **Commit**: Linked via `Journal-Ref: 2026-12#006`
-
-### Summary
-Fixed live `livetiming-lite` deserialization when `NC` riders emit `"pos": -1` by introducing `deserialize_opt_positive_u32` / `deserialize_opt_u32_lossy`, replacing untagged `MapOrSeq` with a real `serde::de::Visitor`, displaying `NC` in CLI live timing tables, and adding a real `pos: -1` regression fixture.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-api/src/models/{common,live_timing,results}.rs`, `crates/gpterm-core/src/service.rs`, `crates/gpterm/src/output/table.rs`, fixtures & tests, `.agents/context/api-reference.md`
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (24 passed, 1 ignored), `cargo doc` -> PASS

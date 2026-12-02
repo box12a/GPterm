@@ -272,6 +272,20 @@ pub enum TextKey {
     AutoRefreshBeforeSession,
     /// Live details status when no upcoming session is scheduled.
     AutoRefreshManualHint,
+    /// Live status badge: Red Flag.
+    BadgeRedFlag,
+    /// Live status badge: Interrupted.
+    BadgeInterrupted,
+    /// Live status badge: Delayed.
+    BadgeDelayed,
+    /// Live table title when the displayed session has ended.
+    TitleLastSessionFinished,
+    /// Live table title under a Red Flag.
+    TitleLiveRedFlag,
+    /// Live table title when a session is interrupted.
+    TitleLiveInterrupted,
+    /// Live table title when a session is delayed.
+    TitleLiveDelayed,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -512,5 +526,19 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::AutoRefreshBeforeSession) => "2m avant session",
         (Locale::En, TextKey::AutoRefreshManualHint) => "manual only (r)",
         (Locale::Fr, TextKey::AutoRefreshManualHint) => "manuel uniquement (r)",
+        (Locale::En, TextKey::BadgeRedFlag) => "RED FLAG",
+        (Locale::Fr, TextKey::BadgeRedFlag) => "DRAPEAU ROUGE",
+        (Locale::En, TextKey::BadgeInterrupted) => "INTERRUPTED",
+        (Locale::Fr, TextKey::BadgeInterrupted) => "INTERROMPUE",
+        (Locale::En, TextKey::BadgeDelayed) => "DELAYED",
+        (Locale::Fr, TextKey::BadgeDelayed) => "RETARDÉE",
+        (Locale::En, TextKey::TitleLastSessionFinished) => "Last Session — Finished",
+        (Locale::Fr, TextKey::TitleLastSessionFinished) => "Dernière Session — Terminée",
+        (Locale::En, TextKey::TitleLiveRedFlag) => "Live Timing — Red Flag",
+        (Locale::Fr, TextKey::TitleLiveRedFlag) => "Chronométrage — Drapeau Rouge",
+        (Locale::En, TextKey::TitleLiveInterrupted) => "Live Timing — Interrupted",
+        (Locale::Fr, TextKey::TitleLiveInterrupted) => "Chronométrage — Interrompue",
+        (Locale::En, TextKey::TitleLiveDelayed) => "Live Timing — Delayed",
+        (Locale::Fr, TextKey::TitleLiveDelayed) => "Chronométrage — Retardée",
     }
 }
