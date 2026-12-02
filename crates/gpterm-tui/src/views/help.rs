@@ -63,6 +63,7 @@ fn help_lines(locale: Locale, app: &TuiApp) -> Vec<Line<'static>> {
             ("t", "Toggle official pre/post-season tests on Calendar"),
             ("r", "Force immediate refresh"),
             ("Space", "Pause / resume Live Timing auto-refresh"),
+            ("z", "Zoom circuit map fullscreen with full marker legend"),
             ("L", "Switch interface language (English / Français)"),
             ("?", "Toggle this help overlay"),
             ("q / Ctrl+C", "Quit GPterm"),
@@ -101,6 +102,10 @@ fn help_lines(locale: Locale, app: &TuiApp) -> Vec<Line<'static>> {
             (
                 "Espace",
                 "Mettre en pause / reprendre l'auto-actualisation Live",
+            ),
+            (
+                "z",
+                "Agrandir le plan du circuit en plein écran avec sa légende",
             ),
             ("L", "Changer la langue de l'interface (English / Français)"),
             ("?", "Afficher / masquer cette aide"),

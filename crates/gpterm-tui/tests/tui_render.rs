@@ -18,12 +18,13 @@ use gpterm_core::{
 use gpterm_tui::views::{contextual_footer_bar, format_country_tag, truncate_with_ellipsis};
 use gpterm_tui::{
     CalendarDrill, ColorMode, StandingsData, Tab, TuiApp, TuiCommand, TuiOptions, TuiTheme,
-    decode_image_bytes, map_key_event, render,
+    decode_image_bytes, map_key_event, render, render_braille_circuit,
 };
-use image::{GenericImageView, ImageFormat, Rgba, RgbaImage};
+use image::{DynamicImage, GenericImageView, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use ratatui::style::Modifier;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier};
 
 fn render_to_string(app: &mut TuiApp, width: u16, height: u16) -> String {
     let backend = TestBackend::new(width, height);
@@ -61,6 +62,10 @@ fn sample_live_snapshot() -> LiveTimingSnapshot {
             is_next_event: false,
             event_name: "VALENCIA TEST".to_owned(),
             event_short_name: Some("VC1".to_owned()),
+            country_iso: Some("ES".to_owned()),
+            flag_emoji: Some("🇪🇸".to_owned()),
+            circuit_name: Some("Circuit Ricardo Tormo".to_owned()),
+            event_categories: vec!["MotoGP".to_owned()],
             category_name: Some("Moto3".to_owned()),
             session_label: Some("FP1".to_owned()),
             start_iso: Some("2026-12-02T14:00:00+00:00".to_owned()),
@@ -132,6 +137,7 @@ fn sample_event_detail_2027() -> EventDetail {
             date_end: Some("2027-02-28".to_owned()),
             is_test: false,
             status: Some("FINISHED".to_owned()),
+            categories: vec!["MotoGP".to_owned(), "Moto2".to_owned(), "Moto3".to_owned()],
         },
         weekend_format: WeekendFormat::SprintSplitGrid2027,
         sessions: vec![
@@ -281,6 +287,7 @@ fn renders_standings_deep_link_bmw_and_derived_teams_note() {
             color: OfficialColorPair::from_api_hex(Some("#cc0000"), Some("#ffffff")),
         }],
         pdf_url: None,
+        api_blocked: false,
     }));
     app.standings_table.select(Some(0));
 
@@ -306,6 +313,7 @@ fn renders_standings_deep_link_bmw_and_derived_teams_note() {
             color: OfficialColorPair::from_api_hex(Some("#cc0000"), Some("#ffffff")),
         }],
         pdf_url: None,
+        api_blocked: false,
     }));
 
     let teams_screen = render_to_string(&mut app, 120, 30);
@@ -454,16 +462,24 @@ fn keyboard_mapper_ignores_release_and_handles_help_and_ctrl_c() {
         kind: KeyEventKind::Release,
         state: crossterm::event::KeyEventState::NONE,
     };
-    assert_eq!(map_key_event(release_q, false), None);
+    assert_eq!(map_key_event(release_q, false, false), None);
 
     let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-    assert_eq!(map_key_event(ctrl_c, false), Some(TuiCommand::Quit));
-    assert_eq!(map_key_event(ctrl_c, true), Some(TuiCommand::Quit));
+    assert_eq!(map_key_event(ctrl_c, false, false), Some(TuiCommand::Quit));
+    assert_eq!(map_key_event(ctrl_c, true, false), Some(TuiCommand::Quit));
+    assert_eq!(map_key_event(ctrl_c, false, true), Some(TuiCommand::Quit));
 
     // When help overlay is open, 'q' closes help instead of quitting
     let press_q = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
-    assert_eq!(map_key_event(press_q, true), Some(TuiCommand::ToggleHelp));
-    assert_eq!(map_key_event(press_q, false), Some(TuiCommand::Quit));
+    assert_eq!(
+        map_key_event(press_q, true, false),
+        Some(TuiCommand::ToggleHelp)
+    );
+    assert_eq!(
+        map_key_event(press_q, false, true),
+        Some(TuiCommand::ToggleCircuitZoom)
+    );
+    assert_eq!(map_key_event(press_q, false, false), Some(TuiCommand::Quit));
 }
 
 #[test]
@@ -529,6 +545,7 @@ fn truncates_overflowing_table_cells_with_ellipsis() {
         date_end: Some("2025-11-16".to_owned()),
         is_test: false,
         status: Some("FINISHED".to_owned()),
+        categories: Vec::new(),
     }];
     app.calendar_table.select(Some(0));
 
@@ -762,6 +779,7 @@ fn clears_stale_standings_on_sub_tab_switch_and_renders_empty_standings_state() 
             color: None,
         }],
         pdf_url: None,
+        api_blocked: false,
     }));
 
     // Switching to Teams immediately clears BMW M Award data so it never lingers under Teams
@@ -769,13 +787,122 @@ fn clears_stale_standings_on_sub_tab_switch_and_renders_empty_standings_state() 
     assert_eq!(app.standings_kind, StandingsKind::Teams);
     assert!(app.standings.is_none());
 
-    // Empty standings payload (e.g. graceful HTTP 424 on 2026) renders a clean localized state
+    // Empty standings payload vs upstream HTTP 424 WAF block
+    app.standings = Some(StandingsData::Riders(RiderStandings {
+        season_year: SeasonYear::new(2027),
+        category_name: "MotoGP™".to_owned(),
+        rows: Vec::new(),
+        pdf_url: None,
+        api_blocked: false,
+    }));
+    let empty_screen = render_to_string(&mut app, 120, 28);
+    assert!(empty_screen.contains("Aucun classement publié"));
+
     app.standings = Some(StandingsData::Riders(RiderStandings {
         season_year: SeasonYear::new(2026),
         category_name: "MotoGP™".to_owned(),
         rows: Vec::new(),
         pdf_url: None,
+        api_blocked: true,
     }));
-    let empty_screen = render_to_string(&mut app, 120, 28);
-    assert!(empty_screen.contains("Aucun classement publié"));
+    let blocked_screen = render_to_string(&mut app, 120, 28);
+    assert!(blocked_screen.contains("HTTP 424"));
+    assert!(blocked_screen.contains("bloqué par l'API MotoGP"));
+}
+
+#[test]
+fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoom_with_legend() {
+    let fixed_now = Utc
+        .with_ymd_and_hms(2026, 12, 2, 12, 0, 0)
+        .single()
+        .expect("valid utc");
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        show_images: true,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.theme = TuiTheme::new(ColorMode::TrueColor);
+    app.now_override = Some(fixed_now);
+    app.use_braille_circuits = true;
+
+    let mut snap = sample_live_snapshot();
+    snap.is_live = false;
+    snap.next_up = Some(UpcomingSchedule {
+        is_next_event: true,
+        event_name: "SHAKEDOWN TEST".to_owned(),
+        event_short_name: Some("MY1".to_owned()),
+        country_iso: Some("MY".to_owned()),
+        flag_emoji: Some("🇲🇾".to_owned()),
+        circuit_name: Some("Petronas Sepang International Circuit".to_owned()),
+        event_categories: vec!["MotoGP".to_owned()],
+        category_name: None,
+        session_label: None,
+        start_iso: Some("2027-01-29T01:00:00+00:00".to_owned()),
+        end_iso: None,
+    });
+    let circuit_url = snap.circuit_asset_url.clone().expect("circuit url");
+    app.live = Some(snap);
+    app.live_table.select(Some(0));
+
+    // Synthetic circuit image on dark matte with gray track, red FL marker, white Speed Trap
+    let mut rgb = RgbImage::from_pixel(40, 40, Rgb([24, 26, 32]));
+    for x in 6..34 {
+        rgb.put_pixel(x, 10, Rgb([160, 160, 160]));
+        rgb.put_pixel(x, 30, Rgb([160, 160, 160]));
+    }
+    for d in 0..4 {
+        rgb.put_pixel(10 + d, 10, Rgb([235, 30, 30]));
+        rgb.put_pixel(28 + d, 30, Rgb([250, 250, 250]));
+    }
+    let dyn_img = DynamicImage::ImageRgb8(rgb);
+    let braille_lines = render_braille_circuit(&dyn_img, Rect::new(0, 0, 20, 10), app.theme);
+    assert!(braille_lines.iter().any(|l| {
+        l.spans.iter().any(|s| {
+            s.content
+                .chars()
+                .any(|c| ('\u{2801}'..='\u{28FF}').contains(&c))
+        })
+    }));
+    assert!(braille_lines.iter().any(|l| {
+        l.spans
+            .iter()
+            .any(|s| s.style.fg == Some(Color::Rgb(235, 38, 32)))
+    }));
+    assert!(braille_lines.iter().any(|l| {
+        l.spans
+            .iter()
+            .any(|s| s.style.fg == Some(Color::Rgb(245, 245, 245)))
+    }));
+
+    app.raw_images.insert(circuit_url, dyn_img);
+
+    let live_screen = render_to_string(&mut app, 136, 38);
+    // Verify exact horizontal alignment of "FINISHED" and "Next Event:"
+    let fin_col = live_screen
+        .lines()
+        .find_map(|l| l.find("FINISHED").map(|b| l[..b].chars().count()))
+        .expect("FINISHED present");
+    let next_col = live_screen
+        .lines()
+        .find_map(|l| l.find("Next Event:").map(|b| l[..b].chars().count()))
+        .expect("Next Event present");
+    assert_eq!(fin_col, next_col);
+
+    // Verify country flag, circuit name, test category, and compact legend
+    assert!(live_screen.contains("🇲🇾"));
+    assert!(live_screen.contains("SHAKEDOWN TEST"));
+    assert!(live_screen.contains("Petronas Sepang"));
+    assert!(live_screen.contains("MotoGP"));
+    assert!(live_screen.contains("FL/I1-I3"));
+    assert!(live_screen.contains("Speed Trap"));
+
+    // Toggle 'z' circuit zoom popup and verify full legend appears
+    assert!(!app.apply_command(TuiCommand::ToggleCircuitZoom));
+    assert!(app.show_circuit_zoom);
+    let zoom_screen = render_to_string(&mut app, 136, 38);
+    assert!(zoom_screen.contains("Circuit Map"));
+    assert!(zoom_screen.contains("Start/Finish (FL)"));
+    assert!(zoom_screen.contains("Speed Trap (S)"));
+    assert!(zoom_screen.contains("Corner numbers"));
 }

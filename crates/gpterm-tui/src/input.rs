@@ -47,13 +47,19 @@ pub enum TuiCommand {
     ToggleLocale,
     /// Toggle the keyboard shortcuts help overlay (`?`).
     ToggleHelp,
+    /// Toggle the zoomed fullscreen circuit map popup (`z`).
+    ToggleCircuitZoom,
 }
 
 /// Translates a Crossterm [`KeyEvent`] into an optional [`TuiCommand`].
 ///
 /// Ignores key release events (important on Windows / Kitty keyboard protocol) so each
 /// physical key press triggers at most once.
-pub fn map_key_event(event: KeyEvent, help_open: bool) -> Option<TuiCommand> {
+pub fn map_key_event(
+    event: KeyEvent,
+    help_open: bool,
+    circuit_zoom_open: bool,
+) -> Option<TuiCommand> {
     if event.kind == KeyEventKind::Release {
         return None;
     }
@@ -65,6 +71,13 @@ pub fn map_key_event(event: KeyEvent, help_open: bool) -> Option<TuiCommand> {
     if help_open {
         return match event.code {
             KeyCode::Char('?' | 'q') | KeyCode::Esc => Some(TuiCommand::ToggleHelp),
+            _ => None,
+        };
+    }
+
+    if circuit_zoom_open {
+        return match event.code {
+            KeyCode::Char('z' | 'q') | KeyCode::Esc => Some(TuiCommand::ToggleCircuitZoom),
             _ => None,
         };
     }
@@ -93,6 +106,7 @@ pub fn map_key_event(event: KeyEvent, help_open: bool) -> Option<TuiCommand> {
         KeyCode::Char('r') => Some(TuiCommand::Refresh),
         KeyCode::Char(' ') => Some(TuiCommand::ToggleAutoRefresh),
         KeyCode::Char('L') => Some(TuiCommand::ToggleLocale),
+        KeyCode::Char('z') => Some(TuiCommand::ToggleCircuitZoom),
         KeyCode::Char('?') => Some(TuiCommand::ToggleHelp),
         _ => None,
     }

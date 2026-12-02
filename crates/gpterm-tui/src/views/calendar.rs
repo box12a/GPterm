@@ -12,7 +12,7 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, 
 
 use crate::app::{CalendarDrill, TuiApp};
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, format_weather_compact, render_image_box,
+    TABLE_COL_SPACING, format_country_prefix, format_weather_compact, render_circuit_with_legend,
     resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
@@ -166,7 +166,7 @@ fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             ev.flag_emoji.as_deref(),
             ev.country_iso.as_deref(),
         );
-        vec![
+        let mut detail_lines = vec![
             Line::from(Span::styled(
                 format!("{tag}{}", ev.name),
                 theme.brand_title(),
@@ -192,9 +192,20 @@ fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 locale.t(TextKey::ColStatus),
                 ev.status.as_deref().unwrap_or("-")
             )),
-            Line::default(),
-            Line::from(Span::styled("  Enter → Sessions & Weather", theme.muted())),
-        ]
+        ];
+        if !ev.categories.is_empty() {
+            detail_lines.push(Line::from(format!(
+                "  {}: {}",
+                locale.t(TextKey::LabelCategories),
+                ev.categories.join(", ")
+            )));
+        }
+        detail_lines.push(Line::default());
+        detail_lines.push(Line::from(Span::styled(
+            "  Enter → Sessions & Weather",
+            theme.muted(),
+        )));
+        detail_lines
     } else {
         vec![Line::from(locale.t(TextKey::MsgNoData))]
     };
@@ -265,6 +276,15 @@ fn render_event_sessions(
         detail.event.country_iso.as_deref(),
     );
     let header_w = layout[0].width.saturating_sub(4);
+    let cat_suffix = if detail.event.is_test && !detail.event.categories.is_empty() {
+        format!(
+            " • {}: {}",
+            locale.t(TextKey::LabelCategories),
+            detail.event.categories.join(", ")
+        )
+    } else {
+        String::new()
+    };
     let header_lines = vec![
         Line::from(Span::styled(
             format!(
@@ -287,7 +307,7 @@ fn render_event_sessions(
                 " {}",
                 truncate_with_ellipsis(
                     &format!(
-                        "{} • {}",
+                        "{} • {}{cat_suffix}",
                         detail.event.circuit_name,
                         locale.t(detail.weekend_format.label_key())
                     ),
@@ -427,7 +447,7 @@ fn render_event_side_panel(
         .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
         .split(inner);
 
-    render_image_box(
+    render_circuit_with_legend(
         frame,
         sections[0],
         app,
@@ -812,7 +832,7 @@ fn render_session_side_panel(
         .event_detail
         .as_ref()
         .and_then(|d| d.circuit_image_url.clone());
-    render_image_box(
+    render_circuit_with_legend(
         frame,
         sections[0],
         app,

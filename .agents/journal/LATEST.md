@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#014] Add colored 2x4 Braille circuits, `z` zoom popup with legends, Next Event flag/circuit/categories, aligned Live banner, and distinct HTTP 424 notice
+
+- **Timestamp (UTC)**: 2026-12-02T12:29:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-circuit-braille-zoom-and-polish`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#014`
+
+### Summary
+Aligned `Next Event:` with `FINISHED` in Live banner; added country flag, circuit name, and test categories to `Next Event` and Calendar/Event details; implemented 2×4 colored Unicode Braille circuit rendering in Halfblocks mode + `z` fullscreen circuit zoom popup with compact/full official marker legends (`FL/I1-I3`, `Speed Trap`, corners); distinguished upstream `HTTP 424` API blocks (`api_blocked: true`) from empty unpublished standings.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,service.rs}`, `crates/gpterm-tui/src/{app,images,input,lib}.rs`, `crates/gpterm-tui/src/views/{mod,live,calendar,standings,help}.rs`, tests, `docs/tui-guide.md`, `.agents/context/api-reference.md`
+- `[NEW]` `crates/gpterm-tui/src/views/circuit_zoom.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (44 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#013] Lock Live tab, add smart Standby polling, Next countdown, Live weather, contextual footer, emoji flags toggle, and HTTP 424 standings handling
 
 - **Timestamp (UTC)**: 2026-12-02T11:58:00Z
@@ -207,26 +230,3 @@ Implemented the full `gpterm` CLI binary (`live`, `standings riders|bmw|teams|co
 
 ### Known Issues & Follow-ups
 - Next: Stage 4 / Milestone 3 (`gpterm-tui` Ratatui + Crossterm + adaptive `ratatui-image` + default CLI -> TUI deep-linking) branched from `develop`.
-
----
-
-## [2026-12#004] Implement gpterm-core domain, multi-era GP formats, colors/flags, disk cache, and i18n
-
-- **Timestamp (UTC)**: 2026-12-01T19:42:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/core-domain-cache-i18n`
-- **Scope**: `core`
-- **Commit**: Linked via `Journal-Ref: 2026-12#004`
-
-### Summary
-Implemented UI-agnostic `gpterm-core` with multi-era `WeekendFormat` detection (pre-2023 / 2023–2026 / 2027+), official hex colors & WCAG contrast, ISO/IOC flag emojis, compile-time `en`/`fr` i18n, `config.toml`, TTL/offline `DiskCache`, `Route`/`Action` types, and `MotoGpService` with automatic color enrichment.
-
-### Files Changed
-- `[MOD]` `Cargo.toml`, `Cargo.lock`, `crates/{gpterm-core,gpterm}/Cargo.toml`, `.agents/context/api-reference.md`
-- `[NEW]` `crates/gpterm-core/src/{error,service}.rs`, `{assets,i18n,config,cache,domain,app}/...`, `tests/core_tests.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (20 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- Next: `feat/cli-commands-and-formatters` from `develop` to implement the `gpterm` CLI and table/JSON/CSV formatters.

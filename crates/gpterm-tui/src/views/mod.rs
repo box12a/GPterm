@@ -1,21 +1,23 @@
 //! Ratatui view renderers for all GPterm tabs, detail/weather panels, and help overlay.
 
 pub mod calendar;
+pub mod circuit_zoom;
 pub mod help;
 pub mod live;
 pub mod riders;
 pub mod standings;
 pub mod teams;
 
-use gpterm_core::{Locale, TextKey, TrackWeather, country_iso2, flag_emoji_from_iso};
+use gpterm_core::{Locale, RgbColor, TextKey, TrackWeather, country_iso2, flag_emoji_from_iso};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::Modifier;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Tabs, Wrap};
 use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{CalendarDrill, Tab, TuiApp};
+use crate::images::render_braille_circuit;
 
 /// Minimum terminal width required to show the adaptive right-hand detail/visual/weather panel.
 pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
@@ -46,6 +48,10 @@ pub fn render(frame: &mut Frame<'_>, app: &mut TuiApp) {
     }
 
     render_footer(frame, chunks[2], app);
+
+    if app.show_circuit_zoom {
+        circuit_zoom::render(frame, area, app);
+    }
 
     if app.show_help {
         help::render(frame, area, app);
@@ -132,10 +138,10 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
     match (app.locale, app.active_tab, &app.calendar_drill) {
         (Locale::En, Tab::Live, _) => {
-            "1-5/Tab Tabs  ↑↓/jk Nav  r Refresh  Space Auto  L Lang  ? Help  q Quit"
+            "1-5/Tab Tabs  ↑↓/jk Nav  z Circuit  r Refresh  Space Auto  L Lang  ? Help  q Quit"
         }
         (Locale::Fr, Tab::Live, _) => {
-            "1-5/Tab Onglets  ↑↓/jk Nav  r Actu  Espace Auto  L Lang  ? Aide  q Quitter"
+            "1-5/Tab Onglets  ↑↓/jk Nav  z Circuit  r Actu  Espace Auto  L Lang  ? Aide  q Quitter"
         }
         (Locale::En, Tab::Standings, _) => {
             "1-5/Tab Tabs  ↑↓/jk Nav  ←→/hl Sub  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
@@ -150,10 +156,10 @@ pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
             "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  t Essais  [ Saison préc.  ] Saison suiv.  r Actu  L Lang  ? Aide  q Quitter"
         }
         (Locale::En, Tab::Calendar, _) => {
-            "1-5/Tab Tabs  ↑↓/jk Nav  Enter Open  Esc Back  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+            "1-5/Tab Tabs  ↑↓/jk Nav  Enter Open  Esc Back  z Circuit  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
         }
         (Locale::Fr, Tab::Calendar, _) => {
-            "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  Échap Retour  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+            "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  Échap Retour  z Circuit  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
         }
         (Locale::En, Tab::Riders | Tab::Teams, _) => {
             "1-5/Tab Tabs  ↑↓/jk Nav  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
@@ -352,6 +358,66 @@ pub fn render_image_box(
         .style(theme.base())
         .wrap(Wrap { trim: true });
     frame.render_widget(placeholder, area);
+}
+
+/// Renders a circuit layout using high-resolution colored Unicode Braille (`2×4` subpixels/cell)
+/// when operating in Halfblocks mode, or native HD `ratatui-image` pixels on Kitty/Sixel/iTerm2.
+pub fn render_circuit_image_box(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    url: Option<&str>,
+    fallback_caption: &str,
+) {
+    if area.height < 3 || area.width < 6 {
+        return;
+    }
+    if app.show_images
+        && app.use_braille_circuits
+        && let Some(asset_url) = url
+        && let Some(raw_img) = app.raw_images.get(asset_url)
+    {
+        let lines = render_braille_circuit(raw_img, area, app.theme);
+        frame.render_widget(Paragraph::new(lines).style(app.theme.base()), area);
+        return;
+    }
+    render_image_box(frame, area, app, url, fallback_caption);
+}
+
+/// Renders a circuit layout plus a compact 1-line official marker legend (`FL/I1-I3`, `Speed Trap`, `(z)`).
+pub fn render_circuit_with_legend(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    url: Option<&str>,
+    fallback_caption: &str,
+) {
+    if area.height < 4 || area.width < 8 {
+        render_circuit_image_box(frame, area, app, url, fallback_caption);
+        return;
+    }
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(3), Constraint::Length(1)])
+        .split(area);
+
+    render_circuit_image_box(frame, chunks[0], app, url, fallback_caption);
+
+    let locale = app.locale;
+    let theme = app.theme;
+    let red = Style::new().fg(theme.rgb(RgbColor::new(235, 38, 32)));
+    let white = Style::new().fg(theme.rgb(RgbColor::new(245, 245, 245)));
+    let legend = Paragraph::new(Line::from(vec![
+        Span::raw(" "),
+        Span::styled("■ ", red),
+        Span::styled(locale.t(TextKey::LegendFinishSectors), theme.muted()),
+        Span::raw("  "),
+        Span::styled("■ ", white),
+        Span::styled(locale.t(TextKey::LegendSpeedTrap), theme.muted()),
+        Span::styled("  (z)", theme.muted()),
+    ]))
+    .style(theme.base());
+    frame.render_widget(legend, chunks[1]);
 }
 
 /// Builds localized styled lines for a structured [`TrackWeather`] card.

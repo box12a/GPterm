@@ -531,6 +531,7 @@ fn selects_latest_event_prioritizing_live_then_latest_past_then_next_upcoming() 
             date_end: Some(end.to_owned()),
             is_test,
             status: Some(status.to_owned()),
+            categories: Vec::new(),
         };
 
     let today = NaiveDate::from_ymd_opt(2025, 4, 15).expect("valid date");
