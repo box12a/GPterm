@@ -62,6 +62,7 @@ Mouse capture is intentionally **disabled by default** so native terminal text s
 | `t` | Toggle official pre-season / post-season tests on Calendar |
 | `r` | Force immediate data refresh |
 | `Space` | Pause / resume Live Timing smart auto-refresh *(Live tab only)* |
+| `z` | Zoom circuit map fullscreen with full marker legend *(Live, Event & Session views)* |
 | `L` | Switch interface language live between **English (`en`)** and **French (`fr`)** |
 | `?` | Toggle the centered keyboard shortcuts help overlay |
 | `q` / `Ctrl+C` | Quit GPterm and restore the terminal cleanly |
@@ -81,6 +82,6 @@ Whenever the MotoGP Pulselive API provides session weather conditions (`track`, 
 
 - **Transparent Terminal Background**: GPterm renders with `Color::Reset` backgrounds so your terminal's native theme and transparency are preserved.
 - **Official 24-bit TrueColor**: Team and rider badges use the exact hex colors published by MotoGP, automatically falling back to xterm 256-color palettes when TrueColor is unavailable, or monochrome when `--no-color` or `NO_COLOR` is set.
-- **PNG/JPG & Pure-Rust SVG Images**: Official circuit maps (`info.svg` preferred over `simple.png`), rider portraits (`.png`/`.jpg`), and team banners are downloaded through the ETag-backed disk cache (`cache_dir/assets/`), rasterized/decoded off the UI thread (`resvg` + `image` with automatic alpha compositing), and displayed via `ratatui-image` using **Kitty**, **Sixel**, **iTerm2**, or **Halfblocks** fallback.
+- **PNG/JPG & Pure-Rust SVG Images + High-Resolution Braille Circuits**: Official circuit maps (`info.svg` preferred over `simple.png`), rider portraits (`.png`/`.jpg`), and team banners are downloaded through the ETag-backed disk cache (`cache_dir/assets/`), rasterized/decoded off the UI thread (`resvg` + `image` with automatic alpha compositing), and displayed via `ratatui-image` using **Kitty**, **Sixel**, or **iTerm2** HD pixels when supported. On Halfblocks-only terminals, circuit maps automatically render in **2×4 colored Unicode Braille** (4× higher spatial resolution than Halfblocks), with a compact marker legend (`■ FL/I1-I3`, `■ Speed Trap`) and a fullscreen zoom popup (`z`).
 - Pass `--no-images` (or set `show_images = false` in `config.toml`) to disable image rendering cleanly.
 - Pass `--ascii-flags` (or set `emoji_flags = false` in `config.toml`) if your terminal font does not include Unicode flag emojis and you prefer fixed-width `[ES]` / `[FR]` ISO codes.

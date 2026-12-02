@@ -12,7 +12,7 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 
 use crate::app::TuiApp;
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, render_image_box, resolve_table_col_widths,
+    TABLE_COL_SPACING, format_country_prefix, render_circuit_with_legend, resolve_table_col_widths,
     split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
@@ -158,9 +158,10 @@ fn render_live_banner(
 
     if let Some(next) = &snapshot.next_up {
         let compact = format_upcoming_banner_line(app, next);
-        let max_w = area.width.saturating_sub(4);
+        let max_w = area.width.saturating_sub(5);
+        // Two leading spaces align "Next Event:" flush with the text inside " FINISHED " / " LIVE ".
         lines.push(Line::from(Span::styled(
-            format!(" {}", truncate_with_ellipsis(&compact, max_w)),
+            format!("  {}", truncate_with_ellipsis(&compact, max_w)),
             theme.cutoff_line(),
         )));
     }
@@ -186,7 +187,16 @@ fn format_upcoming_banner_line(app: &TuiApp, next: &UpcomingSchedule) -> String 
 
     let mut target = Vec::new();
     if next.is_next_event && !next.event_name.is_empty() {
-        target.push(next.event_name.clone());
+        let flag = format_country_prefix(
+            app.emoji_flags,
+            next.flag_emoji.as_deref(),
+            next.country_iso.as_deref(),
+        );
+        let mut ev_part = format!("{flag}{}", next.event_name);
+        if next.category_name.is_none() && !next.event_categories.is_empty() {
+            let _ = write!(ev_part, " ({})", next.event_categories.join(", "));
+        }
+        target.push(ev_part);
     }
     let session_part = match (&next.category_name, &next.session_label) {
         (Some(cat), Some(sess)) => Some(format!("{cat} {sess}")),
@@ -199,6 +209,11 @@ fn format_upcoming_banner_line(app: &TuiApp, next: &UpcomingSchedule) -> String 
     }
 
     let mut summary = format!("{label}: {}", target.join(" — "));
+    if next.is_next_event
+        && let Some(circuit) = &next.circuit_name
+    {
+        let _ = write!(summary, " • {circuit}");
+    }
     if let Some(local_start) = next.formatted_local_start() {
         let _ = write!(summary, " ({local_start})");
     }
@@ -293,7 +308,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
 
     let (asset_url, circuit_caption, info_lines) = build_live_side_content(app);
 
-    render_image_box(
+    render_circuit_with_legend(
         frame,
         sections[0],
         app,
@@ -333,37 +348,7 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
     }
 
     if let Some(next) = &snapshot.next_up {
-        lines.push(Line::default());
-        let heading = if next.is_next_event {
-            locale.t(TextKey::LabelNextEvent)
-        } else {
-            locale.t(TextKey::LabelNext)
-        };
-        lines.push(Line::from(Span::styled(heading, theme.table_header())));
-        if next.is_next_event && !next.event_name.is_empty() {
-            lines.push(Line::from(format!("  {}", next.event_name)));
-        }
-        let session_desc = match (&next.category_name, &next.session_label) {
-            (Some(cat), Some(sess)) => Some(format!("  {cat} — {sess}")),
-            (None, Some(sess)) => Some(format!("  {sess}")),
-            (Some(cat), None) => Some(format!("  {cat}")),
-            (None, None) => None,
-        };
-        if let Some(desc) = session_desc {
-            lines.push(Line::from(desc));
-        }
-        if let Some(local_start) = next.formatted_local_start() {
-            lines.push(Line::from(Span::styled(
-                format!("  {local_start}"),
-                theme.muted(),
-            )));
-        }
-        if let Some(secs) = next.seconds_until_start(app.current_utc()) {
-            lines.push(Line::from(Span::styled(
-                format!("  {}", format_countdown(secs, locale)),
-                theme.cutoff_line(),
-            )));
-        }
+        append_live_next_lines(&mut lines, app, next);
     }
 
     let idx = app.live_table.selected().unwrap_or(0);
@@ -398,4 +383,59 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
         snapshot.circuit_name.clone(),
         lines,
     )
+}
+
+fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &UpcomingSchedule) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    lines.push(Line::default());
+    let heading = if next.is_next_event {
+        locale.t(TextKey::LabelNextEvent)
+    } else {
+        locale.t(TextKey::LabelNext)
+    };
+    lines.push(Line::from(Span::styled(heading, theme.table_header())));
+    if next.is_next_event && !next.event_name.is_empty() {
+        let flag = format_country_prefix(
+            app.emoji_flags,
+            next.flag_emoji.as_deref(),
+            next.country_iso.as_deref(),
+        );
+        lines.push(Line::from(format!("  {flag}{}", next.event_name)));
+        if let Some(circuit) = &next.circuit_name {
+            lines.push(Line::from(Span::styled(
+                format!("  {circuit}"),
+                theme.muted(),
+            )));
+        }
+        if next.category_name.is_none() && !next.event_categories.is_empty() {
+            lines.push(Line::from(format!(
+                "  {}: {}",
+                locale.t(TextKey::LabelCategories),
+                next.event_categories.join(", ")
+            )));
+        }
+    }
+    let session_desc = match (&next.category_name, &next.session_label) {
+        (Some(cat), Some(sess)) => Some(format!("  {cat} — {sess}")),
+        (None, Some(sess)) => Some(format!("  {sess}")),
+        (Some(cat), None) => Some(format!("  {cat}")),
+        (None, None) => None,
+    };
+    if let Some(desc) = session_desc {
+        lines.push(Line::from(desc));
+    }
+    if let Some(local_start) = next.formatted_local_start() {
+        lines.push(Line::from(Span::styled(
+            format!("  {local_start}"),
+            theme.muted(),
+        )));
+    }
+    if let Some(secs) = next.seconds_until_start(app.current_utc()) {
+        lines.push(Line::from(Span::styled(
+            format!("  {}", format_countdown(secs, locale)),
+            theme.cutoff_line(),
+        )));
+    }
 }

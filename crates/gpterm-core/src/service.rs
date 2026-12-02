@@ -315,11 +315,22 @@ impl<C: MotoGpClient> MotoGpService<C> {
             .cached_fetch(&key, ttl, || self.client.events(&season.id, None))
             .await?;
 
-        let events = dtos
+        let mut events: Vec<EventSummary> = dtos
             .into_iter()
             .filter(|ev| include_tests || !ev.test)
             .map(map_event_summary)
             .collect();
+
+        // Best-effort enrichment of participating categories from Broadcast `/events` (especially useful for Tests).
+        let bc_key = format!("broadcast:events:{}", season.year);
+        if let Ok(bc_events) = self
+            .cached_fetch::<Vec<BroadcastEventDto>, _, _>(&bc_key, ttl, || {
+                self.client.broadcast_events(season.year)
+            })
+            .await
+        {
+            enrich_event_categories(&mut events, &bc_events);
+        }
 
         Ok((season, events))
     }
@@ -510,7 +521,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
     ) -> CoreResult<RiderStandings> {
         let season = self.resolve_season(season_year).await?;
         let category = self.resolve_category(&season, category_query).await?;
-        let dto = self.fetch_standings_dto(&season, &category).await?;
+        let (dto, api_blocked) = self.fetch_standings_dto(&season, &category).await?;
         let palette = self.load_color_palette(&season, &category).await;
 
         let rows = dto
@@ -556,6 +567,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             category_name: category.name,
             rows,
             pdf_url: dto.file,
+            api_blocked,
         })
     }
 
@@ -567,14 +579,17 @@ impl<C: MotoGpClient> MotoGpService<C> {
         let season = self.resolve_season(season_year).await?;
         let key = format!("results:standings:bmwaward:{}", season.id);
         let ttl = season_ttl(&season);
-        let dto: BmwAwardResponseDto = match self
+        let (dto, api_blocked): (BmwAwardResponseDto, bool) = match self
             .cached_fetch(&key, ttl, || self.client.bmw_award_standings(&season.id))
             .await
         {
-            Ok(data) => data,
-            Err(CoreError::Api(
-                ApiError::NotFound { .. } | ApiError::UnexpectedStatus { status: 424, .. },
-            )) => BmwAwardResponseDto::default(),
+            Ok(data) => (data, false),
+            Err(CoreError::Api(ApiError::NotFound { .. })) => {
+                (BmwAwardResponseDto::default(), false)
+            }
+            Err(CoreError::Api(ApiError::UnexpectedStatus { status: 424, .. })) => {
+                (BmwAwardResponseDto::default(), true)
+            }
             Err(err) => return Err(err),
         };
 
@@ -627,6 +642,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             season_year: season.year,
             rows,
             pdf_url: dto.file,
+            api_blocked,
         })
     }
 
@@ -669,6 +685,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             is_derived: true,
             rows,
             pdf_url: riders.pdf_url,
+            api_blocked: riders.api_blocked,
         })
     }
 
@@ -713,6 +730,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             is_derived: true,
             rows,
             pdf_url: riders.pdf_url,
+            api_blocked: riders.api_blocked,
         })
     }
 
@@ -1029,6 +1047,10 @@ impl<C: MotoGpClient> MotoGpService<C> {
                     is_next_event: is_next,
                     event_name: ev.name,
                     event_short_name: Some(ev.short_name),
+                    country_iso: ev.country_iso,
+                    flag_emoji: ev.flag_emoji,
+                    circuit_name: (!ev.circuit_name.is_empty()).then_some(ev.circuit_name),
+                    event_categories: ev.categories,
                     category_name: None,
                     session_label: None,
                     start_iso: ev.date_start,
@@ -1044,7 +1066,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
         &self,
         season: &Season,
         category: &Category,
-    ) -> CoreResult<StandingsResponseDto> {
+    ) -> CoreResult<(StandingsResponseDto, bool)> {
         let key = format!("results:standings:{}:{}", season.id, category.id);
         let ttl = season_ttl(season);
         match self
@@ -1053,10 +1075,13 @@ impl<C: MotoGpClient> MotoGpService<C> {
             })
             .await
         {
-            Ok(dto) => Ok(dto),
-            Err(CoreError::Api(
-                ApiError::NotFound { .. } | ApiError::UnexpectedStatus { status: 424, .. },
-            )) => Ok(StandingsResponseDto::default()),
+            Ok(dto) => Ok((dto, false)),
+            Err(CoreError::Api(ApiError::NotFound { .. })) => {
+                Ok((StandingsResponseDto::default(), false))
+            }
+            Err(CoreError::Api(ApiError::UnexpectedStatus { status: 424, .. })) => {
+                Ok((StandingsResponseDto::default(), true))
+            }
             Err(err) => Err(err),
         }
     }
@@ -1208,7 +1233,41 @@ fn map_event_summary(dto: ResultsEventDto) -> EventSummary {
         date_end: dto.date_end,
         is_test: dto.test,
         status: dto.status,
+        categories: Vec::new(),
     }
+}
+
+fn enrich_event_categories(events: &mut [EventSummary], bc_events: &[BroadcastEventDto]) {
+    for ev in events {
+        let matched = bc_events.iter().find(|bc| {
+            let id_match = ev
+                .broadcast_id
+                .as_ref()
+                .is_some_and(|bid| bc.id.as_ref().is_some_and(|bc_id| bc_id == bid));
+            let code_match = bc
+                .shortname
+                .as_deref()
+                .is_some_and(|s| s.eq_ignore_ascii_case(&ev.short_name));
+            id_match || code_match
+        });
+        if let Some(bc) = matched {
+            ev.categories = extract_broadcast_categories(bc);
+        }
+    }
+}
+
+fn extract_broadcast_categories(ev: &BroadcastEventDto) -> Vec<String> {
+    let mut names = Vec::new();
+    for cat in &ev.categories {
+        if let Some(name) = cat.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
+            && !names
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(name))
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names
 }
 
 fn map_session_summary(dto: &ResultsSessionDto, format: WeekendFormat) -> SessionSummary {
@@ -1416,20 +1475,11 @@ pub fn select_next_upcoming_from_broadcast_events(
     }
 
     if let Some((_, ev, slot)) = best_slot {
-        let is_next_event = is_different_event(current_event_short, ev.shortname.as_deref());
-        return Some(UpcomingSchedule {
-            is_next_event,
-            event_name: ev
-                .name
-                .clone()
-                .or_else(|| ev.additional_name.clone())
-                .unwrap_or_default(),
-            event_short_name: ev.shortname.clone(),
-            category_name: slot.category.as_ref().and_then(|c| c.name.clone()),
-            session_label: slot.shortname.clone().or_else(|| slot.name.clone()),
-            start_iso: slot.date_start.clone(),
-            end_iso: slot.date_end.clone(),
-        });
+        return Some(build_upcoming_from_broadcast(
+            ev,
+            Some(slot),
+            current_event_short,
+        ));
     }
 
     // No individual SPORT slot timestamps found; pick the earliest future event by `date_start`.
@@ -1447,7 +1497,25 @@ pub fn select_next_upcoming_from_broadcast_events(
         }
     }
 
-    best_event.map(|(_, ev)| UpcomingSchedule {
+    best_event.map(|(_, ev)| build_upcoming_from_broadcast(ev, None, current_event_short))
+}
+
+fn build_upcoming_from_broadcast(
+    ev: &BroadcastEventDto,
+    slot: Option<&EventBroadcastSlotDto>,
+    current_event_short: Option<&str>,
+) -> UpcomingSchedule {
+    let country_iso = ev
+        .country
+        .clone()
+        .or_else(|| ev.circuit.as_ref().and_then(|c| c.iso_code.clone()));
+    let flag_emoji = country_iso.as_deref().and_then(flag_emoji_from_iso);
+    let circuit_name = ev
+        .circuit
+        .as_ref()
+        .and_then(|c| c.name.clone())
+        .filter(|n| !n.trim().is_empty());
+    UpcomingSchedule {
         is_next_event: is_different_event(current_event_short, ev.shortname.as_deref()),
         event_name: ev
             .name
@@ -1455,11 +1523,19 @@ pub fn select_next_upcoming_from_broadcast_events(
             .or_else(|| ev.additional_name.clone())
             .unwrap_or_default(),
         event_short_name: ev.shortname.clone(),
-        category_name: None,
-        session_label: None,
-        start_iso: ev.date_start.clone(),
-        end_iso: ev.date_end.clone(),
-    })
+        country_iso,
+        flag_emoji,
+        circuit_name,
+        event_categories: extract_broadcast_categories(ev),
+        category_name: slot.and_then(|s| s.category.as_ref().and_then(|c| c.name.clone())),
+        session_label: slot.and_then(|s| s.shortname.clone().or_else(|| s.name.clone())),
+        start_iso: slot
+            .and_then(|s| s.date_start.clone())
+            .or_else(|| ev.date_start.clone()),
+        end_iso: slot
+            .and_then(|s| s.date_end.clone())
+            .or_else(|| ev.date_end.clone()),
+    }
 }
 
 fn earliest_future_sport_slot(

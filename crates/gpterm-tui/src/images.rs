@@ -3,11 +3,15 @@
 //! rendered adaptively with `ratatui-image` (Kitty / Sixel / iTerm2 / Halfblocks).
 
 use image::{DynamicImage, Rgb, RgbImage, RgbaImage};
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Style};
+use ratatui::text::{Line, Span};
 use ratatui_image::picker::Picker;
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
 
 use crate::error::{TuiError, TuiResult};
+use crate::theme::TuiTheme;
 
 /// Target maximum pixel dimension when rasterizing SVG assets for terminal panels.
 const SVG_MAX_EDGE_PX: u32 = 640;
@@ -235,4 +239,195 @@ fn rasterize_svg(bytes: &[u8]) -> TuiResult<DynamicImage> {
     let rgba_img = RgbaImage::from_raw(width, height, straight_rgba)
         .ok_or_else(|| TuiError::ImageDecode("invalid RGBA dimensions".to_owned()))?;
     Ok(DynamicImage::ImageRgba8(rgba_img))
+}
+
+/// Renders a decoded circuit image into high-resolution colored Unicode Braille (`2×4` subpixels
+/// per terminal cell = 4× sharper than Halfblocks), preserving aspect ratio and prioritizing
+/// red `FL`/`I1-I3` markers and white `Speed Trap` markers over gray track lines.
+pub fn render_braille_circuit(
+    img: &DynamicImage,
+    area: Rect,
+    theme: TuiTheme,
+) -> Vec<Line<'static>> {
+    if area.width == 0 || area.height == 0 {
+        return Vec::new();
+    }
+
+    let rgb = img.to_rgb8();
+    let (src_w, src_h) = rgb.dimensions();
+    if src_w == 0 || src_h == 0 {
+        return Vec::new();
+    }
+
+    let matte = detect_corner_matte(&rgb);
+    let total_sub_w = u32::from(area.width) * 2;
+    let total_sub_h = u32::from(area.height) * 4;
+
+    let scale =
+        (f64::from(total_sub_w) / f64::from(src_w)).min(f64::from(total_sub_h) / f64::from(src_h));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let draw_w = ((f64::from(src_w) * scale).round() as u32).clamp(1, total_sub_w);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let draw_h = ((f64::from(src_h) * scale).round() as u32).clamp(1, total_sub_h);
+    let off_x = (total_sub_w - draw_w) / 2;
+    let off_y = (total_sub_h - draw_h) / 2;
+
+    let layout = BrailleFit {
+        src_w,
+        src_h,
+        draw_w,
+        draw_h,
+        off_x,
+        off_y,
+        matte,
+    };
+
+    let mut lines = Vec::with_capacity(usize::from(area.height));
+    for cell_y in 0..u32::from(area.height) {
+        let mut spans = Vec::with_capacity(usize::from(area.width));
+        for cell_x in 0..u32::from(area.width) {
+            let (braille_char, fg) = sample_braille_cell(&rgb, cell_x, cell_y, layout, theme);
+            let style = match fg {
+                Some(color) => Style::new().fg(color).bg(Color::Reset),
+                None => Style::new().bg(Color::Reset),
+            };
+            spans.push(Span::styled(braille_char.to_string(), style));
+        }
+        lines.push(Line::from(spans));
+    }
+    lines
+}
+
+#[derive(Clone, Copy)]
+struct BrailleFit {
+    src_w: u32,
+    src_h: u32,
+    draw_w: u32,
+    draw_h: u32,
+    off_x: u32,
+    off_y: u32,
+    matte: [u8; 3],
+}
+
+fn detect_corner_matte(rgb: &RgbImage) -> [u8; 3] {
+    let (w, h) = rgb.dimensions();
+    let p = rgb.get_pixel(0, 0);
+    let p2 = rgb.get_pixel(w.saturating_sub(1), h.saturating_sub(1));
+    [
+        u8::midpoint(p[0], p2[0]),
+        u8::midpoint(p[1], p2[1]),
+        u8::midpoint(p[2], p2[2]),
+    ]
+}
+
+fn sample_braille_cell(
+    rgb: &RgbImage,
+    cell_x: u32,
+    cell_y: u32,
+    fit: BrailleFit,
+    theme: TuiTheme,
+) -> (char, Option<Color>) {
+    // Braille dot bit positions: (dx, dy) -> bit value in U+2800..U+28FF.
+    const DOT_BITS: [(u32, u32, u8); 8] = [
+        (0, 0, 0x01),
+        (0, 1, 0x02),
+        (0, 2, 0x04),
+        (1, 0, 0x08),
+        (1, 1, 0x10),
+        (1, 2, 0x20),
+        (0, 3, 0x40),
+        (1, 3, 0x80),
+    ];
+
+    let mut mask = 0_u8;
+    let mut sum_r = 0_u32;
+    let mut sum_g = 0_u32;
+    let mut sum_b = 0_u32;
+    let mut count = 0_u32;
+    let mut has_red_marker = false;
+    let mut has_white_marker = false;
+    let matte_is_dark =
+        u16::from(fit.matte[0]) + u16::from(fit.matte[1]) + u16::from(fit.matte[2]) < 360;
+
+    for (dx, dy, bit) in DOT_BITS {
+        let sx = cell_x * 2 + dx;
+        let sy = cell_y * 4 + dy;
+        if sx < fit.off_x
+            || sx >= fit.off_x + fit.draw_w
+            || sy < fit.off_y
+            || sy >= fit.off_y + fit.draw_h
+        {
+            continue;
+        }
+        let px = sample_max_contrast_pixel(rgb, sx - fit.off_x, sy - fit.off_y, fit);
+        if color_distance(px, fit.matte) >= 34 {
+            mask |= bit;
+            sum_r += u32::from(px[0]);
+            sum_g += u32::from(px[1]);
+            sum_b += u32::from(px[2]);
+            count += 1;
+            if px[0] >= 165 && px[1] <= 85 && px[2] <= 85 {
+                has_red_marker = true;
+            } else if matte_is_dark && px[0] >= 225 && px[1] >= 225 && px[2] >= 225 {
+                has_white_marker = true;
+            }
+        }
+    }
+
+    if mask == 0 {
+        return (' ', None);
+    }
+
+    let ch = char::from_u32(0x2800 + u32::from(mask)).unwrap_or('⣿');
+    let chosen_rgb = if has_red_marker {
+        gpterm_core::RgbColor::new(235, 38, 32)
+    } else if has_white_marker {
+        gpterm_core::RgbColor::new(245, 245, 245)
+    } else {
+        let r = u8::try_from(sum_r / count.max(1)).unwrap_or(180);
+        let g = u8::try_from(sum_g / count.max(1)).unwrap_or(180);
+        let b = u8::try_from(sum_b / count.max(1)).unwrap_or(180);
+        gpterm_core::RgbColor::new(r, g, b)
+    };
+    let color = theme.rgb(chosen_rgb);
+    (ch, (color != Color::Reset).then_some(color))
+}
+
+fn sample_max_contrast_pixel(rgb: &RgbImage, sub_x: u32, sub_y: u32, fit: BrailleFit) -> [u8; 3] {
+    let x0 = (sub_x * fit.src_w) / fit.draw_w;
+    let y0 = (sub_y * fit.src_h) / fit.draw_h;
+    let x1 = (((sub_x + 1) * fit.src_w) / fit.draw_w)
+        .max(x0 + 1)
+        .min(fit.src_w);
+    let y1 = (((sub_y + 1) * fit.src_h) / fit.draw_h)
+        .max(y0 + 1)
+        .min(fit.src_h);
+
+    // Step across the source box (up to 4x4 samples) keeping the highest-contrast pixel so thin
+    // SVG track lines and FL/I1-I3/Speed Trap badges never drop out when downscaled.
+    let step_x = ((x1 - x0) / 4).max(1);
+    let step_y = ((y1 - y0) / 4).max(1);
+
+    let mut best = fit.matte;
+    let mut best_dist = 0_u32;
+    let mut y = y0;
+    while y < y1 {
+        let mut x = x0;
+        while x < x1 {
+            let p = rgb.get_pixel(x, y);
+            let candidate = [p[0], p[1], p[2]];
+            let dist = color_distance(candidate, fit.matte);
+            if dist > best_dist {
+                best_dist = dist;
+                best = candidate;
+            }
+            x += step_x;
+        }
+        y += step_y;
+    }
+    best
+}
+
+fn color_distance(a: [u8; 3], b: [u8; 3]) -> u32 {
+    u32::from(a[0].abs_diff(b[0])) + u32::from(a[1].abs_diff(b[1])) + u32::from(a[2].abs_diff(b[2]))
 }

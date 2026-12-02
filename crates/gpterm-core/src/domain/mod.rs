@@ -61,6 +61,9 @@ pub struct EventSummary {
     pub is_test: bool,
     /// Event status (`FINISHED`, `NOT-STARTED`, `LIVE`).
     pub status: Option<String>,
+    /// Participating categories enriched from Broadcast API when available (especially useful for Tests).
+    #[serde(default)]
+    pub categories: Vec<String>,
 }
 
 /// Structured track and ambient weather snapshot returned by MotoGP Pulselive sessions.
@@ -326,6 +329,9 @@ pub struct RiderStandings {
     pub rows: Vec<RiderStandingRow>,
     /// Official PDF report URL when available.
     pub pdf_url: Option<String>,
+    /// `true` when the upstream MotoGP API blocked this standings query (HTTP `424`).
+    #[serde(default)]
+    pub api_blocked: bool,
 }
 
 /// Single row in the BMW M Award Qualifying Standings.
@@ -360,6 +366,9 @@ pub struct BmwAwardStandings {
     pub rows: Vec<BmwAwardRow>,
     /// Official PDF URL when available.
     pub pdf_url: Option<String>,
+    /// `true` when the upstream MotoGP API blocked this standings query (HTTP `424`).
+    #[serde(default)]
+    pub api_blocked: bool,
 }
 
 /// Single row in Teams or Constructors championship standings.
@@ -394,6 +403,9 @@ pub struct GroupStandings {
     pub rows: Vec<GroupStandingRow>,
     /// Reference to the official World Standings PDF/XML when available.
     pub pdf_url: Option<String>,
+    /// `true` when the upstream MotoGP API blocked the underlying standings query (HTTP `424`).
+    #[serde(default)]
+    pub api_blocked: bool,
 }
 
 /// Rider profile from Broadcast API.
@@ -486,6 +498,15 @@ pub struct UpcomingSchedule {
     pub event_name: String,
     /// Optional three-letter event code (e.g., `"THA"`).
     pub event_short_name: Option<String>,
+    /// Optional host country ISO code (e.g., `"MY"`, `"TH"`).
+    pub country_iso: Option<String>,
+    /// Optional Unicode flag emoji for the host country.
+    pub flag_emoji: Option<String>,
+    /// Optional circuit display name (e.g., `"Petronas Sepang International Circuit"`).
+    pub circuit_name: Option<String>,
+    /// Participating categories for this event (especially useful for official Tests).
+    #[serde(default)]
+    pub event_categories: Vec<String>,
     /// Optional championship category name across all classes (e.g., `"Moto3"`, `"Moto2"`, `"MotoGP"`).
     pub category_name: Option<String>,
     /// Optional track session label (e.g., `"FP1"`, `"PR"`, `"Q1"`, `"SPR"`, `"RAC"`).

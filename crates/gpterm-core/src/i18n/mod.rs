@@ -234,6 +234,22 @@ pub enum TextKey {
     LabelNext,
     /// TUI label when the next scheduled session belongs to a new upcoming event.
     LabelNextEvent,
+    /// TUI message when upstream MotoGP API blocks a standings query (HTTP 424).
+    MsgStandingsApiBlocked,
+    /// Label for event categories (especially official tests).
+    LabelCategories,
+    /// Title for the zoomed circuit map popup (`z`).
+    CircuitZoomTitle,
+    /// Compact circuit legend: Start/Finish & Sectors.
+    LegendFinishSectors,
+    /// Compact circuit legend: Speed Trap.
+    LegendSpeedTrap,
+    /// Full circuit legend: Start/Finish & Sector splits.
+    LegendFullFinish,
+    /// Full circuit legend: Speed Trap.
+    LegendFullSpeed,
+    /// Full circuit legend: Corner numbers & Pit lane.
+    LegendFullTurns,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -432,5 +448,25 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::LabelNext) => "Suivant",
         (Locale::En, TextKey::LabelNextEvent) => "Next Event",
         (Locale::Fr, TextKey::LabelNextEvent) => "Prochain événement",
+        (Locale::En, TextKey::MsgStandingsApiBlocked) => {
+            "Standings temporarily blocked by the MotoGP API (HTTP 424)."
+        }
+        (Locale::Fr, TextKey::MsgStandingsApiBlocked) => {
+            "Classement temporairement bloqué par l'API MotoGP (HTTP 424)."
+        }
+        (Locale::En, TextKey::LabelCategories) => "Categories",
+        (Locale::Fr, TextKey::LabelCategories) => "Catégories",
+        (Locale::En, TextKey::CircuitZoomTitle) => "Circuit Map (z / Esc to close)",
+        (Locale::Fr, TextKey::CircuitZoomTitle) => "Plan du Circuit (z / Échap pour fermer)",
+        (Locale::En, TextKey::LegendFinishSectors) => "FL/I1-I3",
+        (Locale::Fr, TextKey::LegendFinishSectors) => "FL/I1-I3",
+        (Locale::En, TextKey::LegendSpeedTrap) => "Speed Trap",
+        (Locale::Fr, TextKey::LegendSpeedTrap) => "Speed Trap",
+        (Locale::En, TextKey::LegendFullFinish) => "Start/Finish (FL) & Sector splits (I1–I3)",
+        (Locale::Fr, TextKey::LegendFullFinish) => "Départ/Arrivée (FL) & Secteurs (I1–I3)",
+        (Locale::En, TextKey::LegendFullSpeed) => "Speed Trap (S)",
+        (Locale::Fr, TextKey::LegendFullSpeed) => "Radar de vitesse max (S)",
+        (Locale::En, TextKey::LegendFullTurns) => "Corner numbers & Pit lane",
+        (Locale::Fr, TextKey::LegendFullTurns) => "Numéros de virages & Voie des stands",
     }
 }

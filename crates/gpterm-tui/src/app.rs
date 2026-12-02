@@ -14,7 +14,7 @@ use gpterm_core::domain::{
 use gpterm_core::{Locale, MotoGpService, Route, StandingsKind, TextKey};
 use image::DynamicImage;
 use ratatui::widgets::TableState;
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
 use tokio::sync::mpsc;
 use tracing::debug;
@@ -216,12 +216,19 @@ pub struct TuiApp {
     pub auto_refresh: bool,
     /// Whether the help overlay (`?`) is open.
     pub show_help: bool,
+    /// Whether the zoomed fullscreen circuit map popup (`z`) is open.
+    pub show_circuit_zoom: bool,
+    /// Whether circuit maps should use 2×4 colored Unicode Braille instead of chunky Halfblocks.
+    /// Automatically `false` on terminals supporting native HD protocols (Kitty / Sixel / iTerm2).
+    pub use_braille_circuits: bool,
     /// Whether a background data fetch is in flight.
     pub is_loading: bool,
     /// Recoverable error banner message if the last request failed.
     pub last_error: Option<String>,
     /// Decoded & protocol-wrapped terminal images keyed by asset URL.
     pub images: HashMap<String, StatefulProtocol>,
+    /// Decoded normalized RGB images cached for 2×4 Braille circuit rendering and zoom popup.
+    pub raw_images: HashMap<String, DynamicImage>,
     /// Asset URLs currently being downloaded/decoded in the background.
     pending_images: HashSet<String>,
     /// Asset URLs that failed to download/decode (avoid tight retry loops).
@@ -268,9 +275,12 @@ impl TuiApp {
             teams_table: TableState::default(),
             auto_refresh: true,
             show_help: false,
+            show_circuit_zoom: false,
+            use_braille_circuits: true,
             is_loading: false,
             last_error: None,
             images: HashMap::new(),
+            raw_images: HashMap::new(),
             pending_images: HashSet::new(),
             failed_images: HashSet::new(),
             fetch_generation: 0,
@@ -435,6 +445,29 @@ impl TuiApp {
             .is_some_and(|next| next.is_in_live_window(now))
     }
 
+    /// Returns the active circuit `(image_url, circuit_name)` when the current screen has a circuit map.
+    pub fn active_circuit_context(&self) -> (Option<String>, String) {
+        match self.active_tab {
+            Tab::Live => self.live.as_ref().map_or_else(
+                || (None, String::new()),
+                |snap| (snap.circuit_asset_url.clone(), snap.circuit_name.clone()),
+            ),
+            Tab::Calendar if !matches!(self.calendar_drill, CalendarDrill::List) => {
+                self.event_detail.as_ref().map_or_else(
+                    || (None, String::new()),
+                    |d| (d.circuit_image_url.clone(), d.event.circuit_name.clone()),
+                )
+            }
+            _ => (None, String::new()),
+        }
+    }
+
+    /// Returns `true` when the current view displays a circuit map that can be zoomed via `z`.
+    pub fn has_zoomable_circuit(&self) -> bool {
+        let (url, name) = self.active_circuit_context();
+        url.is_some() || !name.is_empty()
+    }
+
     /// Applies a semantic [`TuiCommand`], returning `true` when the active view needs
     /// a fresh data fetch from [`MotoGpService`].
     pub fn apply_command(&mut self, cmd: TuiCommand) -> bool {
@@ -446,6 +479,13 @@ impl TuiApp {
             TuiCommand::ToggleHelp => {
                 self.show_help = !self.show_help;
                 self.needs_clear = true;
+                false
+            }
+            TuiCommand::ToggleCircuitZoom => {
+                if self.show_circuit_zoom || self.has_zoomable_circuit() {
+                    self.show_circuit_zoom = !self.show_circuit_zoom;
+                    self.needs_clear = true;
+                }
                 false
             }
             TuiCommand::ToggleLocale => {
@@ -764,7 +804,7 @@ enum BgMessage {
     },
     Live {
         generation: u64,
-        result: Result<LiveTimingSnapshot, String>,
+        result: Result<Box<LiveTimingSnapshot>, String>,
     },
     Standings {
         generation: u64,
@@ -807,6 +847,9 @@ where
 
     let mut guard = TerminalGuard::enter()?;
     let mut app = TuiApp::new(options);
+    app.use_braille_circuits = picker
+        .as_ref()
+        .is_none_or(|p| p.protocol_type() == ProtocolType::Halfblocks);
 
     let (tx, mut rx) = mpsc::unbounded_channel::<BgMessage>();
 
@@ -839,7 +882,7 @@ where
 
         if event::poll(tick_rate)?
             && let Event::Key(key) = event::read()?
-            && let Some(cmd) = map_key_event(key, app.show_help)
+            && let Some(cmd) = map_key_event(key, app.show_help, app.show_circuit_zoom)
         {
             let needs_fetch = app.apply_command(cmd);
             if app.should_quit {
@@ -914,7 +957,11 @@ fn trigger_active_fetch<C>(
     match app.active_tab {
         Tab::Live => {
             tokio::spawn(async move {
-                let result = svc.live_timing().await.map_err(|e| e.to_string());
+                let result = svc
+                    .live_timing()
+                    .await
+                    .map(Box::new)
+                    .map_err(|e| e.to_string());
                 let _ = tx.send(BgMessage::Live { generation, result });
             });
         }
@@ -1091,6 +1138,7 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
         } => apply_metadata(app, seasons, categories),
         BgMessage::Live { generation, result } => {
             apply_fetch_result(app, generation, result, |a, snapshot| {
+                let snapshot = *snapshot;
                 let keep = a
                     .live_table
                     .selected()
@@ -1200,6 +1248,7 @@ fn apply_decoded_image(
     app.pending_images.remove(&url);
     match result {
         Ok(dyn_img) => {
+            app.raw_images.insert(url.clone(), dyn_img.clone());
             if let Some(p) = picker {
                 let proto = p.new_resize_protocol(dyn_img);
                 app.images.insert(url, proto);

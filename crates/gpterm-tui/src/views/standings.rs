@@ -109,6 +109,7 @@ fn render_standings_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                     standings.category_name,
                     standings.season_year
                 ),
+                standings.api_blocked,
             );
         }
         StandingsData::BmwAward(standings) if standings.rows.is_empty() => {
@@ -121,6 +122,7 @@ fn render_standings_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                     locale.t(TextKey::TitleBmwAward),
                     standings.season_year
                 ),
+                standings.api_blocked,
             );
         }
         StandingsData::Teams(group) if group.rows.is_empty() => {
@@ -134,6 +136,7 @@ fn render_standings_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                     group.category_name,
                     group.season_year
                 ),
+                group.api_blocked,
             );
         }
         StandingsData::Constructors(group) if group.rows.is_empty() => {
@@ -147,6 +150,7 @@ fn render_standings_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                     group.category_name,
                     group.season_year
                 ),
+                group.api_blocked,
             );
         }
         StandingsData::Riders(standings) => render_riders_table(frame, area, app, &standings),
@@ -157,15 +161,26 @@ fn render_standings_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     }
 }
 
-fn render_empty_standings(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, title: String) {
+fn render_empty_standings(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &TuiApp,
+    title: String,
+    api_blocked: bool,
+) {
     let locale = app.locale;
     let theme = app.theme;
+    let (msg, style) = if api_blocked {
+        (
+            locale.t(TextKey::MsgStandingsApiBlocked),
+            theme.warning_badge(),
+        )
+    } else {
+        (locale.t(TextKey::MsgNoStandingsForSeason), theme.muted())
+    };
     let empty = Paragraph::new(vec![
         Line::default(),
-        Line::from(Span::styled(
-            format!("  {}", locale.t(TextKey::MsgNoStandingsForSeason)),
-            theme.muted(),
-        )),
+        Line::from(Span::styled(format!("  {msg}"), style)),
     ])
     .block(
         Block::default()
