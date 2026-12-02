@@ -15,8 +15,8 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, 
 use crate::app::{CalendarDrill, TuiApp};
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    format_weather_compact, render_circuit_with_legend, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    format_weather_compact, render_circuit_with_legend, render_table_section_headers,
+    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -646,7 +646,7 @@ fn render_session_table(
         .map(|c| (usize::from(c.direct_advancers), c.target_phase.as_str()));
 
     let grouped = group_classification_rows(cls);
-    let (rows, visual_row_of_logical) =
+    let (rows, visual_row_of_logical, section_headers) =
         build_classification_rows(app, cls, &grouped, cutoff_after, &col_widths);
 
     // Map logical rider selection into the exact visual table row (skipping cutoff & group headers).
@@ -669,6 +669,13 @@ fn render_session_table(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, layout[1], &mut visual_state);
+    render_table_section_headers(
+        frame,
+        layout[1],
+        visual_state.offset(),
+        &section_headers,
+        app,
+    );
 }
 
 fn render_session_banner(
@@ -730,15 +737,20 @@ fn group_classification_rows(cls: &SessionClassification) -> GroupedRiderIndices
     })
 }
 
+type GroupedClassificationRows = (
+    Vec<Row<'static>>,
+    Vec<usize>,
+    Vec<(usize, NonClassifiedGroup)>,
+);
+
 fn build_classification_rows(
     app: &TuiApp,
     cls: &SessionClassification,
     grouped: &GroupedRiderIndices,
     cutoff_after: Option<(usize, &str)>,
     col_widths: &[u16],
-) -> (Vec<Row<'static>>, Vec<usize>) {
+) -> GroupedClassificationRows {
     let theme = app.theme;
-    let locale = app.locale;
     let rider_w = col_widths.get(2).copied().unwrap_or(21).saturating_sub(1);
     let team_w = col_widths.get(3).copied().unwrap_or(18);
     let time_w = col_widths.get(4).copied().unwrap_or(10);
@@ -746,6 +758,7 @@ fn build_classification_rows(
 
     let mut rows = Vec::with_capacity(cls.rows.len() + 1 + grouped.groups.len() * 2);
     let mut visual_row_of_logical = Vec::with_capacity(cls.rows.len());
+    let mut section_headers = Vec::with_capacity(grouped.groups.len());
 
     for (classified_pos, &orig_idx) in grouped.classified.iter().enumerate() {
         let row = &cls.rows[orig_idx];
@@ -781,11 +794,11 @@ fn build_classification_rows(
 
     for (group, indices) in &grouped.groups {
         if !rows.is_empty() {
-            rows.push(Row::default());
+            rows.push(Row::new([Cell::from("")]));
         }
-        rows.push(build_classification_group_header(
-            app, *group, locale, rider_w, team_w,
-        ));
+        section_headers.push((rows.len(), *group));
+        // 1-row placeholder rendered flush-left across full table width by `render_table_section_headers`.
+        rows.push(Row::new([Cell::from("")]));
         for &orig_idx in indices {
             let row = &cls.rows[orig_idx];
             visual_row_of_logical.push(rows.len());
@@ -795,7 +808,7 @@ fn build_classification_rows(
         }
     }
 
-    (rows, visual_row_of_logical)
+    (rows, visual_row_of_logical, section_headers)
 }
 
 fn build_single_classification_row(
@@ -862,30 +875,6 @@ fn build_single_classification_row(
     } else {
         built
     }
-}
-
-fn build_classification_group_header(
-    app: &TuiApp,
-    group: NonClassifiedGroup,
-    locale: gpterm_core::Locale,
-    rider_w: u16,
-    team_w: u16,
-) -> Row<'static> {
-    let style = app.theme.non_classified_header(group);
-    let header_text =
-        truncate_with_ellipsis(locale.t(group.header_key()), rider_w.saturating_add(1));
-    Row::new([
-        Cell::from("───"),
-        Cell::from("────"),
-        Cell::from(Span::styled(header_text, style)),
-        Cell::from("─".repeat(usize::from(team_w).min(18))),
-        Cell::from("─────────"),
-        Cell::from("───────"),
-        Cell::from("────"),
-        Cell::from("────────"),
-        Cell::from("───"),
-    ])
-    .style(style)
 }
 
 fn render_session_side_panel(

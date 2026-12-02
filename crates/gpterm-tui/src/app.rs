@@ -749,6 +749,9 @@ impl TuiApp {
         let next_year = self.seasons[next_idx].year;
         self.selected_season = Some(next_year);
         self.resolved_season_year = Some(next_year);
+        // Clear previous season's category list (e.g., 2027 only lists MotoGP™) so the newly
+        // selected season fetches its own categories and never blocks `c` cycling.
+        self.categories.clear();
         match self.active_tab {
             Tab::Calendar => {
                 self.calendar_drill = CalendarDrill::List;
@@ -786,7 +789,7 @@ impl TuiApp {
         } else {
             self.categories.iter().map(|c| c.name.clone()).collect()
         };
-        if candidates.is_empty() {
+        if candidates.len() <= 1 {
             return false;
         }
         let current_norm = normalize_cat(&self.selected_category);
@@ -795,6 +798,9 @@ impl TuiApp {
             .position(|c| normalize_cat(c) == current_norm)
             .unwrap_or(0);
         let next = &candidates[(idx + 1) % candidates.len()];
+        if normalize_cat(next) == current_norm {
+            return false;
+        }
         self.selected_category.clone_from(next);
         if self.active_tab == Tab::Standings {
             self.standings = None;
@@ -815,6 +821,11 @@ fn normalize_cat(raw: &str) -> String {
 enum BgMessage {
     Metadata {
         seasons: Vec<Season>,
+        season_year: Option<SeasonYear>,
+        categories: Vec<Category>,
+    },
+    Categories {
+        season_year: SeasonYear,
         categories: Vec<Category>,
     },
     Live {
@@ -872,11 +883,19 @@ where
     trigger_active_fetch(&mut app, &service, &tx);
 
     let mut last_live_poll = Instant::now();
+    let mut loaded_categories_season = app.selected_season;
     let tick_rate = Duration::from_millis(60);
 
     loop {
         if let Some(ref active_picker) = picker {
             maybe_spawn_image_fetch(&mut app, &service, &tx, active_picker);
+        }
+
+        if let Some(year) = app.selected_season.or(app.resolved_season_year)
+            && loaded_categories_season != Some(year)
+        {
+            loaded_categories_season = Some(year);
+            spawn_categories_fetch(&service, year, tx.clone());
         }
 
         if app.take_needs_clear() {
@@ -940,6 +959,7 @@ fn spawn_metadata_fetch<C>(
             .and_then(|y| seasons.iter().find(|s| s.year == y).cloned())
             .or_else(|| seasons.iter().find(|s| s.is_current).cloned())
             .or_else(|| seasons.first().cloned());
+        let resolved_year = target.as_ref().map(|s| s.year);
         let categories = if let Some(season) = target {
             svc.categories(&season).await.unwrap_or_default()
         } else {
@@ -947,6 +967,29 @@ fn spawn_metadata_fetch<C>(
         };
         let _ = tx.send(BgMessage::Metadata {
             seasons,
+            season_year: resolved_year,
+            categories,
+        });
+    });
+}
+
+fn spawn_categories_fetch<C>(
+    service: &MotoGpService<C>,
+    season_year: SeasonYear,
+    tx: mpsc::UnboundedSender<BgMessage>,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    let svc = service.clone();
+    tokio::spawn(async move {
+        let Ok(season) = svc.resolve_season(Some(season_year)).await else {
+            return;
+        };
+        let Ok(categories) = svc.categories(&season).await else {
+            return;
+        };
+        let _ = tx.send(BgMessage::Categories {
+            season_year,
             categories,
         });
     });
@@ -1149,8 +1192,18 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
     match msg {
         BgMessage::Metadata {
             seasons,
+            season_year,
             categories,
-        } => apply_metadata(app, seasons, categories),
+        } => apply_metadata(app, seasons, season_year, categories),
+        BgMessage::Categories {
+            season_year,
+            categories,
+        } => {
+            let active_year = app.selected_season.or(app.resolved_season_year);
+            if active_year == Some(season_year) && !categories.is_empty() {
+                app.categories = categories;
+            }
+        }
         BgMessage::Live { generation, result } => {
             apply_fetch_result(app, generation, result, |a, snapshot| {
                 let snapshot = *snapshot;
@@ -1220,7 +1273,12 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
     }
 }
 
-fn apply_metadata(app: &mut TuiApp, seasons: Vec<Season>, categories: Vec<Category>) {
+fn apply_metadata(
+    app: &mut TuiApp,
+    seasons: Vec<Season>,
+    season_year: Option<SeasonYear>,
+    categories: Vec<Category>,
+) {
     if app.resolved_season_year.is_none() {
         app.resolved_season_year = seasons
             .iter()
@@ -1229,7 +1287,8 @@ fn apply_metadata(app: &mut TuiApp, seasons: Vec<Season>, categories: Vec<Catego
             .map(|s| s.year);
     }
     app.seasons = seasons;
-    if !categories.is_empty() {
+    let active_year = app.selected_season.or(app.resolved_season_year);
+    if !categories.is_empty() && (season_year.is_none() || active_year == season_year) {
         app.categories = categories;
     }
 }

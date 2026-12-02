@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#019] Fix stale season categories blocking Calendar category cycling, align Live badge box with Next Event, and render flush-left non-classified headers with real blank spacers
+
+- **Timestamp (UTC)**: 2026-12-02T16:47:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-calendar-category-and-layout-polish`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#019`
+
+### Summary
+Fixed Calendar/tab category cycling staying stuck on `MotoGP™` after switching from 2027 to 2026/2025 by clearing `categories` on `step_season` and refetching per-season categories via `BgMessage::Categories`; aligned the left edge of the ` FINISHED ` pill box with `Next Event`/`Next Session`; replaced zero-height `Row::default()` with 1-row blank spacers (`Row::new([Cell::from("")])`) and rendered flush-left full-width non-classified section headers (`DNF → NC → DNS → DSQ`) via `render_table_section_headers`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{app.rs,views/{mod,live,calendar}.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (52 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#018] Group non-classified riders (DNF/NC/DNS/DSQ) with dimmed rows and headers, and align Live banner in two exact columns
 
 - **Timestamp (UTC)**: 2026-12-02T16:24:00Z
@@ -207,25 +229,3 @@ Added binary disk caching for official MotoGP visual assets (`PNG`/`JPG`/`SVG` +
 
 ### Known Issues & Follow-ups
 - Next: `feat/tui-ratatui-and-deep-link` from `develop`.
-
----
-
-## [2026-12#009] Parse test `fastest_lap`, label `AVG KM/H` vs `TOP KM/H`, and normalize `DNF` status codes
-
-- **Timestamp (UTC)**: 2026-12-01T20:47:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/cli-classification-display`
-- **Scope**: `cli`
-- **Commit**: Linked via `Journal-Ref: 2026-12#009`
-
-### Summary
-Added `fastest_lap` support for `test=true` classifications, distinguished `AVG KM/H` (`MOY KM/H`) vs `TOP KM/H` (`MAX KM/H`) headers via `SpeedKind`, normalized `OUTSTND`/`NOTFINISHFIRST` to compact `DNF` labels, suppressed `0.000` gaps / `0.0` speeds on DNFs, and documented quirk #11.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-api/src/models/results.rs`, `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,service.rs}`, `crates/gpterm/src/output/table.rs`, tests, `.agents/context/api-reference.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (27 passed, 1 ignored), `cargo doc` -> PASS
-
-### Known Issues & Follow-ups
-- None.

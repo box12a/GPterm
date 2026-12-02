@@ -482,6 +482,54 @@ impl GroupedRiderIndices {
     }
 }
 
+/// Renders flush-left full-width section headers (`DNF — Did Not Finish ────────`, etc.)
+/// over placeholder rows inside a bordered Ratatui [`ratatui::widgets::Table`] that has a 1-line
+/// column header, respecting the table's current vertical scroll `visual_offset`.
+pub fn render_table_section_headers(
+    frame: &mut Frame<'_>,
+    table_area: Rect,
+    visual_offset: usize,
+    section_headers: &[(usize, NonClassifiedGroup)],
+    app: &TuiApp,
+) {
+    if section_headers.is_empty() || table_area.width <= 2 || table_area.height <= 3 {
+        return;
+    }
+    let body_x = table_area.x.saturating_add(1);
+    // Border top (1 row) + table column header (1 row) = body starts at y + 2.
+    let body_y = table_area.y.saturating_add(2);
+    let inner_w = table_area.width.saturating_sub(2);
+    let visible_rows = usize::from(table_area.height.saturating_sub(3));
+
+    for &(visual_row, group) in section_headers {
+        if visual_row < visual_offset {
+            continue;
+        }
+        let rel = visual_row - visual_offset;
+        if rel >= visible_rows {
+            continue;
+        }
+        let Ok(rel_u16) = u16::try_from(rel) else {
+            continue;
+        };
+        let label = app.locale.t(group.header_key());
+        let style = app.theme.non_classified_header(group);
+        let fitted = truncate_with_ellipsis(label, inner_w);
+        let label_w = Span::raw(&fitted).width();
+        let rule_len = usize::from(inner_w).saturating_sub(label_w + 1);
+        let line = if rule_len > 0 {
+            Line::from(vec![
+                Span::styled(fitted, style),
+                Span::styled(format!(" {}", "─".repeat(rule_len)), app.theme.muted()),
+            ])
+        } else {
+            Line::from(Span::styled(fitted, style))
+        };
+        let row_rect = Rect::new(body_x, body_y.saturating_add(rel_u16), inner_w, 1);
+        frame.render_widget(Paragraph::new(line).style(app.theme.base()), row_rect);
+    }
+}
+
 /// Builds localized client + circuit local time detail lines for `Details & Visuals` panels,
 /// automatically omitting the circuit line when both share the same UTC offset.
 pub fn dual_time_detail_lines(app: &TuiApp, dual: &DualTimeDisplay) -> Vec<Line<'static>> {
