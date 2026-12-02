@@ -235,6 +235,10 @@ pub struct TuiApp {
     pending_images: HashSet<String>,
     /// Asset URLs that failed to download/decode (avoid tight retry loops).
     failed_images: HashSet<String>,
+    /// Vertical scroll offset (in wrapped lines) for the `Details & Visuals` side panel.
+    pub details_scroll: u16,
+    /// Maximum vertical scroll offset computed on the last render of `Details & Visuals`.
+    pub details_max_scroll: u16,
     /// Monotonic generation counter to discard stale async fetch responses.
     fetch_generation: u64,
     /// Set when a full terminal clear is needed before the next draw (tab/season/drill switch).
@@ -286,6 +290,8 @@ impl TuiApp {
             raw_images: HashMap::new(),
             pending_images: HashSet::new(),
             failed_images: HashSet::new(),
+            details_scroll: 0,
+            details_max_scroll: 0,
             fetch_generation: 0,
             needs_clear: false,
             should_quit: false,
@@ -531,28 +537,25 @@ impl TuiApp {
                 self.active_tab = self.active_tab.prev();
                 true
             }
-            TuiCommand::MoveUp => {
-                if self.move_selection(-1) && self.emoji_flags {
-                    self.needs_clear = true;
-                }
+            TuiCommand::MoveUp
+            | TuiCommand::MoveDown
+            | TuiCommand::MoveTop
+            | TuiCommand::MoveBottom => {
+                let changed = match cmd {
+                    TuiCommand::MoveUp => self.move_selection(-1),
+                    TuiCommand::MoveDown => self.move_selection(1),
+                    TuiCommand::MoveTop => self.select_edge(true),
+                    _ => self.select_edge(false),
+                };
+                self.on_selection_changed(changed);
                 false
             }
-            TuiCommand::MoveDown => {
-                if self.move_selection(1) && self.emoji_flags {
-                    self.needs_clear = true;
-                }
+            TuiCommand::ScrollDetailsUp => {
+                self.scroll_details(-3);
                 false
             }
-            TuiCommand::MoveTop => {
-                if self.select_edge(true) && self.emoji_flags {
-                    self.needs_clear = true;
-                }
-                false
-            }
-            TuiCommand::MoveBottom => {
-                if self.select_edge(false) && self.emoji_flags {
-                    self.needs_clear = true;
-                }
+            TuiCommand::ScrollDetailsDown => {
+                self.scroll_details(3);
                 false
             }
             TuiCommand::PrevSubTab => self.cycle_sub_tab(-1),
@@ -582,9 +585,40 @@ impl TuiApp {
             TuiCommand::Refresh => true,
         };
         if needs_fetch {
+            self.reset_details_scroll();
             self.needs_clear = true;
         }
         needs_fetch
+    }
+
+    /// Resets the `Details & Visuals` vertical scroll position back to the top.
+    pub const fn reset_details_scroll(&mut self) {
+        self.details_scroll = 0;
+        self.details_max_scroll = 0;
+    }
+
+    const fn on_selection_changed(&mut self, changed: bool) {
+        if changed {
+            self.reset_details_scroll();
+            if self.emoji_flags {
+                self.needs_clear = true;
+            }
+        }
+    }
+
+    fn scroll_details(&mut self, delta: i16) {
+        let prev = self.details_scroll;
+        let step = delta.unsigned_abs();
+        self.details_scroll = if delta < 0 {
+            self.details_scroll.saturating_sub(step)
+        } else {
+            self.details_scroll
+                .saturating_add(step)
+                .min(self.details_max_scroll)
+        };
+        if self.details_scroll != prev && self.emoji_flags {
+            self.needs_clear = true;
+        }
     }
 
     fn active_table_len(&self) -> usize {

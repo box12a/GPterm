@@ -1188,7 +1188,11 @@ fn groups_non_classified_riders_in_live_timing_with_localized_headers() {
     live_app.live_table.select(Some(2));
     let live_screen = render_to_string(&mut live_app, 132, 34);
     assert!(live_screen.contains("│NC — Non classé ─"));
-    assert!(live_screen.contains("#63"));
+    // Scroll Details & Visuals down to verify selected NC rider #63 appears in the scrollable panel
+    let _ = live_app.apply_command(TuiCommand::ScrollDetailsDown);
+    let _ = live_app.apply_command(TuiCommand::ScrollDetailsDown);
+    let scrolled_screen = render_to_string(&mut live_app, 132, 34);
+    assert!(scrolled_screen.contains("#63"));
 }
 
 #[test]
@@ -1264,4 +1268,86 @@ fn requests_synchronized_clear_when_moving_selection_with_emoji_flags_enabled() 
     assert!(!app.apply_command(TuiCommand::MoveUp));
     assert_eq!(app.live_table.selected(), Some(0));
     assert!(!app.take_needs_clear());
+}
+
+#[test]
+fn scrolls_overflowing_details_panel_to_reveal_full_starting_grid_and_resets_on_selection_change() {
+    let pgdn = KeyEvent::new_with_kind(KeyCode::PageDown, KeyModifiers::NONE, KeyEventKind::Press);
+    let pgup = KeyEvent::new_with_kind(KeyCode::PageUp, KeyModifiers::NONE, KeyEventKind::Press);
+    let shift_j =
+        KeyEvent::new_with_kind(KeyCode::Char('J'), KeyModifiers::SHIFT, KeyEventKind::Press);
+    let shift_k =
+        KeyEvent::new_with_kind(KeyCode::Char('K'), KeyModifiers::SHIFT, KeyEventKind::Press);
+    assert_eq!(
+        map_key_event(pgdn, false, false),
+        Some(TuiCommand::ScrollDetailsDown)
+    );
+    assert_eq!(
+        map_key_event(pgup, false, false),
+        Some(TuiCommand::ScrollDetailsUp)
+    );
+    assert_eq!(
+        map_key_event(shift_j, false, false),
+        Some(TuiCommand::ScrollDetailsDown)
+    );
+    assert_eq!(
+        map_key_event(shift_k, false, false),
+        Some(TuiCommand::ScrollDetailsUp)
+    );
+
+    let mut detail = sample_event_detail_2027();
+    detail.sessions.push(SessionSummary {
+        id: SessionUuid::new("rac-2027"),
+        short_label: "RAC".to_owned(),
+        raw_type: "RAC".to_owned(),
+        number: None,
+        kind: SessionKind::Race,
+        status: Some("FINISHED".to_owned()),
+        date: None,
+        broadcast_start_iso: Some("2027-02-28T15:00:00+0700".to_owned()),
+        conditions: None,
+        weather: Some(sample_weather()),
+        qualifying_cutoff: None,
+        grid_target: None,
+    });
+    detail.starting_grid = (1..=22_u32)
+        .map(|pos| GridEntry {
+            position: pos,
+            rider_name: format!("Grid Rider {pos:02}"),
+            country_iso: Some("ES".to_owned()),
+            flag_emoji: Some("🇪🇸".to_owned()),
+            team_name: Some("MotoGP Team".to_owned()),
+            qualifying_time: None,
+            color: None,
+        })
+        .collect();
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        show_images: false,
+        initial_route: Route::EventDetail {
+            event_query: Some("THA".to_owned()),
+            season: Some(SeasonYear::new(2027)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.event_detail = Some(detail);
+    app.event_sessions_table.select(Some(2));
+
+    let top_screen = render_to_string(&mut app, 128, 30);
+    assert!(app.details_max_scroll > 0);
+    assert!(top_screen.contains("↓ PgDn / J"));
+    assert!(!top_screen.contains("Grid Rider 22"));
+
+    for _ in 0..15 {
+        let _ = app.apply_command(TuiCommand::ScrollDetailsDown);
+    }
+    let bottom_screen = render_to_string(&mut app, 128, 30);
+    assert!(bottom_screen.contains("Grid Rider 22"));
+    assert!(bottom_screen.contains("↑ PgUp / K"));
+
+    // Changing selected session resets scroll back to top
+    let _ = app.apply_command(TuiCommand::MoveUp);
+    assert_eq!(app.details_scroll, 0);
 }

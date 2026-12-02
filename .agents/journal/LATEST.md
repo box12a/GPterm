@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#021] Add scrollable Details & Visuals panel with automatic Scrollbar, PgUp/PgDn/J/K shortcuts, and full Starting Grid
+
+- **Timestamp (UTC)**: 2026-12-02T17:42:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-scrollable-details-panel`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#021`
+
+### Summary
+Added direct `Details & Visuals` scrolling (`PageUp`/`PageDown`, `K`/`J`, `Shift+↑`/`↓`) across all 5 tabs with an automatic Ratatui vertical `Scrollbar` and overflow hint (`↓ PgDn / J` / `↑ PgUp / K`), keeping circuit maps and portraits pinned above, rendering the full Starting Grid (`Starting Grid (N)`), and auto-resetting scroll to top on selection/tab/season changes.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{input.rs,app.rs}`, `crates/gpterm-tui/src/views/{mod,live,calendar,standings,riders,teams,help}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (54 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#020] Eliminate ghost letters in Details & Visuals via DEC Mode 2026 synchronized clear+redraw on selection and image updates
 
 - **Timestamp (UTC)**: 2026-12-02T17:21:00Z
@@ -206,26 +228,3 @@ Replaced Unicode flag emojis in TUI with fixed-width `[ISO]` tags + `terminal.cl
 
 ### Known Issues & Follow-ups
 - None.
-
----
-
-## [2026-12#011] Implement interactive Ratatui TUI, PNG/SVG image pipeline, TrackWeather panels, and CLI deep-linking
-
-- **Timestamp (UTC)**: 2026-12-01T21:35:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-ratatui-and-deep-link`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#011`
-
-### Summary
-Implemented `gpterm-tui` (Ratatui + Crossterm + `ratatui-image` + pure-Rust `resvg` SVG rasterizer), transparent terminal theme with official 24-bit MotoGP colors, 5 tabs + drill-down with `TrackWeather` cards and 2027+ qualifying cutoffs, default CLI -> TUI deep-linking in `gpterm`, deterministic `TestBackend` & image decoding tests, and `docs/tui-guide.md`.
-
-### Files Changed
-- `[MOD]` `Cargo.toml`, `Cargo.lock`, `crates/gpterm-tui/Cargo.toml`, `crates/gpterm-tui/src/lib.rs`, `crates/gpterm/src/{lib,runner}.rs`, `crates/gpterm/tests/cli.rs`, `docs/README.md`, `README.md`
-- `[NEW]` `crates/gpterm-tui/src/{app,error,images,input,terminal,theme}.rs`, `crates/gpterm-tui/src/views/{mod,live,standings,calendar,riders,teams,help}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (35 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- Next: Milestone 4 (Broadcast Delay Sync, JSONL live recording & local replay, terminal charts, and alerts) branched from `develop`.

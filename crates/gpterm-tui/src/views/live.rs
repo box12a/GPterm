@@ -11,13 +11,13 @@ use gpterm_core::{
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, Wrap};
+use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 
 use crate::app::TuiApp;
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    render_circuit_with_legend, render_table_section_headers, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    render_circuit_with_legend, render_scrollable_details, render_table_section_headers,
+    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -429,10 +429,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         &circuit_caption,
     );
 
-    let details = Paragraph::new(info_lines)
-        .style(theme.base())
-        .wrap(Wrap { trim: true });
-    frame.render_widget(details, sections[1]);
+    render_scrollable_details(frame, sections[1], app, info_lines);
 }
 
 fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'static>>) {
