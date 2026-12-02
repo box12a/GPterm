@@ -14,13 +14,15 @@ use gpterm_core::{
     GridTarget, Locale, OfficialColorPair, QualifyingCutoff, Route, StandingsKind, TrackWeather,
     WeekendFormat,
 };
+use gpterm_tui::views::{format_country_tag, truncate_with_ellipsis};
 use gpterm_tui::{
     CalendarDrill, ColorMode, StandingsData, Tab, TuiApp, TuiCommand, TuiOptions, TuiTheme,
     decode_image_bytes, map_key_event, render,
 };
-use image::{ImageFormat, Rgba, RgbaImage};
+use image::{GenericImageView, ImageFormat, Rgba, RgbaImage};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+use ratatui::style::Modifier;
 
 fn render_to_string(app: &mut TuiApp, width: u16, height: u16) -> String {
     let backend = TestBackend::new(width, height);
@@ -451,4 +453,204 @@ fn keyboard_mapper_ignores_release_and_handles_help_and_ctrl_c() {
     let press_q = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
     assert_eq!(map_key_event(press_q, true), Some(TuiCommand::ToggleHelp));
     assert_eq!(map_key_event(press_q, false), Some(TuiCommand::Quit));
+}
+
+#[test]
+fn uses_ascii_iso_tags_sets_needs_clear_and_renders_empty_calendar_hint() {
+    assert_eq!(format_country_tag(Some("ES")), "[ES] ");
+    assert_eq!(format_country_tag(Some("FRA")), "[FR] ");
+    assert_eq!(format_country_tag(Some("SPA")), "[ES] ");
+    assert_eq!(format_country_tag(None), "");
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Calendar {
+            season: Some(SeasonYear::new(2027)),
+            include_tests: false,
+        },
+        ..TuiOptions::default()
+    });
+    let empty_en = render_to_string(&mut app, 120, 28);
+    assert!(empty_en.contains("No Grands Prix published"));
+    assert!(empty_en.contains("'t'"));
+    assert!(
+        !empty_en
+            .chars()
+            .any(|c| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c))
+    );
+
+    app.apply_command(TuiCommand::ToggleLocale);
+    assert!(app.take_needs_clear());
+    assert!(!app.take_needs_clear());
+    let empty_fr = render_to_string(&mut app, 120, 28);
+    assert!(empty_fr.contains("Aucun Grand Prix publié"));
+}
+
+#[test]
+fn truncates_overflowing_table_cells_with_ellipsis() {
+    assert_eq!(truncate_with_ellipsis("MotoGP", 10), "MotoGP");
+    assert_eq!(
+        truncate_with_ellipsis("Gran Premio de España", 12),
+        "Gran Premio…"
+    );
+    assert_eq!(truncate_with_ellipsis("Long", 1), "…");
+    assert_eq!(truncate_with_ellipsis("Long", 0), "");
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Calendar {
+            season: Some(SeasonYear::new(2025)),
+            include_tests: false,
+        },
+        ..TuiOptions::default()
+    });
+    app.calendar_events = vec![EventSummary {
+        id: EventUuid::new("ev-long"),
+        broadcast_id: None,
+        short_name: "VAL".to_owned(),
+        name: "Very Long Sponsored Motul Grand Prix of the Valencian Community Championship"
+            .to_owned(),
+        circuit_name: "Circuit Ricardo Tormo Comunitat Valenciana".to_owned(),
+        country_name: "Spain".to_owned(),
+        country_iso: Some("ES".to_owned()),
+        flag_emoji: Some("🇪🇸".to_owned()),
+        date_start: Some("2025-11-14".to_owned()),
+        date_end: Some("2025-11-16".to_owned()),
+        is_test: false,
+        status: Some("FINISHED".to_owned()),
+    }];
+    app.calendar_table.select(Some(0));
+
+    let narrow = render_to_string(&mut app, 88, 20);
+    assert!(narrow.contains("[ES]"));
+    assert!(narrow.contains('…'));
+    assert!(
+        !narrow
+            .chars()
+            .any(|c| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c))
+    );
+}
+
+#[test]
+fn underlines_only_exact_sub_tab_text_without_surrounding_spaces() {
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Standings {
+            kind: StandingsKind::Riders,
+            season: Some(SeasonYear::new(2025)),
+            category: None,
+        },
+        ..TuiOptions::default()
+    });
+    let backend = TestBackend::new(120, 28);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let _ = terminal.draw(|frame| render(frame, &mut app));
+    let buf = terminal.backend().buffer();
+
+    // Row 4 is the inner row of the Standings sub-tab block (header is 0..3, sub-tabs 3..6).
+    let y = 4_u16;
+    let row_text: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+    let riders_byte = row_text.find("Riders").expect("Riders sub-tab present");
+    let riders_x = u16::try_from(row_text[..riders_byte].chars().count()).expect("x fits u16");
+
+    // Surrounding spaces must NOT be underlined
+    assert!(
+        !buf[(riders_x - 1, y)]
+            .modifier
+            .contains(Modifier::UNDERLINED)
+    );
+    assert!(
+        !buf[(riders_x + 6, y)]
+            .modifier
+            .contains(Modifier::UNDERLINED)
+    );
+    // Every character of "Riders" MUST be underlined
+    for offset in 0..6_u16 {
+        assert!(
+            buf[(riders_x + offset, y)]
+                .modifier
+                .contains(Modifier::UNDERLINED)
+        );
+    }
+}
+
+#[test]
+fn composites_transparent_white_silhouette_png_onto_dark_matte_instead_of_white_square() {
+    // Reproduces MotoGP `simple/*.png`: transparent white pixels [255,255,255,0] with white lines
+    let mut img = RgbaImage::from_pixel(24, 24, Rgba([255, 255, 255, 0]));
+    for i in 8..16 {
+        img.put_pixel(i, 12, Rgba([255, 255, 255, 255]));
+        img.put_pixel(12, i, Rgba([255, 255, 255, 255]));
+    }
+    let mut png_bytes = Cursor::new(Vec::new());
+    img.write_to(&mut png_bytes, ImageFormat::Png)
+        .expect("encode transparent white png");
+
+    let decoded = decode_image_bytes(
+        png_bytes.get_ref(),
+        Some("image/png"),
+        Some("https://photos.motogp.com/simple/cat.png"),
+    )
+    .expect("decode composited png");
+
+    assert!(!decoded.color().has_alpha());
+    // Corner pixel (originally transparent [255,255,255,0]) must now be dark matte, NOT white!
+    let corner = decoded.get_pixel(0, 0);
+    assert!(corner[0] < 60 && corner[1] < 60 && corner[2] < 60);
+    // Center cross pixel must remain bright white
+    let center = decoded.get_pixel(decoded.width() / 2, decoded.height() / 2);
+    assert!(center[0] > 220 && center[1] > 220 && center[2] > 220);
+}
+
+#[test]
+fn shows_starting_grid_only_for_race_or_sprint_and_scales_dynamically_with_panel_height() {
+    let mut detail = sample_event_detail_2027();
+    detail.sessions.push(SessionSummary {
+        id: SessionUuid::new("rac-2027"),
+        short_label: "RAC".to_owned(),
+        raw_type: "RAC".to_owned(),
+        number: None,
+        kind: SessionKind::Race,
+        status: Some("FINISHED".to_owned()),
+        date: None,
+        conditions: None,
+        weather: Some(sample_weather()),
+        qualifying_cutoff: None,
+        grid_target: None,
+    });
+    detail.starting_grid = (1..=14_u32)
+        .map(|pos| GridEntry {
+            position: pos,
+            rider_name: format!("Grid Rider {pos:02}"),
+            country_iso: Some("ES".to_owned()),
+            flag_emoji: Some("🇪🇸".to_owned()),
+            team_name: Some("MotoGP Team".to_owned()),
+            qualifying_time: None,
+            color: OfficialColorPair::from_api_hex(Some("#cc0000"), Some("#ffffff")),
+        })
+        .collect();
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        show_images: false,
+        initial_route: Route::EventDetail {
+            event_query: Some("THA".to_owned()),
+            season: Some(SeasonYear::new(2027)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.event_detail = Some(detail);
+
+    // Selecting SQ (index 0, non-race) must NOT show Starting Grid
+    app.event_sessions_table.select(Some(0));
+    let non_race_screen = render_to_string(&mut app, 128, 44);
+    assert!(!non_race_screen.contains("Starting Grid"));
+
+    // Selecting RAC (index 2, race) MUST show Starting Grid with more than 6 riders on tall panel
+    app.event_sessions_table.select(Some(2));
+    let race_screen = render_to_string(&mut app, 128, 44);
+    assert!(race_screen.contains("Starting Grid"));
+    assert!(race_screen.contains("Grid Rider 01"));
+    assert!(race_screen.contains("Grid Rider 08"));
 }

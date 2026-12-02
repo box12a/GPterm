@@ -1,5 +1,5 @@
-//! Official Riders Roster view (`Tab::Riders`) with team color badges, flags,
-//! and adaptive portrait/profile side panel.
+//! Official Riders Roster view (`Tab::Riders`) with team color badges, width-safe ISO tags,
+//! ellipsis truncation, and adaptive portrait/profile side panel.
 
 use gpterm_core::TextKey;
 use ratatui::Frame;
@@ -8,7 +8,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 
 use crate::app::TuiApp;
-use crate::views::{render_image_box, split_main_and_side};
+use crate::views::{
+    TABLE_COL_SPACING, format_country_tag, render_image_box, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis,
+};
 
 /// Renders the Official Riders Roster tab.
 pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
@@ -22,6 +25,15 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .map_or_else(|| "—".to_owned(), |y| y.to_string());
     let title = format!(" {} ({season_str}) ", locale.t(TextKey::TitleRiders));
 
+    let widths = [
+        Constraint::Length(5),
+        Constraint::Min(24),
+        Constraint::Length(5),
+        Constraint::Min(22),
+        Constraint::Length(12),
+    ];
+    let col_widths = resolve_table_col_widths(main_area, &widths);
+
     let header = Row::new([
         Cell::from(locale.t(TextKey::ColNum)),
         Cell::from(locale.t(TextKey::ColRider)),
@@ -31,6 +43,10 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     ])
     .style(theme.table_header());
 
+    let rider_w = col_widths.get(1).copied().unwrap_or(24).saturating_sub(1);
+    let team_w = col_widths.get(3).copied().unwrap_or(22);
+    let ctor_w = col_widths.get(4).copied().unwrap_or(12);
+
     let rows: Vec<Row<'_>> = app
         .riders
         .iter()
@@ -38,33 +54,30 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             let num = r
                 .number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
-            let flag = r
-                .flag_emoji
-                .as_deref()
-                .map_or_else(String::new, |f| format!("{f} "));
+            let tag = format_country_tag(r.country_iso.as_deref());
+            let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.full_name), rider_w);
             Row::new([
                 Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
                 Cell::from(Line::from(vec![
                     Span::styled("▎", theme.official_accent(r.color)),
-                    Span::raw(format!("{flag}{}", r.full_name)),
+                    Span::raw(rider_text),
                 ])),
                 Cell::from(r.country_iso.as_deref().unwrap_or("-")),
-                Cell::from(r.team_name.as_deref().unwrap_or("-")),
-                Cell::from(r.constructor_name.as_deref().unwrap_or("-")),
+                Cell::from(truncate_with_ellipsis(
+                    r.team_name.as_deref().unwrap_or("-"),
+                    team_w,
+                )),
+                Cell::from(truncate_with_ellipsis(
+                    r.constructor_name.as_deref().unwrap_or("-"),
+                    ctor_w,
+                )),
             ])
         })
         .collect();
 
-    let widths = [
-        Constraint::Length(5),
-        Constraint::Min(24),
-        Constraint::Length(5),
-        Constraint::Min(22),
-        Constraint::Length(12),
-    ];
-
     let table = Table::new(rows, widths)
         .header(header)
+        .column_spacing(TABLE_COL_SPACING)
         .row_highlight_style(theme.selected_row())
         .block(
             Block::default()
@@ -107,15 +120,9 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             format!(" #{} ", rider.number.unwrap_or(0)),
             theme.official_badge(rider.color),
         );
-        let flag = rider
-            .flag_emoji
-            .as_deref()
-            .map_or_else(String::new, |f| format!("{f} "));
+        let tag = format_country_tag(rider.country_iso.as_deref());
         let mut details = vec![
-            Line::from(vec![
-                badge,
-                Span::raw(format!(" {flag}{}", rider.full_name)),
-            ]),
+            Line::from(vec![badge, Span::raw(format!(" {tag}{}", rider.full_name))]),
             Line::default(),
         ];
         if let Some(cat) = &rider.category_name {

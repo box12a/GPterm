@@ -16,7 +16,7 @@ pub mod i18n;
 pub mod service;
 
 pub use app::{Action, AppEvent, OutputFormat, Route, StandingsKind};
-pub use assets::{OfficialColorPair, RgbColor, flag_emoji_from_iso};
+pub use assets::{OfficialColorPair, RgbColor, country_iso2, flag_emoji_from_iso};
 pub use cache::{
     AssetCacheLookup, CacheClearReport, CachePolicy, CacheStats, CachedAsset, DiskCache,
 };

@@ -224,6 +224,8 @@ pub enum TextKey {
     MsgImagesDisabled,
     /// TUI calendar tests toggle indicator.
     LabelTestsIncluded,
+    /// TUI calendar empty-state hint when a season has no published Grands Prix yet.
+    MsgNoGrandPrixForSeason,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -408,5 +410,11 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::MsgImagesDisabled) => "Images désactivées (--no-images)",
         (Locale::En, TextKey::LabelTestsIncluded) => "Tests: ON (t)",
         (Locale::Fr, TextKey::LabelTestsIncluded) => "Tests : OUI (t)",
+        (Locale::En, TextKey::MsgNoGrandPrixForSeason) => {
+            "No Grands Prix published for this season yet — press 't' to include official tests or '[' for the previous season."
+        }
+        (Locale::Fr, TextKey::MsgNoGrandPrixForSeason) => {
+            "Aucun Grand Prix publié pour cette saison — appuyez sur 't' pour afficher les essais officiels ou '[' pour la saison précédente."
+        }
     }
 }

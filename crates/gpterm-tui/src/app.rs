@@ -219,6 +219,8 @@ pub struct TuiApp {
     failed_images: HashSet<String>,
     /// Monotonic generation counter to discard stale async fetch responses.
     fetch_generation: u64,
+    /// Set when a full terminal clear is needed before the next draw (tab/season/drill switch).
+    needs_clear: bool,
     /// Whether the event loop should exit cleanly.
     pub should_quit: bool,
 }
@@ -261,6 +263,7 @@ impl TuiApp {
             pending_images: HashSet::new(),
             failed_images: HashSet::new(),
             fetch_generation: 0,
+            needs_clear: false,
             should_quit: false,
         };
 
@@ -389,16 +392,24 @@ impl TuiApp {
         }
     }
 
+    /// Consumes and returns whether the terminal should perform a full clear before drawing.
+    pub const fn take_needs_clear(&mut self) -> bool {
+        let flag = self.needs_clear;
+        self.needs_clear = false;
+        flag
+    }
+
     /// Applies a semantic [`TuiCommand`], returning `true` when the active view needs
     /// a fresh data fetch from [`MotoGpService`].
     pub fn apply_command(&mut self, cmd: TuiCommand) -> bool {
-        match cmd {
+        let needs_fetch = match cmd {
             TuiCommand::Quit => {
                 self.should_quit = true;
                 false
             }
             TuiCommand::ToggleHelp => {
                 self.show_help = !self.show_help;
+                self.needs_clear = true;
                 false
             }
             TuiCommand::ToggleLocale => {
@@ -406,6 +417,7 @@ impl TuiApp {
                     Locale::En => Locale::Fr,
                     Locale::Fr => Locale::En,
                 };
+                self.needs_clear = true;
                 false
             }
             TuiCommand::ToggleAutoRefresh => {
@@ -447,7 +459,14 @@ impl TuiApp {
             TuiCommand::PrevSubTab => self.cycle_sub_tab(-1),
             TuiCommand::NextSubTab => self.cycle_sub_tab(1),
             TuiCommand::Enter => self.handle_enter(),
-            TuiCommand::Back => self.handle_back(),
+            TuiCommand::Back => {
+                let prev = self.calendar_drill.clone();
+                let fetch = self.handle_back();
+                if self.calendar_drill != prev {
+                    self.needs_clear = true;
+                }
+                fetch
+            }
             TuiCommand::PrevSeason => self.step_season(1),
             TuiCommand::NextSeason => self.step_season(-1),
             TuiCommand::CycleCategory => self.cycle_category(),
@@ -462,7 +481,11 @@ impl TuiApp {
                 }
             }
             TuiCommand::Refresh => true,
+        };
+        if needs_fetch {
+            self.needs_clear = true;
         }
+        needs_fetch
     }
 
     fn active_table_len(&self) -> usize {
@@ -634,6 +657,8 @@ impl TuiApp {
         self.resolved_season_year = Some(next_year);
         if self.active_tab == Tab::Calendar {
             self.calendar_drill = CalendarDrill::List;
+            self.calendar_events.clear();
+            self.calendar_table.select(None);
             self.event_detail = None;
             self.session_classification = None;
         }
@@ -732,6 +757,9 @@ where
             maybe_spawn_image_fetch(&mut app, &service, &tx, active_picker);
         }
 
+        if app.take_needs_clear() {
+            guard.terminal_mut().clear()?;
+        }
         guard
             .terminal_mut()
             .draw(|frame| views::render(frame, &mut app))?;
@@ -1085,6 +1113,7 @@ fn apply_fetch_result<T>(
         return;
     }
     app.is_loading = false;
+    app.needs_clear = true;
     match result {
         Ok(value) => {
             on_ok(app, value);

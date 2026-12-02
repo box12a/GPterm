@@ -4,4 +4,4 @@ pub mod color;
 pub mod flag;
 
 pub use color::{OfficialColorPair, RgbColor};
-pub use flag::flag_emoji_from_iso;
+pub use flag::{country_iso2, flag_emoji_from_iso};

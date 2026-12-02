@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#012] Fix TUI rendering glitches: ISO tags, clear redraw, ellipsis truncation, sub-tab underline, circuit alpha compositing, and contextual Starting Grid
+
+- **Timestamp (UTC)**: 2026-12-02T11:25:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-ui-rendering-and-ux`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#012`
+
+### Summary
+Replaced Unicode flag emojis in TUI with fixed-width `[ISO]` tags + `terminal.clear()` on view/season changes + empty 2027 calendar hint; added dynamic `…` truncation and 2-space column spacing across all tables; restricted Standings sub-tab underline strictly to text; prioritized `info.svg` circuits and alpha-composited transparent PNGs/SVGs to eliminate white squares; scoped Event Starting Grid to `RAC`/`SPR` sessions with dynamic height sizing.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{assets/flag.rs,assets/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-tui/src/{app,images}.rs`, `crates/gpterm-tui/src/views/{mod,live,standings,calendar,riders,teams}.rs`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (40 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#011] Implement interactive Ratatui TUI, PNG/SVG image pipeline, TrackWeather panels, and CLI deep-linking
 
 - **Timestamp (UTC)**: 2026-12-01T21:35:00Z
@@ -210,27 +232,3 @@ Verified `api.motogp.pulselive.com/motogp/v1` live, recorded 16 real JSON fixtur
 
 ### Known Issues & Follow-ups
 - Next: Stage 3 / Milestone 2 (`gpterm-core` domain, `WeekendFormat`, disk cache, i18n EN/FR, and `gpterm` CLI `--cli` stdout mode) branched from `develop`.
-
----
-
-## [2026-12#002] Bootstrap Cargo workspace, strict Clippy lints, and multi-era GP format docs
-
-- **Timestamp (UTC)**: 2026-12-01T19:10:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `chore/workspace-bootstrap`
-- **Scope**: `workspace`
-- **Commit**: Linked via `Journal-Ref: 2026-12#002`
-
-### Summary
-Documented multi-era MotoGP Grand Prix weekend formats (historical pre-2023, 2023–2026, and 2027+ split Sprint/GP grids & no MotoGP WarmUp) in `product-spec.md`, `architecture.md`, and `ADR-0002`, and initialized the 4-crate Rust Edition 2024 Cargo workspace with strict Clippy/rustfmt configuration and `rustls` dependencies.
-
-### Files Changed
-- `[MOD]` `.agents/context/{product-spec,architecture}.md`, `docs/README.md`
-- `[NEW]` `docs/adr/0002-multi-era-weekend-formats.md`, `Cargo.toml`, `Cargo.lock`, `rustfmt.toml`, `clippy.toml`
-- `[NEW]` `crates/{gpterm-api,gpterm-core,gpterm-tui,gpterm}/...`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- Next: `feat/api-pulselive-client` from `develop` to verify live Pulselive API schemas, capture fixtures, and implement `gpterm-api`.

@@ -1,5 +1,5 @@
 //! Live Timing Tower view (`Tab::Live`) with official 24-bit MotoGP rider/team badges,
-//! live status/auto-refresh header, and adaptive circuit/rider side panel.
+//! live status/auto-refresh header, width-safe ISO country tags, and adaptive circuit/rider panel.
 
 use gpterm_core::TextKey;
 use ratatui::Frame;
@@ -8,7 +8,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 
 use crate::app::TuiApp;
-use crate::views::{render_image_box, split_main_and_side};
+use crate::views::{
+    TABLE_COL_SPACING, format_country_tag, render_image_box, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis,
+};
 
 /// Renders the Live Timing Tower tab.
 pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
@@ -49,6 +52,18 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
 
     render_live_banner(frame, layout[0], app, &snapshot);
 
+    let widths = [
+        Constraint::Length(4),
+        Constraint::Length(5),
+        Constraint::Min(22),
+        Constraint::Min(18),
+        Constraint::Length(11),
+        Constraint::Length(9),
+        Constraint::Length(5),
+        Constraint::Length(6),
+    ];
+    let col_widths = resolve_table_col_widths(layout[1], &widths);
+
     let header = Row::new([
         Cell::from(locale.t(TextKey::ColPos)),
         Cell::from(locale.t(TextKey::ColNum)),
@@ -64,22 +79,12 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let rows: Vec<Row<'_>> = snapshot
         .riders
         .iter()
-        .map(|rider| build_live_row(app, rider))
+        .map(|rider| build_live_row(app, rider, &col_widths))
         .collect();
-
-    let widths = [
-        Constraint::Length(4),
-        Constraint::Length(5),
-        Constraint::Min(22),
-        Constraint::Min(18),
-        Constraint::Length(11),
-        Constraint::Length(9),
-        Constraint::Length(5),
-        Constraint::Length(6),
-    ];
 
     let table = Table::new(rows, widths)
         .header(header)
+        .column_spacing(TABLE_COL_SPACING)
         .row_highlight_style(theme.selected_row())
         .block(
             Block::default()
@@ -116,10 +121,7 @@ fn render_live_banner(
             theme.muted(),
         )
     };
-    let flag = snapshot
-        .flag_emoji
-        .as_deref()
-        .map_or_else(String::new, |f| format!("{f} "));
+    let tag = format_country_tag(snapshot.country_iso.as_deref());
     let auto_status = if app.auto_refresh {
         locale.t(TextKey::StatusAutoRefreshOn)
     } else {
@@ -134,7 +136,7 @@ fn render_live_banner(
         Span::raw(" "),
         badge_span,
         Span::raw(format!(
-            " {flag}{} — {} ({}) • {}{rem}  ",
+            " {tag}{} — {} ({}) • {}{rem}  ",
             snapshot.event_name,
             snapshot.session_shortname,
             snapshot.category,
@@ -152,7 +154,11 @@ fn render_live_banner(
     frame.render_widget(banner, area);
 }
 
-fn build_live_row<'a>(app: &TuiApp, rider: &'a gpterm_core::domain::LiveRiderRow) -> Row<'a> {
+fn build_live_row(
+    app: &TuiApp,
+    rider: &gpterm_core::domain::LiveRiderRow,
+    col_widths: &[u16],
+) -> Row<'static> {
     let theme = app.theme;
     let locale = app.locale;
     let pos = rider
@@ -162,36 +168,46 @@ fn build_live_row<'a>(app: &TuiApp, rider: &'a gpterm_core::domain::LiveRiderRow
         format!(" {:>2} ", rider.rider_number),
         theme.official_badge(rider.color),
     );
-    let flag_prefix = rider
-        .flag_emoji
-        .as_deref()
-        .map_or_else(String::new, |f| format!("{f} "));
+    let tag = format_country_tag(rider.nation.as_deref());
+    let rider_w = col_widths.get(2).copied().unwrap_or(22).saturating_sub(1);
+    let rider_text = truncate_with_ellipsis(&format!("{tag}{}", rider.rider_name), rider_w);
     let rider_line = Line::from(vec![
         Span::styled("▎", theme.official_accent(rider.color)),
-        Span::raw(format!("{flag_prefix}{}", rider.rider_name)),
+        Span::raw(rider_text),
     ]);
+
+    let team_raw = rider
+        .team_name
+        .as_deref()
+        .or(rider.bike_name.as_deref())
+        .unwrap_or("-");
+    let team_text = truncate_with_ellipsis(team_raw, col_widths.get(3).copied().unwrap_or(18));
+
     let status_cell = if rider.on_pit {
         Cell::from(Span::styled(
             locale.t(TextKey::BadgePit),
             theme.warning_badge(),
         ))
     } else {
-        Cell::from(rider.status.as_deref().unwrap_or("-"))
+        Cell::from(truncate_with_ellipsis(
+            rider.status.as_deref().unwrap_or("-"),
+            col_widths.get(7).copied().unwrap_or(6),
+        ))
     };
 
     Row::new([
         Cell::from(pos),
         Cell::from(Line::from(num_badge)),
         Cell::from(rider_line),
-        Cell::from(
-            rider
-                .team_name
-                .as_deref()
-                .or(rider.bike_name.as_deref())
-                .unwrap_or("-"),
-        ),
-        Cell::from(rider.best_lap.as_deref().unwrap_or("-")),
-        Cell::from(rider.gap_first.as_deref().unwrap_or("-")),
+        Cell::from(team_text),
+        Cell::from(truncate_with_ellipsis(
+            rider.best_lap.as_deref().unwrap_or("-"),
+            col_widths.get(4).copied().unwrap_or(11),
+        )),
+        Cell::from(truncate_with_ellipsis(
+            rider.gap_first.as_deref().unwrap_or("-"),
+            col_widths.get(5).copied().unwrap_or(9),
+        )),
         Cell::from(rider.laps.map_or_else(|| "-".to_owned(), |l| l.to_string())),
         status_cell,
     ])
@@ -236,9 +252,10 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                 format!(" #{} ", rider.rider_number),
                 theme.official_badge(rider.color),
             );
+            let tag = format_country_tag(rider.nation.as_deref());
             lines.push(Line::from(vec![
                 badge,
-                Span::raw(format!(" {}", rider.rider_name)),
+                Span::raw(format!(" {tag}{}", rider.rider_name)),
             ]));
             if let Some(team) = &rider.team_name {
                 lines.push(Line::from(format!("  {team}")));

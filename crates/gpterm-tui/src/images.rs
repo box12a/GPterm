@@ -2,7 +2,7 @@
 //! and official MotoGP vector assets (`SVG` circuit maps and flags via `resvg`),
 //! rendered adaptively with `ratatui-image` (Kitty / Sixel / iTerm2 / Halfblocks).
 
-use image::{DynamicImage, RgbaImage};
+use image::{DynamicImage, Rgb, RgbImage, RgbaImage};
 use ratatui_image::picker::Picker;
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
@@ -11,6 +11,12 @@ use crate::error::{TuiError, TuiResult};
 
 /// Target maximum pixel dimension when rasterizing SVG assets for terminal panels.
 const SVG_MAX_EDGE_PX: u32 = 640;
+
+/// Dark neutral matte used behind transparent light/colored artwork (e.g., white silhouettes).
+const DARK_MATTE: [u8; 3] = [24, 26, 32];
+
+/// Soft light slate matte used behind predominantly dark line-art on transparent canvases.
+const LIGHT_MATTE: [u8; 3] = [216, 220, 228];
 
 /// Detects the best terminal image [`Picker`] (`Kitty`, `Sixel`, `iTerm2`, or `Halfblocks`).
 ///
@@ -27,7 +33,9 @@ pub fn detect_image_picker(show_images: bool) -> Option<Picker> {
 /// Decodes raw image bytes (`PNG`, `JPG`, `WebP`, or `SVG`) into an [`image::DynamicImage`].
 ///
 /// Automatically detects SVG payloads from `content_type`, URL extension hint, or XML `<svg`
-/// header, rasterizing them cleanly in pure Rust via `resvg` with unpremultiplied alpha.
+/// header, rasterizes them in pure Rust via `resvg`, trims excessive transparent padding,
+/// and alpha-composites transparent canvases onto a contrasting matte so `Halfblocks`
+/// (which drops alpha via `to_rgb8()`) never renders transparent PNGs as solid white blocks.
 pub fn decode_image_bytes(
     bytes: &[u8],
     content_type: Option<&str>,
@@ -37,11 +45,136 @@ pub fn decode_image_bytes(
         return Err(TuiError::ImageDecode("empty image payload".to_owned()));
     }
 
-    if is_svg_payload(bytes, content_type, url_hint) {
-        rasterize_svg(bytes)
+    let decoded = if is_svg_payload(bytes, content_type, url_hint) {
+        rasterize_svg(bytes)?
     } else {
-        image::load_from_memory(bytes).map_err(|err| TuiError::ImageDecode(err.to_string()))
+        image::load_from_memory(bytes).map_err(|err| TuiError::ImageDecode(err.to_string()))?
+    };
+
+    Ok(normalize_for_terminal(decoded))
+}
+
+fn normalize_for_terminal(img: DynamicImage) -> DynamicImage {
+    if !img.color().has_alpha() {
+        return img;
     }
+
+    let rgba = img.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    if width == 0 || height == 0 {
+        return img;
+    }
+
+    let stats = inspect_alpha_and_luminance(&rgba);
+    if !stats.has_transparency {
+        return DynamicImage::ImageRgb8(img.to_rgb8());
+    }
+
+    let matte = if stats.opaque_count > 0 && stats.avg_luminance() < 0.42 {
+        LIGHT_MATTE
+    } else {
+        DARK_MATTE
+    };
+
+    let (x0, y0, crop_w, crop_h) = stats.padded_crop_bounds(width, height);
+    let mut out = RgbImage::new(crop_w, crop_h);
+
+    for dy in 0..crop_h {
+        for dx in 0..crop_w {
+            let px = rgba.get_pixel(x0 + dx, y0 + dy);
+            let alpha = u16::from(px[3]);
+            let inv = 255_u16.saturating_sub(alpha);
+            let red = blend_channel(px[0], matte[0], alpha, inv);
+            let green = blend_channel(px[1], matte[1], alpha, inv);
+            let blue = blend_channel(px[2], matte[2], alpha, inv);
+            out.put_pixel(dx, dy, Rgb([red, green, blue]));
+        }
+    }
+
+    DynamicImage::ImageRgb8(out)
+}
+
+fn blend_channel(fg: u8, bg: u8, alpha: u16, inv_alpha: u16) -> u8 {
+    let blended = (u16::from(fg) * alpha + u16::from(bg) * inv_alpha + 127) / 255;
+    u8::try_from(blended).unwrap_or(255)
+}
+
+struct AlphaStats {
+    has_transparency: bool,
+    opaque_count: u64,
+    luminance_sum: f64,
+    min_x: u32,
+    min_y: u32,
+    max_x: u32,
+    max_y: u32,
+}
+
+impl AlphaStats {
+    fn avg_luminance(&self) -> f64 {
+        if self.opaque_count == 0 {
+            return 1.0;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        {
+            self.luminance_sum / (self.opaque_count as f64)
+        }
+    }
+
+    fn padded_crop_bounds(&self, width: u32, height: u32) -> (u32, u32, u32, u32) {
+        if self.min_x > self.max_x || self.min_y > self.max_y {
+            return (0, 0, width, height);
+        }
+        let content_w = self.max_x - self.min_x + 1;
+        let content_h = self.max_y - self.min_y + 1;
+        let pad_x = (content_w / 16).max(2);
+        let pad_y = (content_h / 16).max(2);
+
+        let x0 = self.min_x.saturating_sub(pad_x);
+        let y0 = self.min_y.saturating_sub(pad_y);
+        let x1 = self
+            .max_x
+            .saturating_add(pad_x)
+            .min(width.saturating_sub(1));
+        let y1 = self
+            .max_y
+            .saturating_add(pad_y)
+            .min(height.saturating_sub(1));
+        (x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+    }
+}
+
+fn inspect_alpha_and_luminance(rgba: &RgbaImage) -> AlphaStats {
+    let mut stats = AlphaStats {
+        has_transparency: false,
+        opaque_count: 0,
+        luminance_sum: 0.0,
+        min_x: u32::MAX,
+        min_y: u32::MAX,
+        max_x: 0,
+        max_y: 0,
+    };
+
+    for (x, y, px) in rgba.enumerate_pixels() {
+        let a = px[3];
+        if a < 250 {
+            stats.has_transparency = true;
+        }
+        if a >= 24 {
+            stats.min_x = stats.min_x.min(x);
+            stats.min_y = stats.min_y.min(y);
+            stats.max_x = stats.max_x.max(x);
+            stats.max_y = stats.max_y.max(y);
+        }
+        if a >= 64 {
+            let lum =
+                (0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]))
+                    / 255.0;
+            stats.luminance_sum += lum;
+            stats.opaque_count += 1;
+        }
+    }
+
+    stats
 }
 
 fn is_svg_payload(bytes: &[u8], content_type: Option<&str>, url_hint: Option<&str>) -> bool {
