@@ -7,7 +7,7 @@ pub mod riders;
 pub mod standings;
 pub mod teams;
 
-use gpterm_core::{TextKey, TrackWeather, country_iso2};
+use gpterm_core::{Locale, TextKey, TrackWeather, country_iso2, flag_emoji_from_iso};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Modifier;
@@ -15,7 +15,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Tabs, Wrap};
 use ratatui_image::{Resize, StatefulImage};
 
-use crate::app::{Tab, TuiApp};
+use crate::app::{CalendarDrill, Tab, TuiApp};
 
 /// Minimum terminal width required to show the adaptive right-hand detail/visual/weather panel.
 pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
@@ -67,23 +67,49 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         .position(|t| *t == app.active_tab)
         .unwrap_or(0);
 
-    let season_label = app
-        .resolved_season_year
-        .or(app.selected_season)
-        .map_or_else(|| "—".to_owned(), |y| y.to_string());
     let status_suffix = if app.is_loading {
         format!(" • {}", locale.t(TextKey::StatusLoading))
     } else {
         String::new()
     };
 
-    let right_title = format!(
-        " {} • {} • {} {} ",
-        season_label,
-        app.selected_category.to_uppercase(),
-        locale.code().to_uppercase(),
-        status_suffix
-    );
+    let right_title = match app.active_tab {
+        Tab::Live => {
+            let live_cat = app
+                .live
+                .as_ref()
+                .map_or("LIVE", |s| s.category.as_str())
+                .to_uppercase();
+            format!(
+                " {live_cat} • {} {} ",
+                locale.code().to_uppercase(),
+                status_suffix
+            )
+        }
+        Tab::Calendar if matches!(app.calendar_drill, CalendarDrill::List) => {
+            let season_label = app
+                .resolved_season_year
+                .or(app.selected_season)
+                .map_or_else(|| "—".to_owned(), |y| y.to_string());
+            format!(
+                " {season_label} • {} {} ",
+                locale.code().to_uppercase(),
+                status_suffix
+            )
+        }
+        _ => {
+            let season_label = app
+                .resolved_season_year
+                .or(app.selected_season)
+                .map_or_else(|| "—".to_owned(), |y| y.to_string());
+            format!(
+                " {season_label} • {} • {} {} ",
+                app.selected_category.to_uppercase(),
+                locale.code().to_uppercase(),
+                status_suffix
+            )
+        }
+    };
 
     let tabs = Tabs::new(titles)
         .select(selected)
@@ -102,9 +128,45 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     frame.render_widget(tabs, area);
 }
 
+/// Returns the contextual bottom keybinding hint tailored strictly to the active tab and view.
+pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
+    match (app.locale, app.active_tab, &app.calendar_drill) {
+        (Locale::En, Tab::Live, _) => {
+            "1-5/Tab Tabs  ↑↓/jk Nav  r Refresh  Space Auto  L Lang  ? Help  q Quit"
+        }
+        (Locale::Fr, Tab::Live, _) => {
+            "1-5/Tab Onglets  ↑↓/jk Nav  r Actu  Espace Auto  L Lang  ? Aide  q Quitter"
+        }
+        (Locale::En, Tab::Standings, _) => {
+            "1-5/Tab Tabs  ↑↓/jk Nav  ←→/hl Sub  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+        }
+        (Locale::Fr, Tab::Standings, _) => {
+            "1-5/Tab Onglets  ↑↓/jk Nav  ←→/hl Sous  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+        }
+        (Locale::En, Tab::Calendar, CalendarDrill::List) => {
+            "1-5/Tab Tabs  ↑↓/jk Nav  Enter Open  t Tests  [ Prev Season  ] Next Season  r Refresh  L Lang  ? Help  q Quit"
+        }
+        (Locale::Fr, Tab::Calendar, CalendarDrill::List) => {
+            "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  t Essais  [ Saison préc.  ] Saison suiv.  r Actu  L Lang  ? Aide  q Quitter"
+        }
+        (Locale::En, Tab::Calendar, _) => {
+            "1-5/Tab Tabs  ↑↓/jk Nav  Enter Open  Esc Back  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+        }
+        (Locale::Fr, Tab::Calendar, _) => {
+            "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  Échap Retour  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+        }
+        (Locale::En, Tab::Riders | Tab::Teams, _) => {
+            "1-5/Tab Tabs  ↑↓/jk Nav  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+        }
+        (Locale::Fr, Tab::Riders | Tab::Teams, _) => {
+            "1-5/Tab Onglets  ↑↓/jk Nav  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+        }
+    }
+}
+
 fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let locale = app.locale;
     let theme = app.theme;
+    let footer_bar = contextual_footer_bar(app);
 
     let lines = if let Some(err) = &app.last_error {
         vec![
@@ -115,17 +177,11 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 ),
                 theme.error_banner(),
             )),
-            Line::from(Span::styled(
-                format!(" {}", locale.t(TextKey::HelpFooterBar)),
-                theme.muted(),
-            )),
+            Line::from(Span::styled(format!(" {footer_bar}"), theme.muted())),
         ]
     } else {
         vec![
-            Line::from(Span::styled(
-                format!(" {}", locale.t(TextKey::HelpFooterBar)),
-                theme.muted(),
-            )),
+            Line::from(Span::styled(format!(" {footer_bar}"), theme.muted())),
             Line::default(),
         ]
     };
@@ -159,7 +215,8 @@ pub fn resolve_table_col_widths(table_area: Rect, constraints: &[Constraint]) ->
         .collect()
 }
 
-/// Truncates `text` cleanly to fit within `max_width` cells, appending `'…'` when clipped.
+/// Truncates `text` cleanly to fit within `max_width` cells, appending `'…'` when clipped
+/// and never splitting a two-codepoint Unicode regional-indicator flag emoji in half.
 pub fn truncate_with_ellipsis(text: &str, max_width: u16) -> String {
     let limit = usize::from(max_width);
     if limit == 0 {
@@ -172,8 +229,29 @@ pub fn truncate_with_ellipsis(text: &str, max_width: u16) -> String {
     if limit == 1 {
         return "…".to_owned();
     }
-    let mut truncated: String = text.chars().take(limit - 1).collect();
-    // Avoid ugly trailing whitespace right before the ellipsis.
+    let mut truncated = String::new();
+    let mut used = 0_usize;
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if is_regional_indicator(ch)
+            && let Some(&next) = chars.peek()
+            && is_regional_indicator(next)
+        {
+            if used + 2 > limit - 1 {
+                break;
+            }
+            truncated.push(ch);
+            truncated.push(next);
+            chars.next();
+            used += 2;
+            continue;
+        }
+        if used + 1 > limit - 1 {
+            break;
+        }
+        truncated.push(ch);
+        used += 1;
+    }
     while truncated.ends_with(' ') && truncated.len() > 1 {
         truncated.pop();
     }
@@ -181,15 +259,34 @@ pub fn truncate_with_ellipsis(text: &str, max_width: u16) -> String {
     truncated
 }
 
+const fn is_regional_indicator(c: char) -> bool {
+    matches!(c, '\u{1F1E6}'..='\u{1F1FF}')
+}
+
 /// Formats an ISO-2 or MotoGP IOC-3 country code into a fixed-width ASCII tag (`"[ES] "`, `"[FR] "`).
-///
-/// Using pure ASCII tags in TUI tables guarantees identical column widths across every terminal
-/// emulator and font configuration (avoiding regional-indicator emoji width drift).
 pub fn format_country_tag(code: Option<&str>) -> String {
     match code.and_then(country_iso2) {
         Some(iso) => format!("[{iso}] "),
         None => String::new(),
     }
+}
+
+/// Formats a country prefix as a Unicode flag emoji (`"🇪🇸 "`) when `emoji_flags` is enabled,
+/// falling back gracefully to an ASCII ISO tag (`"[ES] "`) when `--ascii-flags` is active.
+pub fn format_country_prefix(
+    emoji_flags: bool,
+    flag_emoji: Option<&str>,
+    code: Option<&str>,
+) -> String {
+    if emoji_flags {
+        if let Some(flag) = flag_emoji.filter(|f| !f.is_empty()) {
+            return format!("{flag} ");
+        }
+        if let Some(flag) = code.and_then(flag_emoji_from_iso) {
+            return format!("{flag} ");
+        }
+    }
+    format_country_tag(code)
 }
 
 /// Formats a compact, width-safe single-line [`TrackWeather`] summary without emoji variation selectors.

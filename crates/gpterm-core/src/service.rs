@@ -5,14 +5,16 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 
-use gpterm_api::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto};
+use gpterm_api::models::broadcast::{
+    BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto, EventBroadcastSlotDto,
+};
 use gpterm_api::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsEventDto, ResultsSessionDto,
     SessionClassificationResponseDto, StandingsResponseDto,
 };
-use gpterm_api::{CategoryUuid, ConditionalResponse, MotoGpClient, SeasonYear};
+use gpterm_api::{ApiError, CategoryUuid, ConditionalResponse, MotoGpClient, SeasonYear};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tracing::debug;
@@ -26,7 +28,7 @@ use crate::domain::{
     BmwAwardRow, BmwAwardStandings, Category, ClassificationRow, EventDetail, EventSummary,
     GridEntry, GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot, RiderProfile,
     RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary, SpeedKind,
-    TeamProfile, TrackWeather, WeekendFormat, normalize_classification_status,
+    TeamProfile, TrackWeather, UpcomingSchedule, WeekendFormat, normalize_classification_status,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -565,9 +567,16 @@ impl<C: MotoGpClient> MotoGpService<C> {
         let season = self.resolve_season(season_year).await?;
         let key = format!("results:standings:bmwaward:{}", season.id);
         let ttl = season_ttl(&season);
-        let dto: BmwAwardResponseDto = self
+        let dto: BmwAwardResponseDto = match self
             .cached_fetch(&key, ttl, || self.client.bmw_award_standings(&season.id))
-            .await?;
+            .await
+        {
+            Ok(data) => data,
+            Err(CoreError::Api(
+                ApiError::NotFound { .. } | ApiError::UnexpectedStatus { status: 424, .. },
+            )) => BmwAwardResponseDto::default(),
+            Err(err) => return Err(err),
+        };
 
         let palette = match self.resolve_category(&season, Some("motogp")).await {
             Ok(cat) => self.load_color_palette(&season, &cat).await,
@@ -894,15 +903,30 @@ impl<C: MotoGpClient> MotoGpService<C> {
             })
             .collect();
 
+        let category = feed
+            .head
+            .category
+            .clone()
+            .unwrap_or_else(|| "MotoGP".to_owned());
+        let event_shortname = feed.head.event_shortname.clone();
+        let session_shortname = feed.head.session_shortname.clone().unwrap_or_default();
+
+        let weather = self
+            .lookup_live_session_weather(event_shortname.as_deref(), &category, &session_shortname)
+            .await;
+        let next_up = self
+            .lookup_next_upcoming_schedule(event_shortname.as_deref(), Utc::now())
+            .await;
+
         Ok(LiveTimingSnapshot {
-            category: feed.head.category.unwrap_or_else(|| "MotoGP".to_owned()),
+            category,
             event_name: feed
                 .head
                 .event_tv_name
                 .or_else(|| feed.event.as_ref().and_then(|e| e.name.clone()))
                 .unwrap_or_default(),
             circuit_name: feed.head.circuit_name.unwrap_or_default(),
-            session_shortname: feed.head.session_shortname.unwrap_or_default(),
+            session_shortname,
             session_kind,
             is_live,
             status_code: feed.head.session_status_id,
@@ -911,8 +935,109 @@ impl<C: MotoGpClient> MotoGpService<C> {
             country_iso,
             flag_emoji,
             circuit_asset_url,
+            weather,
+            next_up,
             riders,
         })
+    }
+
+    async fn lookup_live_session_weather(
+        &self,
+        event_short: Option<&str>,
+        category: &str,
+        session_short: &str,
+    ) -> Option<TrackWeather> {
+        let short = event_short?.trim();
+        if short.is_empty() || session_short.trim().is_empty() {
+            return None;
+        }
+        let detail = self
+            .event_detail(Some(short), None, Some(category))
+            .await
+            .ok()?;
+        let target = normalize_lookup_key(session_short);
+        detail
+            .sessions
+            .into_iter()
+            .find(|s| normalize_lookup_key(&s.short_label) == target)
+            .and_then(|s| s.weather)
+            .filter(|w| !w.is_empty())
+    }
+
+    async fn lookup_next_upcoming_schedule(
+        &self,
+        current_event_short: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Option<UpcomingSchedule> {
+        let current_year = u16::try_from(now.year()).unwrap_or(2026);
+        let mut all_events = Vec::new();
+        for year_raw in [current_year, current_year.saturating_add(1)] {
+            let year = SeasonYear::new(year_raw);
+            let key = format!("broadcast:events:{year}");
+            if let Ok(events) = self
+                .cached_fetch::<Vec<BroadcastEventDto>, _, _>(&key, CURRENT_SEASON_TTL, || {
+                    self.client.broadcast_events(year)
+                })
+                .await
+            {
+                all_events.extend(events);
+            }
+        }
+
+        if let Some(mut upcoming) =
+            select_next_upcoming_from_broadcast_events(&all_events, current_event_short, now)
+        {
+            // If we only have the event summary without detailed broadcasts, try fetching the event detail once.
+            if upcoming.session_label.is_none()
+                && let Some(ev_id) = all_events
+                    .iter()
+                    .find(|e| {
+                        e.shortname.as_deref() == upcoming.event_short_name.as_deref()
+                            && e.name.as_deref() == Some(upcoming.event_name.as_str())
+                    })
+                    .and_then(|e| e.id.as_ref())
+            {
+                let key = format!("broadcast:event:{ev_id}");
+                if let Ok(detail) = self
+                    .cached_fetch::<BroadcastEventDto, _, _>(&key, CURRENT_SEASON_TTL, || {
+                        self.client.broadcast_event(ev_id)
+                    })
+                    .await
+                    && let Some(slot) = earliest_future_sport_slot(&detail.broadcasts, now)
+                {
+                    upcoming.category_name = slot.category.as_ref().and_then(|c| c.name.clone());
+                    upcoming.session_label = slot.shortname.clone().or_else(|| slot.name.clone());
+                    upcoming.start_iso.clone_from(&slot.date_start);
+                    upcoming.end_iso.clone_from(&slot.date_end);
+                }
+            }
+            return Some(upcoming);
+        }
+
+        // Fallback to Results calendar dates if Broadcast `/events` returned no future slots.
+        if let Ok((_season, events)) = self.calendar(None, true).await {
+            let today = now.date_naive();
+            if let Some(ev) = events.into_iter().find(|e| {
+                e.date_start
+                    .as_deref()
+                    .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+                    .is_some_and(|d| d >= today)
+            }) {
+                let is_next =
+                    current_event_short.is_none_or(|cur| !cur.eq_ignore_ascii_case(&ev.short_name));
+                return Some(UpcomingSchedule {
+                    is_next_event: is_next,
+                    event_name: ev.name,
+                    event_short_name: Some(ev.short_name),
+                    category_name: None,
+                    session_label: None,
+                    start_iso: ev.date_start,
+                    end_iso: ev.date_end,
+                });
+            }
+        }
+
+        None
     }
 
     async fn fetch_standings_dto(
@@ -922,10 +1047,18 @@ impl<C: MotoGpClient> MotoGpService<C> {
     ) -> CoreResult<StandingsResponseDto> {
         let key = format!("results:standings:{}:{}", season.id, category.id);
         let ttl = season_ttl(season);
-        self.cached_fetch(&key, ttl, || {
-            self.client.rider_standings(&season.id, &category.id)
-        })
-        .await
+        match self
+            .cached_fetch(&key, ttl, || {
+                self.client.rider_standings(&season.id, &category.id)
+            })
+            .await
+        {
+            Ok(dto) => Ok(dto),
+            Err(CoreError::Api(
+                ApiError::NotFound { .. } | ApiError::UnexpectedStatus { status: 424, .. },
+            )) => Ok(StandingsResponseDto::default()),
+            Err(err) => Err(err),
+        }
     }
 
     async fn load_color_palette(&self, season: &Season, category: &Category) -> ColorPaletteIndex {
@@ -1260,4 +1393,115 @@ fn rank_group_rows(mut rows: Vec<GroupStandingRow>) -> Vec<GroupStandingRow> {
 /// Returns `true` when `legacy_id` corresponds to the premier MotoGP class (`3`).
 pub const fn is_premier_class(legacy_id: Option<u32>) -> bool {
     matches!(legacy_id, Some(3))
+}
+
+/// Selects the next upcoming track session (across all championship categories) or the next
+/// upcoming event from a list of Broadcast events relative to `now`.
+pub fn select_next_upcoming_from_broadcast_events(
+    events: &[BroadcastEventDto],
+    current_event_short: Option<&str>,
+    now: DateTime<Utc>,
+) -> Option<UpcomingSchedule> {
+    let mut best_slot: Option<(DateTime<Utc>, &BroadcastEventDto, &EventBroadcastSlotDto)> = None;
+
+    for ev in events {
+        if let Some(slot) = earliest_future_sport_slot(&ev.broadcasts, now)
+            && let Some(start) = slot.date_start.as_deref().and_then(parse_broadcast_ts)
+            && best_slot
+                .as_ref()
+                .is_none_or(|(best_dt, _, _)| start < *best_dt)
+        {
+            best_slot = Some((start, ev, slot));
+        }
+    }
+
+    if let Some((_, ev, slot)) = best_slot {
+        let is_next_event = is_different_event(current_event_short, ev.shortname.as_deref());
+        return Some(UpcomingSchedule {
+            is_next_event,
+            event_name: ev
+                .name
+                .clone()
+                .or_else(|| ev.additional_name.clone())
+                .unwrap_or_default(),
+            event_short_name: ev.shortname.clone(),
+            category_name: slot.category.as_ref().and_then(|c| c.name.clone()),
+            session_label: slot.shortname.clone().or_else(|| slot.name.clone()),
+            start_iso: slot.date_start.clone(),
+            end_iso: slot.date_end.clone(),
+        });
+    }
+
+    // No individual SPORT slot timestamps found; pick the earliest future event by `date_start`.
+    let mut best_event: Option<(DateTime<Utc>, &BroadcastEventDto)> = None;
+    for ev in events {
+        let Some(start) = ev.date_start.as_deref().and_then(parse_broadcast_ts) else {
+            continue;
+        };
+        if start > now
+            && best_event
+                .as_ref()
+                .is_none_or(|(best_dt, _)| start < *best_dt)
+        {
+            best_event = Some((start, ev));
+        }
+    }
+
+    best_event.map(|(_, ev)| UpcomingSchedule {
+        is_next_event: is_different_event(current_event_short, ev.shortname.as_deref()),
+        event_name: ev
+            .name
+            .clone()
+            .or_else(|| ev.additional_name.clone())
+            .unwrap_or_default(),
+        event_short_name: ev.shortname.clone(),
+        category_name: None,
+        session_label: None,
+        start_iso: ev.date_start.clone(),
+        end_iso: ev.date_end.clone(),
+    })
+}
+
+fn earliest_future_sport_slot(
+    slots: &[EventBroadcastSlotDto],
+    now: DateTime<Utc>,
+) -> Option<&EventBroadcastSlotDto> {
+    slots
+        .iter()
+        .filter(|s| {
+            let is_sport = s
+                .slot_type
+                .as_deref()
+                .is_none_or(|t| t.eq_ignore_ascii_case("SPORT"));
+            let is_not_media = !s
+                .kind
+                .as_deref()
+                .is_some_and(|k| k.eq_ignore_ascii_case("PRESS"));
+            is_sport && is_not_media
+        })
+        .filter_map(|s| {
+            let start = s.date_start.as_deref().and_then(parse_broadcast_ts)?;
+            if start > now { Some((start, s)) } else { None }
+        })
+        .min_by_key(|(start, _)| *start)
+        .map(|(_, slot)| slot)
+}
+
+fn parse_broadcast_ts(raw: &str) -> Option<DateTime<Utc>> {
+    let trimmed = raw.trim();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Some(dt.with_timezone(&Utc));
+    }
+    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        let naive = date.and_hms_opt(0, 0, 0)?;
+        return Some(Utc.from_utc_datetime(&naive));
+    }
+    None
+}
+
+fn is_different_event(current_short: Option<&str>, candidate_short: Option<&str>) -> bool {
+    match (current_short, candidate_short) {
+        (Some(cur), Some(cand)) => !cur.trim().eq_ignore_ascii_case(cand.trim()),
+        _ => true,
+    }
 }

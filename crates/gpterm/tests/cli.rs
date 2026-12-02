@@ -250,12 +250,14 @@ fn builds_tui_deep_link_options_from_cli_subcommands() {
         "fr",
         "--no-images",
         "--no-color",
+        "--ascii-flags",
     ]);
     assert!(!bmw.is_explicit_cli_mode(true));
     let opts = build_tui_options(&bmw, &config, true);
     assert_eq!(opts.locale, Locale::Fr);
     assert!(!opts.show_images);
     assert!(!opts.use_colors);
+    assert!(!opts.emoji_flags);
     assert_eq!(
         opts.initial_route,
         Route::Standings {
@@ -270,6 +272,7 @@ fn builds_tui_deep_link_options_from_cli_subcommands() {
     let root_opts = build_tui_options(&default_root, &config, true);
     assert_eq!(root_opts.initial_route, Route::Dashboard);
     assert!(root_opts.show_images);
+    assert!(root_opts.emoji_flags);
 }
 
 #[tokio::test]
@@ -378,7 +381,7 @@ async fn renders_event_weekend_format_teams_standings_and_cache_commands() {
     .expect("teams standings");
     let teams_str = String::from_utf8(out_teams).expect("utf8");
     assert!(teams_str.contains("Classement Équipes"));
-    assert!(teams_str.contains("Agrégé depuis le classement pilotes"));
+    assert!(teams_str.contains("Calculé à partir des points pilotes"));
 
     // Cache info & clear
     let cli_info = Cli::parse_from(["gpterm", "cache", "info", "--json"]);

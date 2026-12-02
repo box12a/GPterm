@@ -21,10 +21,12 @@ pub use cache::{
     AssetCacheLookup, CacheClearReport, CachePolicy, CacheStats, CachedAsset, DiskCache,
 };
 pub use config::AppConfig;
-pub use domain::{GridTarget, QualifyingCutoff, TrackWeather, WeekendFormat};
+pub use domain::{
+    GridTarget, QualifyingCutoff, TrackWeather, UpcomingSchedule, WeekendFormat, format_countdown,
+};
 pub use error::{CoreError, CoreResult};
 pub use i18n::{Locale, TextKey, translate};
-pub use service::{MotoGpService, select_latest_event};
+pub use service::{MotoGpService, select_latest_event, select_next_upcoming_from_broadcast_events};
 
 /// Returns the default MotoGP Pulselive API base URL configured in `gpterm-api`.
 pub fn default_api_base_url() -> &'static str {

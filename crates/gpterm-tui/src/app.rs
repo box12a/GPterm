@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
 use crossterm::event::{self, Event};
 use gpterm_api::{MotoGpClient, SeasonYear};
 use gpterm_core::domain::{
@@ -106,6 +107,7 @@ pub enum CalendarDrill {
 }
 
 /// Runtime options passed from `gpterm` CLI / config into [`run_tui`].
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct TuiOptions {
     /// Initial UI language (`en` or `fr`).
@@ -118,6 +120,8 @@ pub struct TuiOptions {
     pub show_images: bool,
     /// Whether ANSI official colors are enabled (`false` when `--no-color` or `NO_COLOR`).
     pub use_colors: bool,
+    /// Whether Unicode flag emojis are enabled (`false` when `--ascii-flags`).
+    pub emoji_flags: bool,
     /// Deep-link route parsed from CLI arguments.
     pub initial_route: Route,
 }
@@ -130,6 +134,7 @@ impl Default for TuiOptions {
             poll_interval_ms: 3_000,
             show_images: true,
             use_colors: true,
+            emoji_flags: true,
             initial_route: Route::Dashboard,
         }
     }
@@ -157,6 +162,10 @@ pub struct TuiApp {
     pub theme: TuiTheme,
     /// Whether terminal images are enabled.
     pub show_images: bool,
+    /// Whether Unicode flag emojis are enabled (`false` = ASCII `[ES]` tags).
+    pub emoji_flags: bool,
+    /// Optional fixed UTC clock override for deterministic countdown rendering in tests.
+    pub now_override: Option<DateTime<Utc>>,
     /// Active top-level tab.
     pub active_tab: Tab,
     /// Active standings sub-tab.
@@ -232,6 +241,8 @@ impl TuiApp {
             locale: options.locale,
             theme: TuiTheme::detect(options.use_colors),
             show_images: options.show_images,
+            emoji_flags: options.emoji_flags,
+            now_override: None,
             active_tab: Tab::Live,
             standings_kind: StandingsKind::Riders,
             calendar_drill: CalendarDrill::List,
@@ -397,6 +408,31 @@ impl TuiApp {
         let flag = self.needs_clear;
         self.needs_clear = false;
         flag
+    }
+
+    /// Returns the current UTC timestamp (using `now_override` when set in tests).
+    pub fn current_utc(&self) -> DateTime<Utc> {
+        self.now_override.unwrap_or_else(Utc::now)
+    }
+
+    /// Returns `true` when Live Timing should actively poll the API at `poll_interval`:
+    /// only when `auto_refresh` is enabled AND either the session is live or the next scheduled
+    /// session is within its active live window (`[T-2 min, end + 15 min]`).
+    pub fn is_live_polling_active(&self) -> bool {
+        if !self.auto_refresh {
+            return false;
+        }
+        let Some(snapshot) = &self.live else {
+            return false;
+        };
+        if snapshot.is_live {
+            return true;
+        }
+        let now = self.current_utc();
+        snapshot
+            .next_up
+            .as_ref()
+            .is_some_and(|next| next.is_in_live_window(now))
     }
 
     /// Applies a semantic [`TuiCommand`], returning `true` when the active view needs
@@ -574,7 +610,8 @@ impl TuiApp {
             (idx + ORDER.len() - 1) % ORDER.len()
         };
         self.standings_kind = ORDER[next_idx];
-        self.standings_table.select(Some(0));
+        self.standings = None;
+        self.standings_table.select(None);
         true
     }
 
@@ -636,8 +673,10 @@ impl TuiApp {
 
     /// Steps through available seasons (`delta = 1` moves to an older season because
     /// MotoGP seasons are ordered newest-first; `delta = -1` moves to a newer season).
+    ///
+    /// Disabled on [`Tab::Live`], which is locked to the active/latest live session.
     fn step_season(&mut self, delta: isize) -> bool {
-        if self.seasons.is_empty() {
+        if self.active_tab == Tab::Live || self.seasons.is_empty() {
             return false;
         }
         let current_year = self.selected_season.or(self.resolved_season_year);
@@ -655,17 +694,38 @@ impl TuiApp {
         let next_year = self.seasons[next_idx].year;
         self.selected_season = Some(next_year);
         self.resolved_season_year = Some(next_year);
-        if self.active_tab == Tab::Calendar {
-            self.calendar_drill = CalendarDrill::List;
-            self.calendar_events.clear();
-            self.calendar_table.select(None);
-            self.event_detail = None;
-            self.session_classification = None;
+        match self.active_tab {
+            Tab::Calendar => {
+                self.calendar_drill = CalendarDrill::List;
+                self.calendar_events.clear();
+                self.calendar_table.select(None);
+                self.event_detail = None;
+                self.session_classification = None;
+            }
+            Tab::Standings => {
+                self.standings = None;
+                self.standings_table.select(None);
+            }
+            Tab::Riders => {
+                self.riders.clear();
+                self.riders_table.select(None);
+            }
+            Tab::Teams => {
+                self.teams.clear();
+                self.teams_table.select(None);
+            }
+            Tab::Live => {}
         }
         true
     }
 
     fn cycle_category(&mut self) -> bool {
+        if self.active_tab == Tab::Live
+            || (self.active_tab == Tab::Calendar
+                && matches!(self.calendar_drill, CalendarDrill::List))
+        {
+            return false;
+        }
         let candidates: Vec<String> = if self.categories.is_empty() {
             vec!["motogp".to_owned(), "moto2".to_owned(), "moto3".to_owned()]
         } else {
@@ -681,6 +741,10 @@ impl TuiApp {
             .unwrap_or(0);
         let next = &candidates[(idx + 1) % candidates.len()];
         self.selected_category.clone_from(next);
+        if self.active_tab == Tab::Standings {
+            self.standings = None;
+            self.standings_table.select(None);
+        }
         true
     }
 }
@@ -790,7 +854,7 @@ where
         }
 
         if app.active_tab == Tab::Live
-            && app.auto_refresh
+            && app.is_live_polling_active()
             && !app.is_loading
             && last_live_poll.elapsed() >= poll_interval
         {
@@ -1038,6 +1102,10 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
             });
         }
         BgMessage::Standings { generation, result } => {
+            if result.is_err() && generation == app.fetch_generation {
+                app.standings = None;
+                app.standings_table.select(None);
+            }
             apply_fetch_result(app, generation, result, |a, data| {
                 a.resolved_season_year = Some(match &data {
                     StandingsData::Riders(s) => s.season_year,

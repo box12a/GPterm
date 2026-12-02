@@ -226,6 +226,14 @@ pub enum TextKey {
     LabelTestsIncluded,
     /// TUI calendar empty-state hint when a season has no published Grands Prix yet.
     MsgNoGrandPrixForSeason,
+    /// TUI empty-state message when no standings are published yet for a season/category.
+    MsgNoStandingsForSeason,
+    /// TUI live timing standby status when no session is currently active.
+    StatusStandby,
+    /// TUI label for next scheduled track session.
+    LabelNext,
+    /// TUI label when the next scheduled session belongs to a new upcoming event.
+    LabelNextEvent,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -334,12 +342,8 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::FormatTest) => "Format Essais Officiels",
         (Locale::En, TextKey::FormatDynamic) => "Dynamic API Weekend Format",
         (Locale::Fr, TextKey::FormatDynamic) => "Format Week-end Dynamique API",
-        (Locale::En, TextKey::NoteDerivedStandings) => {
-            "Note: Aggregated from rider standings (Pulselive v1 does not expose a dedicated JSON endpoint)."
-        }
-        (Locale::Fr, TextKey::NoteDerivedStandings) => {
-            "Note : Agrégé depuis le classement pilotes (l'API Pulselive v1 n'expose pas d'endpoint JSON dédié)."
-        }
+        (Locale::En, TextKey::NoteDerivedStandings) => "Calculated from rider standings",
+        (Locale::Fr, TextKey::NoteDerivedStandings) => "Calculé à partir des points pilotes",
         (Locale::En, TextKey::NoteTuiFallbackStage3) => {
             "[GPterm] Interactive TUI launches in Milestone 3; rendering CLI table output (pass --cli or --json to silence this note)."
         }
@@ -416,5 +420,17 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::MsgNoGrandPrixForSeason) => {
             "Aucun Grand Prix publié pour cette saison — appuyez sur 't' pour afficher les essais officiels ou '[' pour la saison précédente."
         }
+        (Locale::En, TextKey::MsgNoStandingsForSeason) => {
+            "No standings published for this season and category yet."
+        }
+        (Locale::Fr, TextKey::MsgNoStandingsForSeason) => {
+            "Aucun classement publié pour cette saison et catégorie."
+        }
+        (Locale::En, TextKey::StatusStandby) => "Standby",
+        (Locale::Fr, TextKey::StatusStandby) => "Veille",
+        (Locale::En, TextKey::LabelNext) => "Next",
+        (Locale::Fr, TextKey::LabelNext) => "Suivant",
+        (Locale::En, TextKey::LabelNextEvent) => "Next Event",
+        (Locale::Fr, TextKey::LabelNextEvent) => "Prochain événement",
     }
 }

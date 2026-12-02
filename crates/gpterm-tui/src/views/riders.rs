@@ -9,7 +9,7 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 
 use crate::app::TuiApp;
 use crate::views::{
-    TABLE_COL_SPACING, format_country_tag, render_image_box, resolve_table_col_widths,
+    TABLE_COL_SPACING, format_country_prefix, render_image_box, resolve_table_col_widths,
     split_main_and_side, truncate_with_ellipsis,
 };
 
@@ -54,7 +54,11 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             let num = r
                 .number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
-            let tag = format_country_tag(r.country_iso.as_deref());
+            let tag = format_country_prefix(
+                app.emoji_flags,
+                r.flag_emoji.as_deref(),
+                r.country_iso.as_deref(),
+            );
             let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.full_name), rider_w);
             Row::new([
                 Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
@@ -120,7 +124,11 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             format!(" #{} ", rider.number.unwrap_or(0)),
             theme.official_badge(rider.color),
         );
-        let tag = format_country_tag(rider.country_iso.as_deref());
+        let tag = format_country_prefix(
+            app.emoji_flags,
+            rider.flag_emoji.as_deref(),
+            rider.country_iso.as_deref(),
+        );
         let mut details = vec![
             Line::from(vec![badge, Span::raw(format!(" {tag}{}", rider.full_name))]),
             Line::default(),

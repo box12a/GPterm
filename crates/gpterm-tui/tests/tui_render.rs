@@ -3,18 +3,19 @@
 
 use std::io::Cursor;
 
+use chrono::{TimeZone, Utc};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use gpterm_api::{EventUuid, SeasonYear, SessionKind, SessionUuid};
 use gpterm_core::domain::{
     BmwAwardRow, BmwAwardStandings, ClassificationRow, EventDetail, EventSummary, GridEntry,
     GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot, RiderProfile,
-    SessionClassification, SessionSummary, SpeedKind, TeamProfile,
+    RiderStandings, Season, SessionClassification, SessionSummary, SpeedKind, TeamProfile,
 };
 use gpterm_core::{
     GridTarget, Locale, OfficialColorPair, QualifyingCutoff, Route, StandingsKind, TrackWeather,
-    WeekendFormat,
+    UpcomingSchedule, WeekendFormat, format_countdown,
 };
-use gpterm_tui::views::{format_country_tag, truncate_with_ellipsis};
+use gpterm_tui::views::{contextual_footer_bar, format_country_tag, truncate_with_ellipsis};
 use gpterm_tui::{
     CalendarDrill, ColorMode, StandingsData, Tab, TuiApp, TuiCommand, TuiOptions, TuiTheme,
     decode_image_bytes, map_key_event, render,
@@ -55,6 +56,16 @@ fn sample_live_snapshot() -> LiveTimingSnapshot {
         country_iso: Some("ES".to_owned()),
         flag_emoji: Some("🇪🇸".to_owned()),
         circuit_asset_url: Some("https://resources.motogp.com/valencia.svg".to_owned()),
+        weather: Some(sample_weather()),
+        next_up: Some(UpcomingSchedule {
+            is_next_event: false,
+            event_name: "VALENCIA TEST".to_owned(),
+            event_short_name: Some("VC1".to_owned()),
+            category_name: Some("Moto3".to_owned()),
+            session_label: Some("FP1".to_owned()),
+            start_iso: Some("2026-12-02T14:00:00+00:00".to_owned()),
+            end_iso: Some("2026-12-02T14:45:00+00:00".to_owned()),
+        }),
         riders: vec![
             LiveRiderRow {
                 position: Some(1),
@@ -299,7 +310,7 @@ fn renders_standings_deep_link_bmw_and_derived_teams_note() {
 
     let teams_screen = render_to_string(&mut app, 120, 30);
     assert!(teams_screen.contains("Ducati Lenovo Team"));
-    assert!(teams_screen.contains("Aggregated from"));
+    assert!(teams_screen.contains("Calculated from"));
     assert!(teams_screen.contains("rider"));
 }
 
@@ -521,11 +532,16 @@ fn truncates_overflowing_table_cells_with_ellipsis() {
     }];
     app.calendar_table.select(Some(0));
 
-    let narrow = render_to_string(&mut app, 88, 20);
-    assert!(narrow.contains("[ES]"));
-    assert!(narrow.contains('…'));
+    let narrow_emoji = render_to_string(&mut app, 88, 20);
+    assert!(narrow_emoji.contains("🇪🇸"));
+    assert!(narrow_emoji.contains('…'));
+
+    app.emoji_flags = false;
+    let narrow_ascii = render_to_string(&mut app, 88, 20);
+    assert!(narrow_ascii.contains("[ES]"));
+    assert!(narrow_ascii.contains('…'));
     assert!(
-        !narrow
+        !narrow_ascii
             .chars()
             .any(|c| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c))
     );
@@ -653,4 +669,113 @@ fn shows_starting_grid_only_for_race_or_sprint_and_scales_dynamically_with_panel
     assert!(race_screen.contains("Starting Grid"));
     assert!(race_screen.contains("Grid Rider 01"));
     assert!(race_screen.contains("Grid Rider 08"));
+}
+
+#[test]
+fn locks_season_and_category_on_live_tab_and_renders_contextual_footer_and_next_countdown() {
+    let fixed_now = Utc
+        .with_ymd_and_hms(2026, 12, 2, 12, 0, 0)
+        .single()
+        .expect("valid utc");
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        show_images: false,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.now_override = Some(fixed_now);
+    app.seasons = vec![
+        Season {
+            id: gpterm_api::SeasonUuid::new("s-2027"),
+            year: SeasonYear::new(2027),
+            is_current: true,
+        },
+        Season {
+            id: gpterm_api::SeasonUuid::new("s-2026"),
+            year: SeasonYear::new(2026),
+            is_current: false,
+        },
+    ];
+
+    // Finished live session with next session in 2 hours -> Standby (not actively polling!)
+    let mut snap = sample_live_snapshot();
+    snap.is_live = false;
+    app.live = Some(snap);
+    app.live_table.select(Some(0));
+
+    // Locked on Live: season/category keys must be ignored
+    assert!(!app.apply_command(TuiCommand::PrevSeason));
+    assert!(!app.apply_command(TuiCommand::NextSeason));
+    assert!(!app.apply_command(TuiCommand::CycleCategory));
+    assert!(!app.is_live_polling_active());
+
+    let live_footer = contextual_footer_bar(&app);
+    assert!(!live_footer.contains("Season"));
+    assert!(!live_footer.contains("c Cat"));
+    assert!(live_footer.contains("Space Auto"));
+
+    let live_screen = render_to_string(&mut app, 128, 36);
+    assert!(live_screen.contains("Standby"));
+    assert!(live_screen.contains("Next: Moto3 FP1"));
+    assert!(live_screen.contains(&format_countdown(2 * 3600, Locale::En)));
+    assert!(live_screen.contains("Track Weather"));
+
+    // At T-1 min before next session, smart polling wakes up automatically
+    app.now_override = Some(
+        Utc.with_ymd_and_hms(2026, 12, 2, 13, 59, 0)
+            .single()
+            .expect("valid utc"),
+    );
+    assert!(app.is_live_polling_active());
+
+    // Switch to Standings: footer shows explicit `[ Prev Season` and `] Next Season`
+    assert!(app.apply_command(TuiCommand::SelectTab(Tab::Standings)));
+    let standings_footer = contextual_footer_bar(&app);
+    assert!(standings_footer.contains("[ Prev Season"));
+    assert!(standings_footer.contains("] Next Season"));
+    assert!(standings_footer.contains("c Cat"));
+    assert!(!standings_footer.contains("Space"));
+}
+
+#[test]
+fn clears_stale_standings_on_sub_tab_switch_and_renders_empty_standings_state() {
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::Fr,
+        initial_route: Route::Standings {
+            kind: StandingsKind::BmwAward,
+            season: Some(SeasonYear::new(2026)),
+            category: None,
+        },
+        ..TuiOptions::default()
+    });
+    app.standings = Some(StandingsData::BmwAward(BmwAwardStandings {
+        season_year: SeasonYear::new(2026),
+        rows: vec![BmwAwardRow {
+            position: 1,
+            rider_number: Some(93),
+            rider_name: "Marc Marquez".to_owned(),
+            country_iso: Some("ES".to_owned()),
+            flag_emoji: Some("🇪🇸".to_owned()),
+            team_name: None,
+            constructor_name: None,
+            points: 100.0,
+            color: None,
+        }],
+        pdf_url: None,
+    }));
+
+    // Switching to Teams immediately clears BMW M Award data so it never lingers under Teams
+    assert!(app.apply_command(TuiCommand::NextSubTab));
+    assert_eq!(app.standings_kind, StandingsKind::Teams);
+    assert!(app.standings.is_none());
+
+    // Empty standings payload (e.g. graceful HTTP 424 on 2026) renders a clean localized state
+    app.standings = Some(StandingsData::Riders(RiderStandings {
+        season_year: SeasonYear::new(2026),
+        category_name: "MotoGP™".to_owned(),
+        rows: Vec::new(),
+        pdf_url: None,
+    }));
+    let empty_screen = render_to_string(&mut app, 120, 28);
+    assert!(empty_screen.contains("Aucun classement publié"));
 }

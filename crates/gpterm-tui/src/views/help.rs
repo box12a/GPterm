@@ -54,7 +54,8 @@ fn help_lines(locale: Locale, app: &TuiApp) -> Vec<Line<'static>> {
                 "Esc / Backspace",
                 "Navigate back (Session → Event → Calendar)",
             ),
-            ("[ / ]", "Switch to older / newer season"),
+            ("[", "Switch to previous (older) season"),
+            ("]", "Switch to next (newer) season"),
             (
                 "c",
                 "Cycle championship category (MotoGP, Moto2, Moto3, ...)",
@@ -89,7 +90,8 @@ fn help_lines(locale: Locale, app: &TuiApp) -> Vec<Line<'static>> {
                 "Échap / Retour",
                 "Revenir en arrière (Session → Événement → Calendrier)",
             ),
-            ("[ / ]", "Saison précédente / suivante"),
+            ("[", "Saison précédente (plus ancienne)"),
+            ("]", "Saison suivante (plus récente)"),
             ("c", "Changer de catégorie (MotoGP, Moto2, Moto3, ...)"),
             (
                 "t",
