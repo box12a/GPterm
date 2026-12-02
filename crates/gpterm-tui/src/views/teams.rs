@@ -5,12 +5,12 @@ use gpterm_core::TextKey;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
+use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 
 use crate::app::TuiApp;
 use crate::views::{
-    TABLE_COL_SPACING, render_image_box, resolve_table_col_widths, split_main_and_side,
-    truncate_with_ellipsis,
+    TABLE_COL_SPACING, render_image_box, render_scrollable_details, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis,
 };
 
 /// Renders the Official Teams Roster tab.
@@ -150,9 +150,5 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     };
 
     render_image_box(frame, sections[0], app, img_url.as_deref(), &caption);
-
-    let info = Paragraph::new(lines)
-        .style(theme.base())
-        .wrap(Wrap { trim: true });
-    frame.render_widget(info, sections[1]);
+    render_scrollable_details(frame, sections[1], app, lines);
 }

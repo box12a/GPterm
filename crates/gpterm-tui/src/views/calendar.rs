@@ -15,8 +15,9 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, 
 use crate::app::{CalendarDrill, TuiApp};
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    format_weather_compact, render_circuit_with_legend, render_table_section_headers,
-    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    format_weather_compact, render_circuit_with_legend, render_scrollable_details,
+    render_table_section_headers, resolve_table_col_widths, split_main_and_side,
+    truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -159,7 +160,7 @@ fn render_empty_calendar_box(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, ti
     frame.render_widget(empty, area);
 }
 
-fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
     let idx = app.calendar_table.selected().unwrap_or(0);
@@ -213,20 +214,17 @@ fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         vec![Line::from(locale.t(TextKey::MsgNoData))]
     };
 
-    let panel = Paragraph::new(lines)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme.border())
-                .style(theme.base())
-                .title(Span::styled(
-                    format!(" {} ", locale.t(TextKey::PanelDetails)),
-                    theme.table_header(),
-                )),
-        )
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme.border())
         .style(theme.base())
-        .wrap(Wrap { trim: true });
-    frame.render_widget(panel, area);
+        .title(Span::styled(
+            format!(" {} ", locale.t(TextKey::PanelDetails)),
+            theme.table_header(),
+        ));
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    render_scrollable_details(frame, inner, app, lines);
 }
 
 fn render_event_detail(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
@@ -490,7 +488,7 @@ fn render_event_side_panel(
         && !detail.starting_grid.is_empty();
 
     if show_grid {
-        append_dynamic_starting_grid(&mut lines, app, detail, sections[1]);
+        append_full_starting_grid(&mut lines, app, detail, sections[1]);
     } else if let Some(session) = selected_session {
         lines.push(Line::from(Span::styled(
             format!(
@@ -515,13 +513,10 @@ fn render_event_side_panel(
         }
     }
 
-    let info = Paragraph::new(lines)
-        .style(theme.base())
-        .wrap(Wrap { trim: true });
-    frame.render_widget(info, sections[1]);
+    render_scrollable_details(frame, sections[1], app, lines);
 }
 
-fn append_dynamic_starting_grid(
+fn append_full_starting_grid(
     lines: &mut Vec<Line<'static>>,
     app: &TuiApp,
     detail: &EventDetail,
@@ -529,25 +524,20 @@ fn append_dynamic_starting_grid(
 ) {
     let locale = app.locale;
     let theme = app.theme;
-
-    let remaining_rows = usize::from(panel_area.height).saturating_sub(lines.len() + 1);
-    let visible_count = remaining_rows.min(detail.starting_grid.len());
-    if visible_count == 0 {
+    if detail.starting_grid.is_empty() {
         return;
     }
 
-    let grid_title = if visible_count < detail.starting_grid.len() {
-        format!(
-            "{} (Top {visible_count})",
-            locale.t(TextKey::TitleStartingGrid)
-        )
-    } else {
-        locale.t(TextKey::TitleStartingGrid).to_owned()
-    };
+    let grid_title = format!(
+        "{} ({})",
+        locale.t(TextKey::TitleStartingGrid),
+        detail.starting_grid.len()
+    );
     lines.push(Line::from(Span::styled(grid_title, theme.table_header())));
 
-    let name_max_w = panel_area.width.saturating_sub(6);
-    for g in detail.starting_grid.iter().take(visible_count) {
+    // Reserve 1 column for scrollbar when starting grid overflows.
+    let name_max_w = panel_area.width.saturating_sub(7);
+    for g in &detail.starting_grid {
         let tag = format_country_prefix(
             app.emoji_flags,
             g.flag_emoji.as_deref(),
@@ -961,8 +951,5 @@ fn render_session_side_panel(
         }
     }
 
-    let details = Paragraph::new(lines)
-        .style(theme.base())
-        .wrap(Wrap { trim: true });
-    frame.render_widget(details, sections[1]);
+    render_scrollable_details(frame, sections[1], app, lines);
 }

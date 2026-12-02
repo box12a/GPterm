@@ -23,6 +23,10 @@ pub enum TuiCommand {
     MoveTop,
     /// Jump to last item (`End` / `G`).
     MoveBottom,
+    /// Scroll the `Details & Visuals` panel up (`PageUp` / `K` / `Shift+↑`).
+    ScrollDetailsUp,
+    /// Scroll the `Details & Visuals` panel down (`PageDown` / `J` / `Shift+↓`).
+    ScrollDetailsDown,
     /// Switch to the previous sub-tab (`←` / `h`).
     PrevSubTab,
     /// Switch to the next sub-tab (`→` / `l`).
@@ -91,6 +95,14 @@ pub fn map_key_event(
         KeyCode::Char('5') => Some(TuiCommand::SelectTab(Tab::Teams)),
         KeyCode::Tab => Some(TuiCommand::NextTab),
         KeyCode::BackTab => Some(TuiCommand::PrevTab),
+        KeyCode::Up if event.modifiers.contains(KeyModifiers::SHIFT) => {
+            Some(TuiCommand::ScrollDetailsUp)
+        }
+        KeyCode::Down if event.modifiers.contains(KeyModifiers::SHIFT) => {
+            Some(TuiCommand::ScrollDetailsDown)
+        }
+        KeyCode::PageUp | KeyCode::Char('K') => Some(TuiCommand::ScrollDetailsUp),
+        KeyCode::PageDown | KeyCode::Char('J') => Some(TuiCommand::ScrollDetailsDown),
         KeyCode::Up | KeyCode::Char('k') => Some(TuiCommand::MoveUp),
         KeyCode::Down | KeyCode::Char('j') => Some(TuiCommand::MoveDown),
         KeyCode::Home | KeyCode::Char('g') => Some(TuiCommand::MoveTop),

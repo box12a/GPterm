@@ -53,6 +53,7 @@ Mouse capture is intentionally **disabled by default** so native terminal text s
 | `Tab` / `Shift+Tab` | Cycle next / previous top-level tab |
 | `↑` / `↓` or `k` / `j` | Move selection cursor up / down |
 | `g` / `G` (`Home` / `End`) | Jump to first / last row |
+| `PgUp` / `PgDn` or `K` / `J` (`Shift+↑`/`↓`) | Scroll the `Details & Visuals` side panel up / down (scrollbar appears automatically when content overflows) |
 | `←` / `→` or `h` / `l` | Switch Standings sub-tabs (`Riders`, `BMW M Award`, `Teams`, `Constructors`) |
 | `Enter` | Drill down (`Calendar` → `Grand Prix Weekend` → `Session Classification`) |
 | `Esc` / `Backspace` | Navigate back one level (`Session` → `Event` → `Calendar`) |

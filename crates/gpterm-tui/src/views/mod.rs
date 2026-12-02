@@ -16,7 +16,9 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Tabs, Wrap};
+use ratatui::widgets::{
+    Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Tabs, Wrap,
+};
 use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{CalendarDrill, Tab, TuiApp};
@@ -480,6 +482,99 @@ impl GroupedRiderIndices {
             logical_order,
         }
     }
+}
+
+/// Renders scrollable text inside a `Details & Visuals` panel, automatically displaying a
+/// vertical [`Scrollbar`] and a compact scroll hint (`↓ PgDn / J`, `↑↓ PgUp / PgDn`, `↑ PgUp / K`)
+/// whenever the wrapped content exceeds the available panel height.
+pub fn render_scrollable_details(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    lines: Vec<Line<'static>>,
+) {
+    if area.width == 0 || area.height == 0 {
+        app.details_max_scroll = 0;
+        app.details_scroll = 0;
+        return;
+    }
+
+    let theme = app.theme;
+    let natural_lines = estimate_wrapped_lines(&lines, area.width);
+    let overflows = natural_lines > usize::from(area.height) && area.width >= 4;
+
+    if !overflows {
+        app.details_max_scroll = 0;
+        app.details_scroll = 0;
+        let paragraph = Paragraph::new(lines)
+            .style(theme.base())
+            .wrap(Wrap { trim: true });
+        frame.render_widget(paragraph, area);
+        return;
+    }
+
+    let (viewport, hint_area) = if area.height >= 4 {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(2), Constraint::Length(1)])
+            .split(area);
+        (chunks[0], Some(chunks[1]))
+    } else {
+        (area, None)
+    };
+
+    let text_area = Rect::new(
+        viewport.x,
+        viewport.y,
+        viewport.width.saturating_sub(1),
+        viewport.height,
+    );
+    let total_lines = estimate_wrapped_lines(&lines, text_area.width.max(1));
+    let max_scroll = u16::try_from(total_lines.saturating_sub(usize::from(text_area.height)))
+        .unwrap_or(u16::MAX);
+    app.details_max_scroll = max_scroll;
+    app.details_scroll = app.details_scroll.min(max_scroll);
+
+    let paragraph = Paragraph::new(lines)
+        .style(theme.base())
+        .wrap(Wrap { trim: true })
+        .scroll((app.details_scroll, 0));
+    frame.render_widget(paragraph, text_area);
+
+    let mut sb_state = ScrollbarState::new(usize::from(max_scroll.saturating_add(1)))
+        .position(usize::from(app.details_scroll))
+        .viewport_content_length(usize::from(text_area.height));
+    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(Some("▲"))
+        .end_symbol(Some("▼"))
+        .track_symbol(Some("│"))
+        .thumb_symbol("█")
+        .style(theme.muted())
+        .thumb_style(theme.cutoff_line());
+    frame.render_stateful_widget(scrollbar, viewport, &mut sb_state);
+
+    if let Some(hint_rect) = hint_area {
+        let hint = if app.details_scroll == 0 {
+            "↓ PgDn / J"
+        } else if app.details_scroll >= max_scroll {
+            "↑ PgUp / K"
+        } else {
+            "↑↓ PgUp / PgDn"
+        };
+        let hint_line = Line::from(Span::styled(hint, theme.cutoff_line())).right_aligned();
+        frame.render_widget(Paragraph::new(hint_line).style(theme.base()), hint_rect);
+    }
+}
+
+fn estimate_wrapped_lines(lines: &[Line<'_>], width: u16) -> usize {
+    let max_w = usize::from(width.max(1));
+    lines
+        .iter()
+        .map(|line| {
+            let w = line.width();
+            if w == 0 { 1 } else { w.div_ceil(max_w) }
+        })
+        .sum()
 }
 
 /// Renders flush-left full-width section headers (`DNF — Did Not Finish ────────`, etc.)

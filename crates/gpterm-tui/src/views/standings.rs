@@ -10,8 +10,8 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Tabs, Wrap};
 
 use crate::app::{StandingsData, TuiApp};
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, resolve_table_col_widths, split_main_and_side,
-    truncate_with_ellipsis,
+    TABLE_COL_SPACING, format_country_prefix, render_scrollable_details, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis,
 };
 
 const SUB_TABS: [(StandingsKind, TextKey); 4] = [
@@ -443,26 +443,22 @@ fn render_group_table(
     frame.render_stateful_widget(table, area, &mut app.standings_table);
 }
 
-fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
     let lines = build_standings_side_lines(app);
 
-    let paragraph = Paragraph::new(lines)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme.border())
-                .style(theme.base())
-                .title(Span::styled(
-                    format!(" {} ", locale.t(TextKey::PanelDetails)),
-                    theme.table_header(),
-                )),
-        )
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme.border())
         .style(theme.base())
-        .wrap(Wrap { trim: true });
-
-    frame.render_widget(paragraph, area);
+        .title(Span::styled(
+            format!(" {} ", locale.t(TextKey::PanelDetails)),
+            theme.table_header(),
+        ));
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    render_scrollable_details(frame, inner, app, lines);
 }
 
 fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
