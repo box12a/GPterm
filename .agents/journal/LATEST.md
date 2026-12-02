@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#020] Eliminate ghost letters in Details & Visuals via DEC Mode 2026 synchronized clear+redraw on selection and image updates
+
+- **Timestamp (UTC)**: 2026-12-02T17:21:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-details-ghost-letters-sync-clear`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#020`
+
+### Summary
+Added DEC Private Mode 2026 (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`) synchronized clear+redraw in `TerminalGuard::draw_frame` and triggered `needs_clear` whenever row selection changes under `emoji_flags` (or when a background image finishes decoding), eliminating leftover ghost characters in `Details & Visuals` (Starting Grid & Rider Stats) with zero flicker while preserving default emoji flags.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{terminal.rs,app.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (53 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#019] Fix stale season categories blocking Calendar category cycling, align Live badge box with Next Event, and render flush-left non-classified headers with real blank spacers
 
 - **Timestamp (UTC)**: 2026-12-02T16:47:00Z
@@ -207,25 +229,3 @@ Implemented `gpterm-tui` (Ratatui + Crossterm + `ratatui-image` + pure-Rust `res
 
 ### Known Issues & Follow-ups
 - Next: Milestone 4 (Broadcast Delay Sync, JSONL live recording & local replay, terminal charts, and alerts) branched from `develop`.
-
----
-
-## [2026-12#010] Add binary visual asset disk cache, structured `TrackWeather`, and TUI i18n keys
-
-- **Timestamp (UTC)**: 2026-12-01T21:20:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/core-asset-cache-and-tui-i18n`
-- **Scope**: `core`
-- **Commit**: Linked via `Journal-Ref: 2026-12#010`
-
-### Summary
-Added binary disk caching for official MotoGP visual assets (`PNG`/`JPG`/`SVG` + `ETag` `304`), structured `TrackWeather` (sky, track surface, air/asphalt temps, humidity, icon), and all `en`/`fr` TUI & weather i18n keys in `gpterm-core`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/Cargo.toml`, `crates/gpterm-core/src/{cache/mod.rs,domain/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-core/tests/core_tests.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (28 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- Next: `feat/tui-ratatui-and-deep-link` from `develop`.
