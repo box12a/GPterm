@@ -844,6 +844,37 @@ fn formats_local_24h_times_with_automatic_year_and_classifies_live_session_state
 }
 
 #[test]
+fn formats_dual_client_and_track_local_times_including_colonless_broadcast_offsets() {
+    use chrono::{TimeZone, Utc};
+    use gpterm_core::format_dual_time_at;
+
+    let now_2026 = Utc
+        .with_ymd_and_hms(2026, 12, 2, 12, 0, 0)
+        .single()
+        .expect("valid utc");
+
+    // Pulselive Broadcast `+0700` without a colon (Thailand GP)
+    let tha = format_dual_time_at("2027-02-28T09:00:00+0700", now_2026)
+        .expect("parses +0700 without colon");
+    assert_eq!(tha.track_time, "28/02/2027 09h00");
+    assert_eq!(tha.track_utc_offset, "UTC+7");
+    assert!(tha.client_time.contains("/2027 "));
+    assert!(tha.client_time.contains('h'));
+    assert!(tha.client_utc_offset.starts_with("UTC"));
+
+    // Explicit extreme offset (+14:00) guaranteed different from typical local timezones
+    let extreme =
+        format_dual_time_at("2027-01-29T18:00:00+14:00", now_2026).expect("parses +14:00 offset");
+    assert_eq!(extreme.track_time, "29/01/2027 18h00");
+    assert_eq!(extreme.track_utc_offset, "UTC+14");
+    if !extreme.same_offset {
+        let compact_fr = extreme.compact_banner("circuit");
+        assert!(compact_fr.contains(" • "));
+        assert!(compact_fr.ends_with(" circuit"));
+    }
+}
+
+#[test]
 fn selects_current_status_event_and_extracts_circuit_specs() {
     use chrono::NaiveDate;
     use gpterm_api::EventUuid;

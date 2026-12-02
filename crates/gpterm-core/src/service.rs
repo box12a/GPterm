@@ -29,7 +29,7 @@ use crate::domain::{
     EventSummary, GridEntry, GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot,
     RiderProfile, RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary,
     SpeedKind, TeamProfile, TrackWeather, UpcomingSchedule, WeekendFormat,
-    normalize_classification_status,
+    normalize_classification_status, parse_iso_fixed_offset,
 };
 use crate::error::{CoreError, CoreResult};
 
@@ -367,7 +367,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             &kind_pairs,
         );
 
-        let sessions = session_dtos
+        let mut sessions: Vec<SessionSummary> = session_dtos
             .into_iter()
             .map(|dto| map_session_summary(&dto, weekend_format))
             .collect();
@@ -390,8 +390,8 @@ impl<C: MotoGpClient> MotoGpService<C> {
             .map(|g| map_grid_entry(&g, &palette))
             .collect();
 
-        let (flag_image_url, circuit_image_url, circuit_specs) =
-            self.load_event_visual_urls(&event, ttl).await;
+        let enrichment = self.load_event_broadcast_enrichment(&event, ttl).await;
+        enrich_session_broadcast_times(&mut sessions, &enrichment.broadcasts, &category);
 
         Ok(EventDetail {
             season_year: season.year,
@@ -400,9 +400,9 @@ impl<C: MotoGpClient> MotoGpService<C> {
             weekend_format,
             sessions,
             starting_grid,
-            flag_image_url,
-            circuit_image_url,
-            circuit_specs,
+            flag_image_url: enrichment.flag_image_url,
+            circuit_image_url: enrichment.circuit_image_url,
+            circuit_specs: enrichment.circuit_specs,
         })
     }
 
@@ -1127,13 +1127,13 @@ impl<C: MotoGpClient> MotoGpService<C> {
         palette
     }
 
-    async fn load_event_visual_urls(
+    async fn load_event_broadcast_enrichment(
         &self,
         event: &EventSummary,
         ttl: Duration,
-    ) -> (Option<String>, Option<String>, Option<CircuitSpecs>) {
+    ) -> BroadcastEventEnrichment {
         let Some(broadcast_id) = event.broadcast_id.as_ref() else {
-            return (None, None, None);
+            return BroadcastEventEnrichment::default();
         };
         let key = format!("broadcast:event:{broadcast_id}");
         let Ok(detail) = self
@@ -1142,15 +1142,15 @@ impl<C: MotoGpClient> MotoGpService<C> {
             })
             .await
         else {
-            return (None, None, None);
+            return BroadcastEventEnrichment::default();
         };
 
-        let flag_url = detail
+        let flag_image_url = detail
             .assets
             .iter()
             .find(|a| a.kind.as_deref() == Some("FLAG"))
             .and_then(|a| a.path.clone());
-        let circuit_url = detail.circuit.as_ref().and_then(|c| {
+        let circuit_image_url = detail.circuit.as_ref().and_then(|c| {
             c.tracks
                 .iter()
                 .find(|t| t.is_active == Some(true))
@@ -1165,7 +1165,12 @@ impl<C: MotoGpClient> MotoGpService<C> {
         });
         let circuit_specs = extract_circuit_specs(&detail);
 
-        (flag_url, circuit_url, circuit_specs)
+        BroadcastEventEnrichment {
+            flag_image_url,
+            circuit_image_url,
+            circuit_specs,
+            broadcasts: detail.broadcasts,
+        }
     }
 
     async fn cached_fetch<T, F, Fut>(&self, key: &str, ttl: Duration, fetch: F) -> CoreResult<T>
@@ -1321,8 +1326,71 @@ fn map_session_summary(dto: &ResultsSessionDto, format: WeekendFormat) -> Sessio
         kind,
         status: dto.status.clone(),
         date: dto.date.clone(),
+        broadcast_start_iso: None,
         conditions,
         weather,
+    }
+}
+
+#[derive(Debug, Default)]
+struct BroadcastEventEnrichment {
+    flag_image_url: Option<String>,
+    circuit_image_url: Option<String>,
+    circuit_specs: Option<CircuitSpecs>,
+    broadcasts: Vec<EventBroadcastSlotDto>,
+}
+
+fn enrich_session_broadcast_times(
+    sessions: &mut [SessionSummary],
+    slots: &[EventBroadcastSlotDto],
+    category: &Category,
+) {
+    if slots.is_empty() {
+        return;
+    }
+    let cat_slug = normalize_category_slug(&category.name);
+    for session in sessions {
+        let target = normalize_session_code(&session.short_label);
+        let matched = slots.iter().find(|slot| {
+            let is_sport = slot
+                .slot_type
+                .as_deref()
+                .is_none_or(|t| t.eq_ignore_ascii_case("SPORT"));
+            let is_not_media = !slot
+                .kind
+                .as_deref()
+                .is_some_and(|k| k.eq_ignore_ascii_case("PRESS"));
+            if !is_sport || !is_not_media || slot.date_start.is_none() {
+                return false;
+            }
+            let cat_ok = slot.category.as_ref().is_some_and(|c| {
+                let id_match = category
+                    .legacy_id
+                    .is_some_and(|lid| c.timing_id == Some(lid) || c.legacy_id == Some(lid));
+                let name_match = c
+                    .name
+                    .as_deref()
+                    .is_some_and(|n| normalize_category_slug(n) == cat_slug);
+                id_match || name_match
+            });
+            let code_ok = slot
+                .shortname
+                .as_deref()
+                .is_some_and(|s| normalize_session_code(s) == target);
+            cat_ok && code_ok
+        });
+        if let Some(slot) = matched {
+            session.broadcast_start_iso.clone_from(&slot.date_start);
+        }
+    }
+}
+
+fn normalize_session_code(raw: &str) -> String {
+    match normalize_lookup_key(raw).as_str() {
+        "race" | "rac" => "rac".to_owned(),
+        "sprint" | "spr" => "spr".to_owned(),
+        "wup" | "wu" | "warmup" => "wup".to_owned(),
+        other => other.to_owned(),
     }
 }
 
@@ -1664,7 +1732,7 @@ fn earliest_future_sport_slot(
 
 fn parse_broadcast_ts(raw: &str) -> Option<DateTime<Utc>> {
     let trimmed = raw.trim();
-    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+    if let Some(dt) = parse_iso_fixed_offset(trimmed) {
         return Some(dt.with_timezone(&Utc));
     }
     if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {

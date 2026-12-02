@@ -12,8 +12,8 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 
 use crate::app::TuiApp;
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, render_circuit_with_legend, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix, render_circuit_with_legend,
+    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -242,7 +242,10 @@ fn format_upcoming_banner_line(app: &TuiApp, next: &UpcomingSchedule) -> String 
         let _ = write!(summary, " • {circuit}");
     }
     let now = app.current_utc();
-    if let Some(local_start) = next.formatted_local_start_at(now) {
+    if let Some(dual) = next.dual_start_time_at(now) {
+        let compact = dual.compact_banner(locale.t(TextKey::SuffixTrackShort));
+        let _ = write!(summary, " ({compact})");
+    } else if let Some(local_start) = next.formatted_local_start_at(now) {
         let _ = write!(summary, " ({local_start})");
     }
     if let Some(secs) = next.seconds_until_start(now) {
@@ -456,7 +459,9 @@ fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &U
         lines.push(Line::from(desc));
     }
     let now = app.current_utc();
-    if let Some(local_start) = next.formatted_local_start_at(now) {
+    if let Some(dual) = next.dual_start_time_at(now) {
+        lines.extend(dual_time_detail_lines(app, &dual));
+    } else if let Some(local_start) = next.formatted_local_start_at(now) {
         lines.push(Line::from(Span::styled(
             format!("  {local_start}"),
             theme.muted(),
