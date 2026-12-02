@@ -2,12 +2,14 @@
 
 pub mod format;
 
+use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use gpterm_api::{
     CategoryUuid, EventUuid, RiderUuid, SeasonUuid, SeasonYear, SessionKind, SessionUuid, TeamUuid,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::assets::OfficialColorPair;
+use crate::i18n::Locale;
 pub use format::{GridTarget, QualifyingCutoff, WeekendFormat};
 
 /// Championship season domain summary.
@@ -475,6 +477,122 @@ pub struct LiveRiderRow {
     pub color: Option<OfficialColorPair>,
 }
 
+/// Next scheduled track session (across all championship categories) or next upcoming event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpcomingSchedule {
+    /// `true` when this slot belongs to a future event different from the current live event.
+    pub is_next_event: bool,
+    /// Official event display name (e.g., `"PT Grand Prix of Thailand"`).
+    pub event_name: String,
+    /// Optional three-letter event code (e.g., `"THA"`).
+    pub event_short_name: Option<String>,
+    /// Optional championship category name across all classes (e.g., `"Moto3"`, `"Moto2"`, `"MotoGP"`).
+    pub category_name: Option<String>,
+    /// Optional track session label (e.g., `"FP1"`, `"PR"`, `"Q1"`, `"SPR"`, `"RAC"`).
+    pub session_label: Option<String>,
+    /// ISO-8601 start timestamp (with offset or `YYYY-MM-DD`).
+    pub start_iso: Option<String>,
+    /// Optional ISO-8601 end timestamp.
+    pub end_iso: Option<String>,
+}
+
+impl UpcomingSchedule {
+    /// Parses `start_iso` into a UTC [`DateTime`] (handling RFC 3339 or date-only `YYYY-MM-DD`).
+    pub fn start_utc(&self) -> Option<DateTime<Utc>> {
+        parse_iso_to_utc(self.start_iso.as_deref()?)
+    }
+
+    /// Parses `end_iso` into a UTC [`DateTime`].
+    pub fn end_utc(&self) -> Option<DateTime<Utc>> {
+        parse_iso_to_utc(self.end_iso.as_deref()?)
+    }
+
+    /// Returns seconds remaining until `start_utc`, or `None` if already started or unparseable.
+    pub fn seconds_until_start(&self, now: DateTime<Utc>) -> Option<u64> {
+        let start = self.start_utc()?;
+        let diff = start.signed_duration_since(now).num_seconds();
+        u64::try_from(diff).ok()
+    }
+
+    /// Returns `true` when `now` falls inside the active live polling window:
+    /// `[start - 2 minutes, end + 15 minutes]` (or `start + 90 minutes` when `end` is absent).
+    pub fn is_in_live_window(&self, now: DateTime<Utc>) -> bool {
+        let Some(start) = self.start_utc() else {
+            return false;
+        };
+        let window_start = start - chrono::Duration::minutes(2);
+        let window_end = self.end_utc().map_or_else(
+            || start + chrono::Duration::minutes(90),
+            |end| end + chrono::Duration::minutes(15),
+        );
+        now >= window_start && now <= window_end
+    }
+
+    /// Formats `start_iso` in the user's local timezone (e.g., `"28/02 10:45"` or `"2027-02-26"`).
+    pub fn formatted_local_start(&self) -> Option<String> {
+        let raw = self.start_iso.as_deref()?.trim();
+        if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
+            let local = dt.with_timezone(&Local);
+            return Some(local.format("%d/%m %H:%M").to_string());
+        }
+        if let Ok(date) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+            return Some(date.format("%d/%m/%Y").to_string());
+        }
+        Some(raw.to_owned())
+    }
+}
+
+fn parse_iso_to_utc(raw: &str) -> Option<DateTime<Utc>> {
+    let trimmed = raw.trim();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Some(dt.with_timezone(&Utc));
+    }
+    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        let naive = date.and_hms_opt(0, 0, 0)?;
+        return Some(Utc.from_utc_datetime(&naive));
+    }
+    None
+}
+
+/// Formats a countdown in seconds into localized `months / days / hours / minutes / seconds`,
+/// automatically omitting leading zero units (e.g. omits months when `0`, omits days when `0`).
+pub fn format_countdown(total_secs: u64, locale: Locale) -> String {
+    const SECS_PER_MIN: u64 = 60;
+    const SECS_PER_HOUR: u64 = 3_600;
+    const SECS_PER_DAY: u64 = 86_400;
+    const SECS_PER_MONTH: u64 = 30 * SECS_PER_DAY;
+
+    let months = total_secs / SECS_PER_MONTH;
+    let rem = total_secs % SECS_PER_MONTH;
+    let days = rem / SECS_PER_DAY;
+    let rem = rem % SECS_PER_DAY;
+    let hours = rem / SECS_PER_HOUR;
+    let rem = rem % SECS_PER_HOUR;
+    let mins = rem / SECS_PER_MIN;
+    let secs = rem % SECS_PER_MIN;
+
+    let (mo_lbl, d_lbl) = match locale {
+        Locale::En => ("mo", "d"),
+        Locale::Fr => ("mois", "j"),
+    };
+
+    let mut parts = Vec::with_capacity(5);
+    if months > 0 {
+        parts.push(format!("{months}{mo_lbl}"));
+    }
+    if months > 0 || days > 0 {
+        parts.push(format!("{days}{d_lbl}"));
+    }
+    if months > 0 || days > 0 || hours > 0 {
+        parts.push(format!("{hours:02}h"));
+    }
+    if months > 0 || days > 0 || hours > 0 || mins > 0 {
+        parts.push(format!("{mins:02}m"));
+    }
+    parts.push(format!("{secs:02}s"));
+    parts.join(" ")
+}
+
 /// Live timing snapshot domain model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveTimingSnapshot {
@@ -502,6 +620,10 @@ pub struct LiveTimingSnapshot {
     pub flag_emoji: Option<String>,
     /// Official circuit layout image URL when present.
     pub circuit_asset_url: Option<String>,
+    /// Structured track weather enriched best-effort from Results API sessions when published.
+    pub weather: Option<TrackWeather>,
+    /// Next scheduled track session (all categories) or next upcoming event with countdown timestamp.
+    pub next_up: Option<UpcomingSchedule>,
     /// Ordered rider rows.
     pub riders: Vec<LiveRiderRow>,
 }

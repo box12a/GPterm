@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#013] Lock Live tab, add smart Standby polling, Next countdown, Live weather, contextual footer, emoji flags toggle, and HTTP 424 standings handling
+
+- **Timestamp (UTC)**: 2026-12-02T11:58:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-smart-live-and-ux-polish`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#013`
+
+### Summary
+Locked Live tab season/category with contextual per-tab footer (`[ Prev Season  ] Next Season`), added smart Standby live polling (active only during live sessions or T-2 min window), cross-category Next session/event + ticking countdown (`format_countdown` omitting leading zero units), best-effort Live `TrackWeather` enrichment, default emoji flags + `--ascii-flags`, cleared stale standings on sub-tab/error transitions, handled HTTP `424` gracefully as empty standings, and simplified derived standings note.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{config/mod.rs,domain/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-tui/{Cargo.toml,src/app.rs,src/views/{mod,live,standings,calendar,riders,help}.rs}`, `crates/gpterm/src/{cli,runner}.rs`, tests, `docs/tui-guide.md`, `.agents/context/api-reference.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (43 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#012] Fix TUI rendering glitches: ISO tags, clear redraw, ellipsis truncation, sub-tab underline, circuit alpha compositing, and contextual Starting Grid
 
 - **Timestamp (UTC)**: 2026-12-02T11:25:00Z
@@ -208,27 +230,3 @@ Implemented UI-agnostic `gpterm-core` with multi-era `WeekendFormat` detection (
 
 ### Known Issues & Follow-ups
 - Next: `feat/cli-commands-and-formatters` from `develop` to implement the `gpterm` CLI and table/JSON/CSV formatters.
-
----
-
-## [2026-12#003] Implement gpterm-api Pulselive HTTP client, real fixtures, and wiremock tests
-
-- **Timestamp (UTC)**: 2026-12-01T19:25:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/api-pulselive-client`
-- **Scope**: `api`
-- **Commit**: Linked via `Journal-Ref: 2026-12#003`
-
-### Summary
-Verified `api.motogp.pulselive.com/motogp/v1` live, recorded 16 real JSON fixtures (+ synthetic 2027 weekend sessions), updated `.agents/context/api-reference.md`, and implemented `gpterm-api` (`reqwest` + `rustls`, backoff retries, `ETag` 304 support, binary asset downloads, mockable `MotoGpClient` trait, and defensive DTOs for Results, Broadcast, and Timing Gateway).
-
-### Files Changed
-- `[MOD]` `Cargo.toml`, `.agents/context/api-reference.md`, `crates/gpterm-api/src/lib.rs`
-- `[NEW]` `crates/gpterm-api/src/{error,types,client}.rs`, `endpoints/*.rs`, `models/*.rs`
-- `[NEW]` `crates/gpterm-api/tests/fixtures/*.json` (17 fixtures), `tests/{deserialization,http_client,live_smoke}.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (15 passed, 1 ignored), `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --offline` -> PASS
-
-### Known Issues & Follow-ups
-- Next: Stage 3 / Milestone 2 (`gpterm-core` domain, `WeekendFormat`, disk cache, i18n EN/FR, and `gpterm` CLI `--cli` stdout mode) branched from `develop`.

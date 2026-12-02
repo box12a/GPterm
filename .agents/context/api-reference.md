@@ -103,3 +103,6 @@
 11. **Test Classification `fastest_lap` & Internal Race Status Codes (2026-12-01)**:
    - On `GET /results/session/{id}/classification?test=true`, the best lap time is emitted under `"fastest_lap": "01:29.834"` (empty string `""` for `NC` riders) instead of `best_lap.time`.
    - Race classifications emit internal status codes (`"INSTND"` = classified, `"OUTSTND"` / `"NOTFINISHFIRST"` = `DNF`) and `average_speed` in **km/h** (mean race speed, whereas practice/qualifying emit `top_speed` trap speed in km/h).
+
+12. **HTTP `424 Failed Dependency` on Unpublished Standings (2026-12-02)**:
+    - `GET /results/standings` (and `/results/standings/bmwaward`) returns HTTP `424` when a season/category has no published standings yet (e.g., upcoming or pre-season schedules). `gpterm-core` treats `424` and `404` on standings endpoints cleanly as empty standings.

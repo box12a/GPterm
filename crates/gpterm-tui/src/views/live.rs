@@ -1,7 +1,10 @@
 //! Live Timing Tower view (`Tab::Live`) with official 24-bit MotoGP rider/team badges,
-//! live status/auto-refresh header, width-safe ISO country tags, and adaptive circuit/rider panel.
+//! smart live/standby polling indicator, live `TrackWeather` enrichment, upcoming session/event
+//! countdown, and adaptive circuit/rider panel.
 
-use gpterm_core::TextKey;
+use std::fmt::Write as _;
+
+use gpterm_core::{TextKey, UpcomingSchedule, format_countdown};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -9,8 +12,8 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap};
 
 use crate::app::TuiApp;
 use crate::views::{
-    TABLE_COL_SPACING, format_country_tag, render_image_box, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis,
+    TABLE_COL_SPACING, format_country_prefix, render_image_box, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -45,9 +48,10 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         return;
     };
 
+    let banner_height = if snapshot.next_up.is_some() { 4 } else { 3 };
     let layout = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(5)])
+        .constraints([Constraint::Length(banner_height), Constraint::Min(5)])
         .split(area);
 
     render_live_banner(frame, layout[0], app, &snapshot);
@@ -121,37 +125,87 @@ fn render_live_banner(
             theme.muted(),
         )
     };
-    let tag = format_country_tag(snapshot.country_iso.as_deref());
-    let auto_status = if app.auto_refresh {
+    let flag = format_country_prefix(
+        app.emoji_flags,
+        snapshot.flag_emoji.as_deref(),
+        snapshot.country_iso.as_deref(),
+    );
+    let auto_status = if !app.auto_refresh {
+        locale.t(TextKey::StatusAutoRefreshOff)
+    } else if app.is_live_polling_active() {
         locale.t(TextKey::StatusAutoRefreshOn)
     } else {
-        locale.t(TextKey::StatusAutoRefreshOff)
+        locale.t(TextKey::StatusStandby)
     };
     let rem = snapshot
         .remaining
         .as_deref()
+        .filter(|r| !r.is_empty() && *r != "0")
         .map_or_else(String::new, |r| format!(" • {r}"));
 
-    let banner = Paragraph::new(Line::from(vec![
+    let mut lines = vec![Line::from(vec![
         Span::raw(" "),
         badge_span,
         Span::raw(format!(
-            " {tag}{} — {} ({}) • {}{rem}  ",
+            " {flag}{} — {} ({}) • {}{rem}  ",
             snapshot.event_name,
             snapshot.session_shortname,
             snapshot.category,
             snapshot.circuit_name
         )),
         Span::styled(format!("[{auto_status}]"), theme.muted()),
-    ]))
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(theme.border())
-            .style(theme.base()),
-    )
-    .style(theme.base());
+    ])];
+
+    if let Some(next) = &snapshot.next_up {
+        let compact = format_upcoming_banner_line(app, next);
+        let max_w = area.width.saturating_sub(4);
+        lines.push(Line::from(Span::styled(
+            format!(" {}", truncate_with_ellipsis(&compact, max_w)),
+            theme.cutoff_line(),
+        )));
+    }
+
+    let banner = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base()),
+        )
+        .style(theme.base());
     frame.render_widget(banner, area);
+}
+
+fn format_upcoming_banner_line(app: &TuiApp, next: &UpcomingSchedule) -> String {
+    let locale = app.locale;
+    let label = if next.is_next_event {
+        locale.t(TextKey::LabelNextEvent)
+    } else {
+        locale.t(TextKey::LabelNext)
+    };
+
+    let mut target = Vec::new();
+    if next.is_next_event && !next.event_name.is_empty() {
+        target.push(next.event_name.clone());
+    }
+    let session_part = match (&next.category_name, &next.session_label) {
+        (Some(cat), Some(sess)) => Some(format!("{cat} {sess}")),
+        (None, Some(sess)) => Some(sess.clone()),
+        (Some(cat), None) => Some(cat.clone()),
+        (None, None) => None,
+    };
+    if let Some(part) = session_part {
+        target.push(part);
+    }
+
+    let mut summary = format!("{label}: {}", target.join(" — "));
+    if let Some(local_start) = next.formatted_local_start() {
+        let _ = write!(summary, " ({local_start})");
+    }
+    if let Some(secs) = next.seconds_until_start(app.current_utc()) {
+        let _ = write!(summary, " • {}", format_countdown(secs, locale));
+    }
+    summary
 }
 
 fn build_live_row(
@@ -168,9 +222,13 @@ fn build_live_row(
         format!(" {:>2} ", rider.rider_number),
         theme.official_badge(rider.color),
     );
-    let tag = format_country_tag(rider.nation.as_deref());
+    let flag = format_country_prefix(
+        app.emoji_flags,
+        rider.flag_emoji.as_deref(),
+        rider.nation.as_deref(),
+    );
     let rider_w = col_widths.get(2).copied().unwrap_or(22).saturating_sub(1);
-    let rider_text = truncate_with_ellipsis(&format!("{tag}{}", rider.rider_name), rider_w);
+    let rider_text = truncate_with_ellipsis(&format!("{flag}{}", rider.rider_name), rider_w);
     let rider_line = Line::from(vec![
         Span::styled("▎", theme.official_accent(rider.color)),
         Span::raw(rider_text),
@@ -230,61 +288,10 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
 
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(48), Constraint::Percentage(52)])
+        .constraints([Constraint::Percentage(36), Constraint::Percentage(64)])
         .split(inner);
 
-    let (asset_url, circuit_caption, info_lines) = if let Some(snapshot) = &app.live {
-        let idx = app.live_table.selected().unwrap_or(0);
-        let mut lines = vec![
-            Line::from(Span::styled(
-                snapshot.event_name.clone(),
-                theme.brand_title(),
-            )),
-            Line::from(Span::styled(snapshot.circuit_name.clone(), theme.muted())),
-        ];
-        if let Some(date) = &snapshot.date_formatted {
-            lines.push(Line::from(Span::styled(date.clone(), theme.muted())));
-        }
-        lines.push(Line::default());
-
-        if let Some(rider) = snapshot.riders.get(idx) {
-            let badge = Span::styled(
-                format!(" #{} ", rider.rider_number),
-                theme.official_badge(rider.color),
-            );
-            let tag = format_country_tag(rider.nation.as_deref());
-            lines.push(Line::from(vec![
-                badge,
-                Span::raw(format!(" {tag}{}", rider.rider_name)),
-            ]));
-            if let Some(team) = &rider.team_name {
-                lines.push(Line::from(format!("  {team}")));
-            }
-            if let Some(bike) = &rider.bike_name {
-                lines.push(Line::from(Span::styled(format!("  {bike}"), theme.muted())));
-            }
-            if let Some(best) = &rider.best_lap {
-                lines.push(Line::from(format!("  Best: {best}")));
-            }
-            if let Some(last) = &rider.last_lap {
-                lines.push(Line::from(format!("  Last: {last}")));
-            }
-            if let Some(gap) = &rider.gap_prev {
-                lines.push(Line::from(format!("  Gap prev: {gap}")));
-            }
-        }
-        (
-            snapshot.circuit_asset_url.clone(),
-            snapshot.circuit_name.clone(),
-            lines,
-        )
-    } else {
-        (
-            None,
-            locale.t(TextKey::TitleLiveTiming).to_owned(),
-            vec![Line::from(locale.t(TextKey::MsgNoData))],
-        )
-    };
+    let (asset_url, circuit_caption, info_lines) = build_live_side_content(app);
 
     render_image_box(
         frame,
@@ -298,4 +305,97 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .style(theme.base())
         .wrap(Wrap { trim: true });
     frame.render_widget(details, sections[1]);
+}
+
+fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'static>>) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let Some(snapshot) = &app.live else {
+        return (
+            None,
+            locale.t(TextKey::TitleLiveTiming).to_owned(),
+            vec![Line::from(locale.t(TextKey::MsgNoData))],
+        );
+    };
+
+    let mut lines = vec![
+        Line::from(Span::styled(
+            snapshot.event_name.clone(),
+            theme.brand_title(),
+        )),
+        Line::from(Span::styled(snapshot.circuit_name.clone(), theme.muted())),
+    ];
+
+    if let Some(weather) = snapshot.weather.as_ref().filter(|w| !w.is_empty()) {
+        lines.push(Line::default());
+        lines.extend(weather_detail_lines(app, weather));
+    }
+
+    if let Some(next) = &snapshot.next_up {
+        lines.push(Line::default());
+        let heading = if next.is_next_event {
+            locale.t(TextKey::LabelNextEvent)
+        } else {
+            locale.t(TextKey::LabelNext)
+        };
+        lines.push(Line::from(Span::styled(heading, theme.table_header())));
+        if next.is_next_event && !next.event_name.is_empty() {
+            lines.push(Line::from(format!("  {}", next.event_name)));
+        }
+        let session_desc = match (&next.category_name, &next.session_label) {
+            (Some(cat), Some(sess)) => Some(format!("  {cat} — {sess}")),
+            (None, Some(sess)) => Some(format!("  {sess}")),
+            (Some(cat), None) => Some(format!("  {cat}")),
+            (None, None) => None,
+        };
+        if let Some(desc) = session_desc {
+            lines.push(Line::from(desc));
+        }
+        if let Some(local_start) = next.formatted_local_start() {
+            lines.push(Line::from(Span::styled(
+                format!("  {local_start}"),
+                theme.muted(),
+            )));
+        }
+        if let Some(secs) = next.seconds_until_start(app.current_utc()) {
+            lines.push(Line::from(Span::styled(
+                format!("  {}", format_countdown(secs, locale)),
+                theme.cutoff_line(),
+            )));
+        }
+    }
+
+    let idx = app.live_table.selected().unwrap_or(0);
+    if let Some(rider) = snapshot.riders.get(idx) {
+        lines.push(Line::default());
+        let badge = Span::styled(
+            format!(" #{} ", rider.rider_number),
+            theme.official_badge(rider.color),
+        );
+        let flag = format_country_prefix(
+            app.emoji_flags,
+            rider.flag_emoji.as_deref(),
+            rider.nation.as_deref(),
+        );
+        lines.push(Line::from(vec![
+            badge,
+            Span::raw(format!(" {flag}{}", rider.rider_name)),
+        ]));
+        if let Some(team) = &rider.team_name {
+            lines.push(Line::from(format!("  {team}")));
+        }
+        if let Some(best) = &rider.best_lap {
+            lines.push(Line::from(format!("  Best: {best}")));
+        }
+        if let Some(last) = &rider.last_lap {
+            lines.push(Line::from(format!("  Last: {last}")));
+        }
+    }
+
+    (
+        snapshot.circuit_asset_url.clone(),
+        snapshot.circuit_name.clone(),
+        lines,
+    )
 }

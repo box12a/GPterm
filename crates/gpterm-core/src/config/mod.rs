@@ -25,6 +25,8 @@ pub struct AppConfig {
     pub show_images: bool,
     /// Whether to emit ANSI official colors when writing to a TTY.
     pub enable_colors: bool,
+    /// Whether to render Unicode flag emojis in the TUI (set `false` or pass `--ascii-flags` for `[ES]` ASCII tags).
+    pub emoji_flags: bool,
     /// Optional override for the MotoGP Pulselive API base URL.
     pub api_base_url: Option<String>,
 }
@@ -38,6 +40,7 @@ impl Default for AppConfig {
             live_poll_interval_ms: 3_000,
             show_images: true,
             enable_colors: true,
+            emoji_flags: true,
             api_base_url: None,
         }
     }

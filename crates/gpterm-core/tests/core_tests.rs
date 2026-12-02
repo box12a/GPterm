@@ -641,3 +641,108 @@ async fn caches_binary_visual_assets_with_etag_304_and_populates_track_weather()
         .expect("offline cached asset");
     assert_eq!(offline.bytes, b"<svg></svg>");
 }
+
+#[test]
+fn formats_countdown_omitting_leading_zero_units_and_selects_next_upcoming_session() {
+    use chrono::{TimeZone, Utc};
+    use gpterm_api::models::broadcast::{
+        BroadcastCategoryDto, BroadcastEventDto, EventBroadcastSlotDto,
+    };
+    use gpterm_core::{
+        Locale, UpcomingSchedule, format_countdown, select_next_upcoming_from_broadcast_events,
+    };
+
+    // Omitting leading zero units (EN & FR)
+    assert_eq!(format_countdown(45, Locale::En), "45s");
+    assert_eq!(format_countdown(3 * 60 + 8, Locale::En), "03m 08s");
+    assert_eq!(
+        format_countdown(4 * 3600 + 12 * 60 + 5, Locale::Fr),
+        "04h 12m 05s"
+    );
+    assert_eq!(
+        format_countdown(2 * 86_400 + 5 * 3600 + 3 * 60 + 9, Locale::Fr),
+        "2j 05h 03m 09s"
+    );
+    assert_eq!(
+        format_countdown(30 * 86_400 + 2 * 86_400 + 10, Locale::En),
+        "1mo 2d 00h 00m 10s"
+    );
+
+    let now = Utc
+        .with_ymd_and_hms(2026, 12, 2, 12, 0, 0)
+        .single()
+        .expect("valid utc");
+
+    // 1. Next session in the same event across categories (picks Moto3 FP1 over later MotoGP FP1)
+    let events = vec![BroadcastEventDto {
+        name: Some("PT Grand Prix of Thailand".to_owned()),
+        shortname: Some("THA".to_owned()),
+        date_start: Some("2026-12-02T09:00:00+00:00".to_owned()),
+        broadcasts: vec![
+            EventBroadcastSlotDto {
+                shortname: Some("PRESS".to_owned()),
+                slot_type: Some("MEDIA".to_owned()),
+                kind: Some("PRESS".to_owned()),
+                date_start: Some("2026-12-02T12:15:00+00:00".to_owned()),
+                ..EventBroadcastSlotDto::default()
+            },
+            EventBroadcastSlotDto {
+                shortname: Some("FP1".to_owned()),
+                slot_type: Some("SPORT".to_owned()),
+                date_start: Some("2026-12-02T14:00:00+00:00".to_owned()),
+                date_end: Some("2026-12-02T14:45:00+00:00".to_owned()),
+                category: Some(BroadcastCategoryDto {
+                    name: Some("MotoGP".to_owned()),
+                    ..BroadcastCategoryDto::default()
+                }),
+                ..EventBroadcastSlotDto::default()
+            },
+            EventBroadcastSlotDto {
+                shortname: Some("FP1".to_owned()),
+                slot_type: Some("SPORT".to_owned()),
+                date_start: Some("2026-12-02T13:00:00+00:00".to_owned()),
+                date_end: Some("2026-12-02T13:35:00+00:00".to_owned()),
+                category: Some(BroadcastCategoryDto {
+                    name: Some("Moto3".to_owned()),
+                    ..BroadcastCategoryDto::default()
+                }),
+                ..EventBroadcastSlotDto::default()
+            },
+        ],
+        ..BroadcastEventDto::default()
+    }];
+
+    let next_same = select_next_upcoming_from_broadcast_events(&events, Some("THA"), now)
+        .expect("next same event slot");
+    assert!(!next_same.is_next_event);
+    assert_eq!(next_same.category_name.as_deref(), Some("Moto3"));
+    assert_eq!(next_same.session_label.as_deref(), Some("FP1"));
+    assert_eq!(next_same.seconds_until_start(now), Some(3600));
+    assert!(!next_same.is_in_live_window(now));
+
+    let t_minus_1m = Utc
+        .with_ymd_and_hms(2026, 12, 2, 12, 59, 0)
+        .single()
+        .expect("valid utc");
+    assert!(next_same.is_in_live_window(t_minus_1m));
+
+    // 2. When event differs from current live event, flags `is_next_event = true`
+    let next_other = select_next_upcoming_from_broadcast_events(&events, Some("VC1"), now)
+        .expect("next different event");
+    assert!(next_other.is_next_event);
+    assert_eq!(next_other.event_name, "PT Grand Prix of Thailand");
+
+    // 3. Date-only fallback when no broadcast slots are published yet
+    let future_only = vec![BroadcastEventDto {
+        name: Some("Qatar Grand Prix".to_owned()),
+        shortname: Some("QAT".to_owned()),
+        date_start: Some("2027-03-05".to_owned()),
+        ..BroadcastEventDto::default()
+    }];
+    let next_ev: UpcomingSchedule =
+        select_next_upcoming_from_broadcast_events(&future_only, Some("VC1"), now)
+            .expect("future event");
+    assert!(next_ev.is_next_event);
+    assert_eq!(next_ev.session_label, None);
+    assert!(next_ev.seconds_until_start(now).is_some());
+}

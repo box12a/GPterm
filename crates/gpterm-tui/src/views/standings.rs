@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Tabs, Wrap};
 
 use crate::app::{StandingsData, TuiApp};
 use crate::views::{
-    TABLE_COL_SPACING, format_country_tag, resolve_table_col_widths, split_main_and_side,
+    TABLE_COL_SPACING, format_country_prefix, resolve_table_col_widths, split_main_and_side,
     truncate_with_ellipsis,
 };
 
@@ -98,12 +98,85 @@ fn render_standings_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     };
 
     match data {
+        StandingsData::Riders(standings) if standings.rows.is_empty() => {
+            render_empty_standings(
+                frame,
+                area,
+                app,
+                format!(
+                    " {} — {} ({}) ",
+                    locale.t(TextKey::TitleRidersStandings),
+                    standings.category_name,
+                    standings.season_year
+                ),
+            );
+        }
+        StandingsData::BmwAward(standings) if standings.rows.is_empty() => {
+            render_empty_standings(
+                frame,
+                area,
+                app,
+                format!(
+                    " {} ({}) ",
+                    locale.t(TextKey::TitleBmwAward),
+                    standings.season_year
+                ),
+            );
+        }
+        StandingsData::Teams(group) if group.rows.is_empty() => {
+            render_empty_standings(
+                frame,
+                area,
+                app,
+                format!(
+                    " {} — {} ({}) ",
+                    locale.t(TextKey::TitleTeamsStandings),
+                    group.category_name,
+                    group.season_year
+                ),
+            );
+        }
+        StandingsData::Constructors(group) if group.rows.is_empty() => {
+            render_empty_standings(
+                frame,
+                area,
+                app,
+                format!(
+                    " {} — {} ({}) ",
+                    locale.t(TextKey::TitleConstructorsStandings),
+                    group.category_name,
+                    group.season_year
+                ),
+            );
+        }
         StandingsData::Riders(standings) => render_riders_table(frame, area, app, &standings),
         StandingsData::BmwAward(standings) => render_bmw_table(frame, area, app, &standings),
         StandingsData::Teams(group) | StandingsData::Constructors(group) => {
             render_group_table(frame, area, app, &group);
         }
     }
+}
+
+fn render_empty_standings(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, title: String) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let empty = Paragraph::new(vec![
+        Line::default(),
+        Line::from(Span::styled(
+            format!("  {}", locale.t(TextKey::MsgNoStandingsForSeason)),
+            theme.muted(),
+        )),
+    ])
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(theme.border())
+            .style(theme.base())
+            .title(Span::styled(title, theme.brand_title())),
+    )
+    .style(theme.base())
+    .wrap(Wrap { trim: true });
+    frame.render_widget(empty, area);
 }
 
 fn render_riders_table(
@@ -154,7 +227,11 @@ fn render_riders_table(
             let num = r
                 .rider_number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
-            let tag = format_country_tag(r.country_iso.as_deref());
+            let tag = format_country_prefix(
+                app.emoji_flags,
+                r.flag_emoji.as_deref(),
+                r.country_iso.as_deref(),
+            );
             let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.rider_name), rider_w);
             let team_text = truncate_with_ellipsis(r.team_name.as_deref().unwrap_or("-"), team_w);
             Row::new([
@@ -232,7 +309,11 @@ fn render_bmw_table(
             let num = r
                 .rider_number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
-            let tag = format_country_tag(r.country_iso.as_deref());
+            let tag = format_country_prefix(
+                app.emoji_flags,
+                r.flag_emoji.as_deref(),
+                r.country_iso.as_deref(),
+            );
             let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.rider_name), rider_w);
             Row::new([
                 Cell::from(format!("{:>2}", r.position)),
@@ -382,7 +463,11 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
                     format!(" #{} ", r.rider_number.unwrap_or(0)),
                     theme.official_badge(r.color),
                 );
-                let tag = format_country_tag(r.country_iso.as_deref());
+                let tag = format_country_prefix(
+                    app.emoji_flags,
+                    r.flag_emoji.as_deref(),
+                    r.country_iso.as_deref(),
+                );
                 lines.push(Line::from(vec![
                     badge,
                     Span::raw(format!(" {tag}{}", r.rider_name)),
@@ -422,7 +507,11 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
                     format!(" #{} ", r.rider_number.unwrap_or(0)),
                     theme.official_badge(r.color),
                 );
-                let tag = format_country_tag(r.country_iso.as_deref());
+                let tag = format_country_prefix(
+                    app.emoji_flags,
+                    r.flag_emoji.as_deref(),
+                    r.country_iso.as_deref(),
+                );
                 lines.push(Line::from(vec![
                     badge,
                     Span::raw(format!(" {tag}{}", r.rider_name)),
@@ -439,31 +528,42 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
             }
         }
         Some(StandingsData::Teams(g) | StandingsData::Constructors(g)) => {
-            if let Some(r) = g.rows.get(idx) {
-                lines.push(Line::from(vec![
-                    Span::styled("██ ", theme.official_accent(r.color)),
-                    Span::styled(r.name.clone(), theme.brand_title()),
-                ]));
-                if let Some(sub) = &r.subtitle {
-                    lines.push(Line::from(format!("  {sub}")));
-                }
-                lines.push(Line::from(format!(
-                    "  {}: {}",
-                    locale.t(TextKey::ColPoints),
-                    format_points(r.points)
-                )));
-            }
-            if g.is_derived {
-                lines.push(Line::default());
-                lines.push(Line::from(Span::styled(
-                    locale.t(TextKey::NoteDerivedStandings),
-                    theme.muted(),
-                )));
-            }
+            append_group_side_lines(&mut lines, app, g, idx);
         }
         None => lines.push(Line::from(locale.t(TextKey::MsgNoData))),
     }
     lines
+}
+
+fn append_group_side_lines(
+    lines: &mut Vec<Line<'static>>,
+    app: &TuiApp,
+    g: &gpterm_core::domain::GroupStandings,
+    idx: usize,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+    if let Some(r) = g.rows.get(idx) {
+        lines.push(Line::from(vec![
+            Span::styled("██ ", theme.official_accent(r.color)),
+            Span::styled(r.name.clone(), theme.brand_title()),
+        ]));
+        if let Some(sub) = &r.subtitle {
+            lines.push(Line::from(format!("  {sub}")));
+        }
+        lines.push(Line::from(format!(
+            "  {}: {}",
+            locale.t(TextKey::ColPoints),
+            format_points(r.points)
+        )));
+    }
+    if g.is_derived {
+        lines.push(Line::default());
+        lines.push(Line::from(Span::styled(
+            locale.t(TextKey::NoteDerivedStandings),
+            theme.muted(),
+        )));
+    }
 }
 
 fn format_points(points: f64) -> String {

@@ -35,7 +35,7 @@ Pass `--cli`, `--json`, or `--format table|json|csv` (or pipe stdout to another 
 
 | Key | Tab | Highlights |
 | :--- | :--- | :--- |
-| `1` | **Live** | Live Timing Tower (`LIVE`/`FINISHED`/`PIT`/`NC` badges), auto-refresh polling, official 24-bit team colors, circuit layout & highlighted rider panel |
+| `1` | **Live** | Locked to the active/latest session (`LIVE`/`FINISHED`/`PIT`/`NC`), smart standby polling (active only during live sessions or T-2 min before start), **Next Session / Next Event** banner & live countdown across all categories, enriched **Track Weather**, and official circuit map |
 | `2` | **Standings** | Sub-tabs (`←`/`→` or `h`/`l`): **Riders**, **BMW M Award**, **Teams**, and **Constructors** (with official color swatches and derived standings notices) |
 | `3` | **Calendar** | Season calendar (`t` toggles official tests) → `Enter` into **Grand Prix Weekend** (auto-detected multi-era format incl. 2027+, sessions, starting grid, circuit map, **Track Weather**) → `Enter` into **Session Classification** (qualifying cutoffs like `Top 10 → Q2` / `Top 12 → Q2`, `AVG KM/H` vs `TOP KM/H`, normalized `DNF` status, **Track Weather**) |
 | `4` | **Riders** | Official riders roster with nationalities, racing number badges, official hex colors, and portrait panel |
@@ -56,11 +56,12 @@ Mouse capture is intentionally **disabled by default** so native terminal text s
 | `←` / `→` or `h` / `l` | Switch Standings sub-tabs (`Riders`, `BMW M Award`, `Teams`, `Constructors`) |
 | `Enter` | Drill down (`Calendar` → `Grand Prix Weekend` → `Session Classification`) |
 | `Esc` / `Backspace` | Navigate back one level (`Session` → `Event` → `Calendar`) |
-| `[` / `]` | Switch to older / newer season |
-| `c` | Cycle championship category (`MotoGP`, `Moto2`, `Moto3`, ...) |
+| `[` | Switch to previous (older) season *(Standings, Calendar, Riders, Teams)* |
+| `]` | Switch to next (newer) season *(Standings, Calendar, Riders, Teams)* |
+| `c` | Cycle championship category *(Standings, Event, Session, Riders, Teams)* |
 | `t` | Toggle official pre-season / post-season tests on Calendar |
 | `r` | Force immediate data refresh |
-| `Space` | Pause / resume Live Timing auto-refresh |
+| `Space` | Pause / resume Live Timing smart auto-refresh *(Live tab only)* |
 | `L` | Switch interface language live between **English (`en`)** and **French (`fr`)** |
 | `?` | Toggle the centered keyboard shortcuts help overlay |
 | `q` / `Ctrl+C` | Quit GPterm and restore the terminal cleanly |
@@ -80,5 +81,6 @@ Whenever the MotoGP Pulselive API provides session weather conditions (`track`, 
 
 - **Transparent Terminal Background**: GPterm renders with `Color::Reset` backgrounds so your terminal's native theme and transparency are preserved.
 - **Official 24-bit TrueColor**: Team and rider badges use the exact hex colors published by MotoGP, automatically falling back to xterm 256-color palettes when TrueColor is unavailable, or monochrome when `--no-color` or `NO_COLOR` is set.
-- **PNG/JPG & Pure-Rust SVG Images**: Official circuit maps (often `.svg`), rider portraits (`.png`/`.jpg`), and team banners are downloaded through the ETag-backed disk cache (`cache_dir/assets/`), rasterized/decoded off the UI thread (`resvg` + `image`), and displayed via `ratatui-image` using **Kitty**, **Sixel**, **iTerm2**, or **Halfblocks** fallback.
+- **PNG/JPG & Pure-Rust SVG Images**: Official circuit maps (`info.svg` preferred over `simple.png`), rider portraits (`.png`/`.jpg`), and team banners are downloaded through the ETag-backed disk cache (`cache_dir/assets/`), rasterized/decoded off the UI thread (`resvg` + `image` with automatic alpha compositing), and displayed via `ratatui-image` using **Kitty**, **Sixel**, **iTerm2**, or **Halfblocks** fallback.
 - Pass `--no-images` (or set `show_images = false` in `config.toml`) to disable image rendering cleanly.
+- Pass `--ascii-flags` (or set `emoji_flags = false` in `config.toml`) if your terminal font does not include Unicode flag emojis and you prefer fixed-width `[ES]` / `[FR]` ISO codes.

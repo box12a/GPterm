@@ -46,6 +46,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub no_images: bool,
 
+    /// Render ASCII ISO country codes (`[ES]`, `[FR]`) instead of Unicode flag emojis in the TUI.
+    #[arg(long, global = true)]
+    pub ascii_flags: bool,
+
     /// Target subcommand (omitting launches the default dashboard/live view).
     #[command(subcommand)]
     pub command: Option<Command>,
