@@ -8,7 +8,9 @@ pub mod riders;
 pub mod standings;
 pub mod teams;
 
-use gpterm_core::{Locale, RgbColor, TextKey, TrackWeather, country_iso2, flag_emoji_from_iso};
+use gpterm_core::{
+    DualTimeDisplay, Locale, RgbColor, TextKey, TrackWeather, country_iso2, flag_emoji_from_iso,
+};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -418,6 +420,30 @@ pub fn render_circuit_with_legend(
     ]))
     .style(theme.base());
     frame.render_widget(legend, chunks[1]);
+}
+
+/// Builds localized client + circuit local time detail lines for `Details & Visuals` panels,
+/// automatically omitting the circuit line when both share the same UTC offset.
+pub fn dual_time_detail_lines(app: &TuiApp, dual: &DualTimeDisplay) -> Vec<Line<'static>> {
+    let locale = app.locale;
+    let theme = app.theme;
+    let mut lines = vec![Line::from(vec![
+        Span::styled(
+            format!("  {}: ", locale.t(TextKey::LabelClientTime)),
+            theme.muted(),
+        ),
+        Span::raw(format!("{} ({})", dual.client_time, dual.client_utc_offset)),
+    ])];
+    if !dual.same_offset {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {}: ", locale.t(TextKey::LabelTrackTime)),
+                theme.muted(),
+            ),
+            Span::raw(format!("{} ({})", dual.track_time, dual.track_utc_offset)),
+        ]));
+    }
+    lines
 }
 
 /// Builds localized styled lines for a structured [`TrackWeather`] card.

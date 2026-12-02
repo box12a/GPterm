@@ -12,8 +12,9 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, 
 
 use crate::app::{CalendarDrill, TuiApp};
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, format_weather_compact, render_circuit_with_legend,
-    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix, format_weather_compact,
+    render_circuit_with_legend, resolve_table_col_widths, split_main_and_side,
+    truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -469,6 +470,14 @@ fn render_event_side_panel(
         });
 
     let mut lines = Vec::new();
+    if let Some(dual) = selected_session.and_then(|s| s.dual_start_time_at(app.current_utc())) {
+        lines.push(Line::from(Span::styled(
+            locale.t(TextKey::LabelSessionSchedule),
+            theme.table_header(),
+        )));
+        lines.extend(dual_time_detail_lines(app, &dual));
+        lines.push(Line::default());
+    }
     if let Some(weather) = active_weather {
         lines.extend(weather_detail_lines(app, weather));
         lines.push(Line::default());

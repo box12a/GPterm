@@ -286,6 +286,14 @@ pub enum TextKey {
     TitleLiveInterrupted,
     /// Live table title when a session is delayed.
     TitleLiveDelayed,
+    /// Label for the user's local timezone clock (`Your time` / `Votre heure`).
+    LabelClientTime,
+    /// Label for the circuit's local timezone clock (`Track time` / `Heure circuit`).
+    LabelTrackTime,
+    /// Short suffix for compact circuit-time banner display (`track` / `circuit`).
+    SuffixTrackShort,
+    /// Section heading for session schedule timestamps in Calendar Event details (`Schedule` / `Horaire`).
+    LabelSessionSchedule,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -540,5 +548,13 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::TitleLiveInterrupted) => "Chronométrage — Interrompue",
         (Locale::En, TextKey::TitleLiveDelayed) => "Live Timing — Delayed",
         (Locale::Fr, TextKey::TitleLiveDelayed) => "Chronométrage — Retardée",
+        (Locale::En, TextKey::LabelClientTime) => "Your time",
+        (Locale::Fr, TextKey::LabelClientTime) => "Votre heure",
+        (Locale::En, TextKey::LabelTrackTime) => "Track time",
+        (Locale::Fr, TextKey::LabelTrackTime) => "Heure circuit",
+        (Locale::En, TextKey::SuffixTrackShort) => "track",
+        (Locale::Fr, TextKey::SuffixTrackShort) => "circuit",
+        (Locale::En, TextKey::LabelSessionSchedule) => "Schedule",
+        (Locale::Fr, TextKey::LabelSessionSchedule) => "Horaire",
     }
 }

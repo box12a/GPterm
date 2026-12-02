@@ -2,7 +2,7 @@
 
 pub mod format;
 
-use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, Local, NaiveDate, NaiveTime, TimeZone, Utc};
 use gpterm_api::{
     CategoryUuid, EventUuid, RiderUuid, SeasonUuid, SeasonYear, SessionKind, SessionUuid, TeamUuid,
 };
@@ -155,8 +155,11 @@ pub struct SessionSummary {
     pub kind: SessionKind,
     /// Session status.
     pub status: Option<String>,
-    /// ISO-8601 session timestamp.
+    /// ISO-8601 session timestamp from Results API (note: Pulselive mislabels track local time with `+00:00`).
     pub date: Option<String>,
+    /// True timezone-aware ISO-8601 session start timestamp enriched from Broadcast `/events/{id}` (`broadcasts[].date_start`).
+    #[serde(default)]
+    pub broadcast_start_iso: Option<String>,
     /// Compact track/weather summary (e.g., `"Dry / Clear (36º)"`).
     pub conditions: Option<String>,
     /// Structured weather & track temperature snapshot when provided by the API.
@@ -165,6 +168,14 @@ pub struct SessionSummary {
     pub qualifying_cutoff: Option<QualifyingCutoff>,
     /// Which starting grid this session sets, if it is a qualifying session.
     pub grid_target: Option<GridTarget>,
+}
+
+impl SessionSummary {
+    /// Returns both the client's local time and the circuit's local time when enriched from
+    /// Broadcast schedule metadata (`broadcast_start_iso`).
+    pub fn dual_start_time_at(&self, now: DateTime<Utc>) -> Option<DualTimeDisplay> {
+        format_dual_time_at(self.broadcast_start_iso.as_deref()?, now)
+    }
 }
 
 /// Starting grid row for an event.
@@ -553,8 +564,102 @@ pub struct UpcomingSchedule {
     pub end_iso: Option<String>,
 }
 
+/// Dual-timezone 24h (`HHhMM`) presentation showing both the user's local time and the circuit's local time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DualTimeDisplay {
+    /// Session start formatted in the client's local timezone (e.g., `"29/01/2027 01h00"`).
+    pub client_time: String,
+    /// Client UTC offset label (e.g., `"UTC+1"`, `"UTC-5"`, `"UTC+5:30"`).
+    pub client_utc_offset: String,
+    /// Session start formatted in the circuit's local timezone (e.g., `"29/01/2027 08h00"`).
+    pub track_time: String,
+    /// Compact circuit clock for banner display (`"08h00"` when on the same calendar date as client,
+    /// or full date + clock when crossing midnight).
+    pub track_clock_short: String,
+    /// Circuit UTC offset label (e.g., `"UTC+8"`, `"UTC+7"`).
+    pub track_utc_offset: String,
+    /// `true` when the client and circuit share the exact same UTC offset (no duplicate display needed).
+    pub same_offset: bool,
+}
+
+impl DualTimeDisplay {
+    /// Formats a compact single-line string for banners (`"29/01/2027 01h00 • 08h00 circuit"`),
+    /// omitting the track time when client and circuit share the same UTC offset.
+    pub fn compact_banner(&self, track_suffix: &str) -> String {
+        if self.same_offset {
+            self.client_time.clone()
+        } else {
+            format!(
+                "{} • {} {track_suffix}",
+                self.client_time, self.track_clock_short
+            )
+        }
+    }
+}
+
+/// Parses an ISO-8601 timestamp with explicit numeric offset (both RFC 3339 `+07:00`/`Z`
+/// and Pulselive Broadcast `+0700` without a colon) preserving its original [`FixedOffset`].
+pub fn parse_iso_fixed_offset(raw: &str) -> Option<DateTime<FixedOffset>> {
+    let trimmed = raw.trim();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Some(dt);
+    }
+    if let Ok(dt) = DateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S%z") {
+        return Some(dt);
+    }
+    DateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S%.f%z").ok()
+}
+
+/// Formats an ISO-8601 timestamp with offset into [`DualTimeDisplay`] (client local time + circuit local time)
+/// using 24h `HHhMM` format and automatic `/YYYY` whenever the year differs from `now`.
+pub fn format_dual_time_at(raw_iso: &str, now: DateTime<Utc>) -> Option<DualTimeDisplay> {
+    let track_dt = parse_iso_fixed_offset(raw_iso)?;
+    let client_dt = track_dt.with_timezone(&Local);
+    let ref_year = now.with_timezone(&Local).year();
+
+    let client_offset_secs = client_dt.offset().local_minus_utc();
+    let track_offset_secs = track_dt.offset().local_minus_utc();
+
+    let client_time = format_date_time_24h(client_dt.date_naive(), client_dt.time(), ref_year);
+    let track_time = format_date_time_24h(track_dt.date_naive(), track_dt.time(), ref_year);
+    let track_clock_short = if track_dt.date_naive() == client_dt.date_naive() {
+        track_dt.format("%Hh%M").to_string()
+    } else {
+        track_time.clone()
+    };
+
+    Some(DualTimeDisplay {
+        client_time,
+        client_utc_offset: format_utc_offset(client_offset_secs),
+        track_time,
+        track_clock_short,
+        track_utc_offset: format_utc_offset(track_offset_secs),
+        same_offset: client_offset_secs == track_offset_secs,
+    })
+}
+
+fn format_date_time_24h(date: NaiveDate, time: NaiveTime, reference_year: i32) -> String {
+    if date.year() == reference_year {
+        format!("{} {}", date.format("%d/%m"), time.format("%Hh%M"))
+    } else {
+        format!("{} {}", date.format("%d/%m/%Y"), time.format("%Hh%M"))
+    }
+}
+
+fn format_utc_offset(offset_secs: i32) -> String {
+    let sign = if offset_secs < 0 { '-' } else { '+' };
+    let abs_secs = offset_secs.unsigned_abs();
+    let hours = abs_secs / 3_600;
+    let mins = (abs_secs % 3_600) / 60;
+    if mins == 0 {
+        format!("UTC{sign}{hours}")
+    } else {
+        format!("UTC{sign}{hours}:{mins:02}")
+    }
+}
+
 impl UpcomingSchedule {
-    /// Parses `start_iso` into a UTC [`DateTime`] (handling RFC 3339 or date-only `YYYY-MM-DD`).
+    /// Parses `start_iso` into a UTC [`DateTime`] (handling RFC 3339, `+HHMM`, or date-only `YYYY-MM-DD`).
     pub fn start_utc(&self) -> Option<DateTime<Utc>> {
         parse_iso_to_utc(self.start_iso.as_deref()?)
     }
@@ -585,6 +690,11 @@ impl UpcomingSchedule {
         now >= window_start && now <= window_end
     }
 
+    /// Returns both client local time and circuit local time for `start_iso` when an offset timestamp is available.
+    pub fn dual_start_time_at(&self, now: DateTime<Utc>) -> Option<DualTimeDisplay> {
+        format_dual_time_at(self.start_iso.as_deref()?, now)
+    }
+
     /// Formats `start_iso` in the user's local timezone using unambiguous 24h `HHhMM` format,
     /// automatically appending `/YYYY` whenever the year differs from the current local year
     /// (e.g., `"29/01/2027 01h00"` in 2026, or `"15/03 14h00"` within the same year).
@@ -596,9 +706,13 @@ impl UpcomingSchedule {
     pub fn formatted_local_start_at(&self, now: DateTime<Utc>) -> Option<String> {
         let raw = self.start_iso.as_deref()?.trim();
         let current_year = now.with_timezone(&Local).year();
-        if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
+        if let Some(dt) = parse_iso_fixed_offset(raw) {
             let local = dt.with_timezone(&Local);
-            return Some(format_local_datetime_24h(local, current_year));
+            return Some(format_date_time_24h(
+                local.date_naive(),
+                local.time(),
+                current_year,
+            ));
         }
         if let Ok(date) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
             let fmt = if date.year() == current_year {
@@ -621,25 +735,20 @@ impl UpcomingSchedule {
     /// Deterministic variant of [`Self::formatted_local_resume_time`] evaluated relative to `now`.
     pub fn formatted_local_resume_time_at(&self, now: DateTime<Utc>) -> Option<String> {
         let raw = self.start_iso.as_deref()?.trim();
-        let dt = DateTime::parse_from_rfc3339(raw).ok()?;
+        let dt = parse_iso_fixed_offset(raw)?;
         let resume = dt.with_timezone(&Local) - chrono::Duration::minutes(2);
         let current_year = now.with_timezone(&Local).year();
-        Some(format_local_datetime_24h(resume, current_year))
+        Some(format_date_time_24h(
+            resume.date_naive(),
+            resume.time(),
+            current_year,
+        ))
     }
-}
-
-fn format_local_datetime_24h(local: DateTime<Local>, reference_year: i32) -> String {
-    let fmt = if local.year() == reference_year {
-        "%d/%m %Hh%M"
-    } else {
-        "%d/%m/%Y %Hh%M"
-    };
-    local.format(fmt).to_string()
 }
 
 fn parse_iso_to_utc(raw: &str) -> Option<DateTime<Utc>> {
     let trimmed = raw.trim();
-    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+    if let Some(dt) = parse_iso_fixed_offset(trimmed) {
         return Some(dt.with_timezone(&Utc));
     }
     if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {

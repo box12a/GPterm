@@ -157,6 +157,7 @@ fn sample_event_detail_2027() -> EventDetail {
                 kind: SessionKind::SprintQualifying,
                 status: Some("FINISHED".to_owned()),
                 date: None,
+                broadcast_start_iso: Some("2027-02-27T11:00:00+0700".to_owned()),
                 conditions: Some("Dry / Partly-Cloudy".to_owned()),
                 weather: Some(sample_weather()),
                 qualifying_cutoff: None,
@@ -170,6 +171,7 @@ fn sample_event_detail_2027() -> EventDetail {
                 kind: SessionKind::Qualifying,
                 status: Some("FINISHED".to_owned()),
                 date: None,
+                broadcast_start_iso: Some("2027-02-27T14:50:00+0700".to_owned()),
                 conditions: None,
                 weather: Some(sample_weather()),
                 qualifying_cutoff: Some(QualifyingCutoff {
@@ -234,6 +236,7 @@ fn sample_q1_2027_classification() -> SessionClassification {
             kind: SessionKind::Qualifying,
             status: Some("FINISHED".to_owned()),
             date: None,
+            broadcast_start_iso: Some("2027-02-27T14:50:00+0700".to_owned()),
             conditions: None,
             weather: Some(sample_weather()),
             qualifying_cutoff: Some(QualifyingCutoff {
@@ -662,6 +665,7 @@ fn shows_starting_grid_only_for_race_or_sprint_and_scales_dynamically_with_panel
         kind: SessionKind::Race,
         status: Some("FINISHED".to_owned()),
         date: None,
+        broadcast_start_iso: Some("2027-02-28T15:00:00+0700".to_owned()),
         conditions: None,
         weather: Some(sample_weather()),
         qualifying_cutoff: None,
@@ -691,10 +695,14 @@ fn shows_starting_grid_only_for_race_or_sprint_and_scales_dynamically_with_panel
     });
     app.event_detail = Some(detail);
 
-    // Selecting SQ (index 0, non-race) must NOT show Starting Grid
+    // Selecting SQ (index 0, non-race) must NOT show Starting Grid, but MUST show Schedule (Your time + Track time)
     app.event_sessions_table.select(Some(0));
     let non_race_screen = render_to_string(&mut app, 128, 44);
     assert!(!non_race_screen.contains("Starting Grid"));
+    assert!(non_race_screen.contains("Schedule"));
+    assert!(non_race_screen.contains("Your time:"));
+    assert!(non_race_screen.contains("Track time:"));
+    assert!(non_race_screen.contains("UTC+7"));
 
     // Selecting RAC (index 2, race) MUST show Starting Grid with more than 6 riders on tall panel
     app.event_sessions_table.select(Some(2));
@@ -901,7 +909,7 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
         event_categories: vec!["MotoGP".to_owned()],
         category_name: None,
         session_label: None,
-        start_iso: Some("2027-01-29T01:00:00+00:00".to_owned()),
+        start_iso: Some("2027-01-29T08:00:00+08:00".to_owned()),
         end_iso: None,
     });
     let circuit_url = snap.circuit_asset_url.clone().expect("circuit url");
@@ -952,12 +960,16 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
         .expect("Next Event present");
     assert_eq!(fin_col, next_col);
 
-    // Verify country flag, circuit name, test category, 2027 year + 24h HHhMM format, and compact legend
+    // Verify country flag, circuit name, test category, 2027 year + 24h HHhMM client & track times, and compact legend
     assert!(live_screen.contains("🇲🇾"));
     assert!(live_screen.contains("SHAKEDOWN TEST"));
     assert!(live_screen.contains("Petronas Sepang"));
     assert!(live_screen.contains("MotoGP"));
     assert!(live_screen.contains("29/01/2027 "));
+    assert!(live_screen.contains("Your time:"));
+    assert!(live_screen.contains("Track time:"));
+    assert!(live_screen.contains("08h00"));
+    assert!(live_screen.contains("UTC+8"));
     assert!(live_screen.contains("FL/I1-I3"));
     assert!(live_screen.contains("Speed Trap"));
 

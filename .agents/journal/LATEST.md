@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#017] Display both client local time and circuit local time in Live Next Event and Calendar Event Details
+
+- **Timestamp (UTC)**: 2026-12-02T13:32:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-client-and-track-local-time`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#017`
+
+### Summary
+Added `DualTimeDisplay` + `parse_iso_fixed_offset` (handling both RFC 3339 and colonless Pulselive `+0700` Broadcast offsets), enriched `EventDetail` sessions with true Broadcast `date_start` timestamps (zero extra network calls), and displayed both client time (`Your time` / `Votre heure` with `UTC±X`) and circuit local time (`Track time` / `Heure circuit`) in Live `Next Event` (compact banner + `Details & Visuals`) and Calendar → Event `Details & Visuals`, automatically omitting duplicate output when client and circuit share the same UTC offset.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-tui/src/views/{mod,live,calendar}.rs`, tests
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (48 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#016] Highlight Live session states with high-contrast badges and adaptive titles, move Standby indicator to table border, and format local 24h `HHhMM` times with automatic year
 
 - **Timestamp (UTC)**: 2026-12-02T13:21:00Z
@@ -204,28 +226,6 @@ Made event selection optional on `gpterm event` and `gpterm session <SESSION>`, 
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (25 passed, 1 ignored), `cargo doc` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#007] Handle string-form `session_files` URLs on official test sessions
-
-- **Timestamp (UTC)**: 2026-12-01T20:28:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/api-session-files-deser`
-- **Scope**: `api`
-- **Commit**: Linked via `Journal-Ref: 2026-12#007`
-
-### Summary
-Implemented a custom `serde::de::Visitor` on `DocumentFileDto` to accept both structured objects (`{"url", "menu_position"}`) and bare URL strings (`"https://.../Classification.pdf"`) returned by `/results/sessions` on official test events (e.g., 2027 `VC1`), added a unit regression test, and documented quirk #10.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-api/src/models/common.rs`, `crates/gpterm-api/tests/deserialization.rs`, `.agents/context/api-reference.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (24 passed, 1 ignored), `cargo doc` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
