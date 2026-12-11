@@ -22,7 +22,7 @@ use ratatui::widgets::{
 use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{CalendarDrill, Tab, TuiApp};
-use crate::images::{PhotoCrop, render_braille_circuit, render_quadrant_image};
+use crate::images::{PhotoCrop, render_braille_circuit, render_braille_photo};
 
 /// Minimum terminal width required to show the adaptive right-hand detail/visual/weather panel.
 pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
@@ -446,9 +446,10 @@ pub fn render_image_box(
     frame.render_widget(placeholder, area);
 }
 
-/// Renders a photographic visual asset (rider portrait or team picture) using solid 2×2 Unicode
-/// Quadrant Blocks when operating in Halfblocks fallback mode, or native HD `ratatui-image` pixels
-/// on Kitty/Sixel/iTerm2, with an optional compact `(z) Zoom` caption row below.
+/// Renders a photographic visual asset (rider portrait or team picture) using dual-color 2×4
+/// Unicode Braille (`fg` + `bg` with adaptive dithering and transparent cutout silhouettes)
+/// when operating in Halfblocks fallback mode, or native HD `ratatui-image` pixels on
+/// Kitty/Sixel/iTerm2, with an optional compact `(z) Zoom` caption row below.
 pub fn render_photo_box(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -477,7 +478,7 @@ pub fn render_photo_box(
         && let Some(asset_url) = url
         && let Some(raw_img) = app.raw_images.get(asset_url)
     {
-        let lines = render_quadrant_image(raw_img, img_area, app.theme, crop);
+        let lines = render_braille_photo(raw_img, img_area, app.theme, crop);
         frame.render_widget(Paragraph::new(lines).style(app.theme.base()), img_area);
     } else {
         render_image_box(frame, img_area, app, url, fallback_caption);

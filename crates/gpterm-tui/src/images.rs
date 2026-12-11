@@ -617,6 +617,239 @@ pub enum PhotoCrop {
     HeadAndShoulders,
 }
 
+/// Renders a photographic image (rider portrait or team photo) into dual-color Unicode Braille
+/// (`2×4` subpixels per terminal cell = 4× sharper than Halfblocks and 2× sharper vertically than
+/// Quadrants) using per-cell luminance splitting (`fg` light cluster + `bg` dark cluster) with
+/// gentle 4×4 Bayer ordered dithering, while keeping normalized transparent cutouts razor-sharp
+/// against the terminal's native background (`Color::Reset`).
+pub fn render_braille_photo(
+    img: &DynamicImage,
+    area: Rect,
+    theme: TuiTheme,
+    crop: PhotoCrop,
+) -> Vec<Line<'static>> {
+    if area.width == 0 || area.height == 0 {
+        return Vec::new();
+    }
+
+    let rgb = img.to_rgb8();
+    let (src_w, src_h) = rgb.dimensions();
+    if src_w == 0 || src_h == 0 {
+        return Vec::new();
+    }
+
+    let matte = detect_corner_matte(&rgb);
+    let is_normalized_dark_matte = color_distance(matte, DARK_MATTE) <= 12;
+    let (roi_x, roi_y, roi_w, roi_h) = compute_photo_roi(&rgb, matte, crop);
+
+    let total_sub_w = u32::from(area.width) * 2;
+    let total_sub_h = u32::from(area.height) * 4;
+    let scale =
+        (f64::from(total_sub_w) / f64::from(roi_w)).min(f64::from(total_sub_h) / f64::from(roi_h));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let draw_w = ((f64::from(roi_w) * scale).round() as u32).clamp(1, total_sub_w);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let draw_h = ((f64::from(roi_h) * scale).round() as u32).clamp(1, total_sub_h);
+    let off_x = (total_sub_w - draw_w) / 2;
+    let off_y = (total_sub_h - draw_h) / 2;
+
+    let fit = QuadrantFit {
+        roi_x,
+        roi_y,
+        roi_w,
+        roi_h,
+        draw_w,
+        draw_h,
+        off_x,
+        off_y,
+        matte,
+        is_normalized_dark_matte,
+    };
+
+    let mut lines = Vec::with_capacity(usize::from(area.height));
+    for cell_y in 0..u32::from(area.height) {
+        let mut spans = Vec::with_capacity(usize::from(area.width));
+        for cell_x in 0..u32::from(area.width) {
+            let (ch, style) = sample_braille_photo_cell(&rgb, cell_x, cell_y, fit, theme);
+            spans.push(Span::styled(ch.to_string(), style));
+        }
+        lines.push(Line::from(spans));
+    }
+    lines
+}
+
+const BRAILLE_DOT_BITS: [(u32, u32, u8); 8] = [
+    (0, 0, 0x01),
+    (0, 1, 0x02),
+    (0, 2, 0x04),
+    (1, 0, 0x08),
+    (1, 1, 0x10),
+    (1, 2, 0x20),
+    (0, 3, 0x40),
+    (1, 3, 0x80),
+];
+
+// Centered 4×4 Bayer ordered dithering offsets in [-7..=+8].
+const BAYER_4X4: [[i32; 4]; 4] = [
+    [-7, 1, -5, 3],
+    [5, -3, 7, -1],
+    [-4, 4, -6, 2],
+    [8, 0, 6, -2],
+];
+
+fn sample_braille_photo_cell(
+    rgb: &RgbImage,
+    cell_x: u32,
+    cell_y: u32,
+    fit: QuadrantFit,
+    theme: TuiTheme,
+) -> (char, Style) {
+    let mut pixels = [[0_u8; 3]; 8];
+    let mut is_subject = [false; 8];
+    let mut subject_count = 0_u32;
+
+    for (idx, &(dx, dy, _)) in BRAILLE_DOT_BITS.iter().enumerate() {
+        let sx = cell_x * 2 + dx;
+        let sy = cell_y * 4 + dy;
+        if sx < fit.off_x
+            || sx >= fit.off_x + fit.draw_w
+            || sy < fit.off_y
+            || sy >= fit.off_y + fit.draw_h
+        {
+            continue;
+        }
+        let sample = sample_average_rgb(rgb, sx - fit.off_x, sy - fit.off_y, fit);
+        let is_transparent_matte =
+            fit.is_normalized_dark_matte && color_distance(sample, fit.matte) <= 12;
+        if !is_transparent_matte {
+            pixels[idx] = sample;
+            is_subject[idx] = true;
+            subject_count += 1;
+        }
+    }
+
+    if subject_count == 0 {
+        (' ', Style::new().bg(Color::Reset))
+    } else if subject_count < 8 {
+        render_braille_silhouette_cell(pixels, is_subject, subject_count, theme)
+    } else {
+        render_braille_interior_cell(pixels, cell_x, cell_y, theme)
+    }
+}
+
+fn render_braille_silhouette_cell(
+    pixels: [[u8; 3]; 8],
+    is_subject: [bool; 8],
+    subject_count: u32,
+    theme: TuiTheme,
+) -> (char, Style) {
+    let mut mask = 0_u8;
+    let mut sum = [0_u32; 3];
+    for (idx, &(_, _, bit)) in BRAILLE_DOT_BITS.iter().enumerate() {
+        if is_subject[idx] {
+            mask |= bit;
+            sum[0] += u32::from(pixels[idx][0]);
+            sum[1] += u32::from(pixels[idx][1]);
+            sum[2] += u32::from(pixels[idx][2]);
+        }
+    }
+    let ch = char::from_u32(0x2800 + u32::from(mask)).unwrap_or('⣿');
+    let avg = mean_rgb(sum, subject_count);
+    let fg = theme.rgb(gpterm_core::RgbColor::new(avg[0], avg[1], avg[2]));
+    let style = if fg == Color::Reset {
+        Style::new().bg(Color::Reset)
+    } else {
+        Style::new().fg(fg).bg(Color::Reset)
+    };
+    (ch, style)
+}
+
+fn render_braille_interior_cell(
+    pixels: [[u8; 3]; 8],
+    cell_x: u32,
+    cell_y: u32,
+    theme: TuiTheme,
+) -> (char, Style) {
+    let mut lums = [0_i32; 8];
+    let mut min_lum = 255_i32;
+    let mut max_lum = 0_i32;
+    for (idx, px) in pixels.iter().enumerate() {
+        let lum = (i32::from(px[0]) * 54 + i32::from(px[1]) * 183 + i32::from(px[2]) * 19) >> 8;
+        lums[idx] = lum;
+        min_lum = min_lum.min(lum);
+        max_lum = max_lum.max(lum);
+    }
+
+    let contrast = max_lum - min_lum;
+    let mid = (min_lum + max_lum) / 2;
+    let dither_scale = if contrast < 28 { 2 } else { 1 };
+
+    let mut mask = 0_u8;
+    let mut fg_sum = [0_u32; 3];
+    let mut bg_sum = [0_u32; 3];
+    let mut fg_count = 0_u32;
+    let mut bg_count = 0_u32;
+
+    for (idx, &(dx, dy, bit)) in BRAILLE_DOT_BITS.iter().enumerate() {
+        let bx = usize::try_from((cell_x * 2 + dx) & 3).unwrap_or(0);
+        let by = usize::try_from((cell_y * 4 + dy) & 3).unwrap_or(0);
+        if lums[idx] + BAYER_4X4[by][bx] * dither_scale > mid {
+            mask |= bit;
+            fg_sum[0] += u32::from(pixels[idx][0]);
+            fg_sum[1] += u32::from(pixels[idx][1]);
+            fg_sum[2] += u32::from(pixels[idx][2]);
+            fg_count += 1;
+        } else {
+            bg_sum[0] += u32::from(pixels[idx][0]);
+            bg_sum[1] += u32::from(pixels[idx][1]);
+            bg_sum[2] += u32::from(pixels[idx][2]);
+            bg_count += 1;
+        }
+    }
+
+    let fg_avg = mean_rgb(fg_sum, fg_count);
+    let bg_avg = mean_rgb(bg_sum, bg_count);
+    let fg_col = theme.rgb(gpterm_core::RgbColor::new(fg_avg[0], fg_avg[1], fg_avg[2]));
+    let bg_col = theme.rgb(gpterm_core::RgbColor::new(bg_avg[0], bg_avg[1], bg_avg[2]));
+
+    if fg_col == Color::Reset && bg_col == Color::Reset {
+        return render_braille_mono_cell(lums, cell_x, cell_y);
+    }
+
+    if mask == 0 || mask == 0xFF || contrast <= 6 {
+        let solid = if fg_count >= bg_count { fg_col } else { bg_col };
+        return (' ', Style::new().bg(solid));
+    }
+
+    let ch = char::from_u32(0x2800 + u32::from(mask)).unwrap_or('⣿');
+    (ch, Style::new().fg(fg_col).bg(bg_col))
+}
+
+fn render_braille_mono_cell(lums: [i32; 8], cell_x: u32, cell_y: u32) -> (char, Style) {
+    let mut mono_mask = 0_u8;
+    for (idx, &(dx, dy, bit)) in BRAILLE_DOT_BITS.iter().enumerate() {
+        let bx = usize::try_from((cell_x * 2 + dx) & 3).unwrap_or(0);
+        let by = usize::try_from((cell_y * 4 + dy) & 3).unwrap_or(0);
+        if lums[idx] + BAYER_4X4[by][bx] * 4 >= 96 {
+            mono_mask |= bit;
+        }
+    }
+    let ch = if mono_mask == 0 {
+        ' '
+    } else {
+        char::from_u32(0x2800 + u32::from(mono_mask)).unwrap_or('⣿')
+    };
+    (ch, Style::new().bg(Color::Reset))
+}
+
+fn mean_rgb(sum: [u32; 3], count: u32) -> [u8; 3] {
+    [
+        u8::try_from(sum[0].checked_div(count).unwrap_or(0)).unwrap_or(0),
+        u8::try_from(sum[1].checked_div(count).unwrap_or(0)).unwrap_or(0),
+        u8::try_from(sum[2].checked_div(count).unwrap_or(0)).unwrap_or(0),
+    ]
+}
+
 /// Renders a photographic image (rider portrait or team photo) into solid two-color Unicode
 /// Quadrant Blocks (`2×2` subpixels per terminal cell = 2× sharper horizontally than Halfblocks
 /// with zero dotted screen-door gaps), preserving true visual aspect ratio (`1:2` terminal cell

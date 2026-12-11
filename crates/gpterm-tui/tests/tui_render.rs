@@ -1556,6 +1556,99 @@ fn renders_quadrant_photos_with_head_crop_and_fullscreen_zoom_for_riders_and_tea
 }
 
 #[test]
+fn renders_dual_color_braille_photos_with_transparent_silhouette_and_head_crop() {
+    use gpterm_tui::{ColorMode, PhotoCrop, TuiTheme, render_braille_photo};
+    use image::{DynamicImage, Rgb, RgbImage};
+    use ratatui::layout::Rect;
+    use ratatui::style::Color;
+
+    // Vertical portrait (80×140): dark matte margins, high-contrast red/white helmet top,
+    // vivid blue lower suit.
+    let mut portrait = RgbImage::from_pixel(80, 140, Rgb([24, 26, 32]));
+    for y in 12..66 {
+        for x in 20..60 {
+            let color = if (x + y) % 8 < 4 {
+                Rgb([235, 40, 40])
+            } else {
+                Rgb([245, 245, 245])
+            };
+            portrait.put_pixel(x, y, color);
+        }
+    }
+    for y in 90..136 {
+        for x in 14..66 {
+            portrait.put_pixel(x, y, Rgb([20, 70, 220]));
+        }
+    }
+    let portrait_img = DynamicImage::ImageRgb8(portrait);
+    let theme = TuiTheme::new(ColorMode::TrueColor);
+
+    let cropped = render_braille_photo(
+        &portrait_img,
+        Rect::new(0, 0, 24, 10),
+        theme,
+        PhotoCrop::HeadAndShoulders,
+    );
+    let is_braille = |s: &str| s.chars().any(|c| ('\u{2801}'..='\u{28FF}').contains(&c));
+
+    // Must emit dual-color Braille glyphs (`fg` + `bg`) on contrasted interior cells
+    let has_dual_color_braille = cropped.iter().any(|l| {
+        l.spans.iter().any(|s| {
+            is_braille(&s.content)
+                && matches!(s.style.fg, Some(Color::Rgb(..)))
+                && matches!(s.style.bg, Some(Color::Rgb(..)))
+        })
+    });
+    assert!(
+        has_dual_color_braille,
+        "expected dual-color 2×4 Braille cells on interior contrast regions"
+    );
+
+    // Silhouette boundary cells against normalized DARK_MATTE keep transparent `Color::Reset` bg
+    let has_transparent_silhouette = cropped.iter().any(|l| {
+        l.spans.iter().any(|s| {
+            is_braille(&s.content)
+                && matches!(s.style.fg, Some(Color::Rgb(..)))
+                && s.style.bg == Some(Color::Reset)
+        })
+    });
+    assert!(
+        has_transparent_silhouette,
+        "expected transparent cutout silhouette Braille edges"
+    );
+
+    // Head crop omits lower blue suit; full crop includes it
+    let has_blue = |lines: &[ratatui::text::Line<'_>]| {
+        lines.iter().any(|l| {
+            l.spans.iter().any(|s| {
+                matches!(s.style.fg, Some(Color::Rgb(r, _, b)) if b > 160 && r < 80)
+                    || matches!(s.style.bg, Some(Color::Rgb(r, _, b)) if b > 160 && r < 80)
+            })
+        })
+    };
+    assert!(!has_blue(&cropped), "head crop must omit lower suit");
+    let full = render_braille_photo(
+        &portrait_img,
+        Rect::new(0, 0, 24, 14),
+        theme,
+        PhotoCrop::Full,
+    );
+    assert!(has_blue(&full), "full crop must include lower suit");
+
+    // Monochrome fallback renders stippled Braille over transparent background
+    let mono = render_braille_photo(
+        &portrait_img,
+        Rect::new(0, 0, 24, 10),
+        TuiTheme::new(ColorMode::Monochrome),
+        PhotoCrop::HeadAndShoulders,
+    );
+    assert!(
+        mono.iter()
+            .any(|l| l.spans.iter().any(|s| is_braille(&s.content)))
+    );
+}
+
+#[test]
 fn zooms_rider_portrait_and_team_photo_fullscreen() {
     use gpterm_core::domain::{RiderProfile, TeamProfile};
     use image::{DynamicImage, Rgb, RgbImage};

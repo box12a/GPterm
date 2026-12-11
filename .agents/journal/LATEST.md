@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#025] Render rider portraits and team photos in dual-color 2×4 Unicode Braille on fallback terminals
+
+- **Timestamp (UTC)**: 2026-12-11T18:54:47Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-braille-photo-renderer`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#025`
+
+### Summary
+Added `render_braille_photo` and wired `render_photo_box` to render rider portraits (`PhotoCrop::HeadAndShoulders` in side panel, `PhotoCrop::Full` in `z` fullscreen zoom) and team photos (`PhotoCrop::Full`) using dual-color 2×4 Unicode Braille on fallback terminals (doubling vertical resolution over 2×2 Quadrants), with transparent silhouette cutouts (`bg: Color::Reset`), adaptive 4×4 Bayer dithering on interior luminance clusters, uniform `' '` fill on flat cells, and stippled Braille fallback for `--no-color`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{images.rs,lib.rs}`, `crates/gpterm-tui/src/views/{mod.rs,circuit_zoom.rs}`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (64 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#024] Migrate GPterm standings to MotoGP API v2 `/motogp/v2/results/world-standings` (native Riders, Constructors, and Teams)
 
 - **Timestamp (UTC)**: 2026-12-11T14:16:16Z
@@ -204,28 +226,6 @@ Added `LiveSessionState` (`Live`, `RedFlag`, `Interrupted`, `Delayed`, `Finished
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (47 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#015] Strip turn badges in Braille circuits, add official circuit specs in `z` zoom, show explicit Live auto-refresh schedule, and handle `"CURRENT"` event status
-
-- **Timestamp (UTC)**: 2026-12-02T12:59:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-clean-braille-specs-and-refresh-info`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#015`
-
-### Summary
-Filtered out `#444444` turn-number circles and interior `#c6c6c6` numerals in `render_braille_circuit` so Braille maps stay clean without overlap or blurry subpixel text; added `CircuitSpecs` (length, corners L/R, longest straight, width) to `EventDetail`/`LiveTimingSnapshot` and rendered them in the `z` zoom popup; surfaced explicit Live auto-refresh scheduling (`[Auto: 3s]` / `[Standby • auto DD/MM HH:MM]` + `Details & Visuals` resume timing) with clip-free banner fitting; added `"CURRENT"` event status priority (`robschmitt/MotoGP-API#6`) and documented issues `#5` & `#6` in `api-reference.md`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-tui/src/{app.rs,images.rs,views/{circuit_zoom,live}.rs}`, tests, `.agents/context/api-reference.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (46 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
