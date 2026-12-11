@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#022] Eliminate scroll screen flash, add slim left/right border scrollbars, and add Developer Mode (`D` / `--dev`) request tracing
+
+- **Timestamp (UTC)**: 2026-12-11T13:12:34Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-smooth-scroll-and-dev-mode`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#022`
+
+### Summary
+Removed full-screen clear on row/details scrolling to eliminate flicker (keeping `Ctrl+L` for manual redraw and using fixed-width `[ISO]` tags inside `Details & Visuals` while preserving emoji flags in tables/banner); integrated slim `┃`/`│` border scrollbars (no arrows) onto both left main tables and right `Details & Visuals` panels; added UI-agnostic `RequestTracer` in `gpterm-core` powering Developer Mode (`D` in TUI with bottom request drawer + `• DEV` badge; `--dev` in CLI writing traces to `stderr` while keeping `stdout` clean).
+
+### Files Changed
+- `[NEW]` `crates/gpterm-core/src/trace.rs`
+- `[MOD]` `crates/gpterm-core/src/{lib.rs,service.rs,i18n/mod.rs}`, `crates/gpterm-tui/src/{app,input}.rs`, `crates/gpterm-tui/src/views/{mod,live,calendar,standings,riders,teams,help}.rs`, `crates/gpterm/src/{cli,runner}.rs`, tests, `docs/{tui-guide,cli-reference}.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (57 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#021] Add scrollable Details & Visuals panel with automatic Scrollbar, PgUp/PgDn/J/K shortcuts, and full Starting Grid
 
 - **Timestamp (UTC)**: 2026-12-02T17:42:00Z
@@ -203,28 +226,6 @@ Locked Live tab season/category with contextual per-tab footer (`[ Prev Season  
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (43 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#012] Fix TUI rendering glitches: ISO tags, clear redraw, ellipsis truncation, sub-tab underline, circuit alpha compositing, and contextual Starting Grid
-
-- **Timestamp (UTC)**: 2026-12-02T11:25:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/tui-ui-rendering-and-ux`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#012`
-
-### Summary
-Replaced Unicode flag emojis in TUI with fixed-width `[ISO]` tags + `terminal.clear()` on view/season changes + empty 2027 calendar hint; added dynamic `…` truncation and 2-space column spacing across all tables; restricted Standings sub-tab underline strictly to text; prioritized `info.svg` circuits and alpha-composited transparent PNGs/SVGs to eliminate white squares; scoped Event Starting Grid to `RAC`/`SPR` sessions with dynamic height sizing.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{assets/flag.rs,assets/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-tui/src/{app,images}.rs`, `crates/gpterm-tui/src/views/{mod,live,standings,calendar,riders,teams}.rs`, `crates/gpterm-tui/tests/tui_render.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (40 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

@@ -20,6 +20,7 @@ pub fn build_tui_options(cli: &Cli, config: &AppConfig, is_stdout_tty: bool) -> 
         show_images: !cli.no_images && config.show_images,
         use_colors: cli.use_ansi_colors(is_stdout_tty, config.enable_colors),
         emoji_flags: !cli.ascii_flags && config.emoji_flags,
+        dev_mode: cli.dev_mode,
         initial_route: cli.to_route().unwrap_or(Route::Dashboard),
     }
 }
@@ -32,7 +33,7 @@ pub async fn run_cli<C, WOut, WErr>(
     service: &MotoGpService<C>,
     is_stdout_tty: bool,
     stdout: &mut WOut,
-    _stderr: &mut WErr,
+    stderr: &mut WErr,
 ) -> Result<()>
 where
     C: MotoGpClient,
@@ -53,7 +54,42 @@ where
     }
 
     let route = cli.to_route().unwrap_or(Route::Dashboard);
-    execute_route(&route, config, service, ctx, stdout).await
+    let res = execute_route(&route, config, service, ctx, stdout).await;
+    if cli.dev_mode {
+        write_dev_traces_stderr(stderr, service.tracer().snapshot().as_slice())?;
+    }
+    res
+}
+
+fn write_dev_traces_stderr<W: Write>(
+    stderr: &mut W,
+    traces: &[gpterm_core::RequestTrace],
+) -> Result<()> {
+    writeln!(stderr, "[dev] Requests recorded: {}", traces.len())?;
+    for tr in traces {
+        if let Some(detail) = &tr.detail {
+            writeln!(
+                stderr,
+                "[dev] {} {:<10} {:>5}ms  {} {} ({detail})",
+                tr.timestamp,
+                format!("[{}]", tr.status_label),
+                tr.duration_ms,
+                tr.method,
+                tr.endpoint
+            )?;
+        } else {
+            writeln!(
+                stderr,
+                "[dev] {} {:<10} {:>5}ms  {} {}",
+                tr.timestamp,
+                format!("[{}]", tr.status_label),
+                tr.duration_ms,
+                tr.method,
+                tr.endpoint
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn run_cache_command<C: MotoGpClient, W: Write>(

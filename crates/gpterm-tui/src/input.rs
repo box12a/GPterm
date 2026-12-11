@@ -53,6 +53,10 @@ pub enum TuiCommand {
     ToggleHelp,
     /// Toggle the zoomed fullscreen circuit map popup (`z`).
     ToggleCircuitZoom,
+    /// Toggle Developer Mode request trace drawer (`D`).
+    ToggleDevMode,
+    /// Force a full screen redraw (`Ctrl+L`).
+    ForceRedraw,
 }
 
 /// Translates a Crossterm [`KeyEvent`] into an optional [`TuiCommand`].
@@ -70,6 +74,9 @@ pub fn map_key_event(
 
     if event.modifiers.contains(KeyModifiers::CONTROL) && event.code == KeyCode::Char('c') {
         return Some(TuiCommand::Quit);
+    }
+    if event.modifiers.contains(KeyModifiers::CONTROL) && event.code == KeyCode::Char('l') {
+        return Some(TuiCommand::ForceRedraw);
     }
 
     if help_open {
@@ -119,6 +126,7 @@ pub fn map_key_event(
         KeyCode::Char(' ') => Some(TuiCommand::ToggleAutoRefresh),
         KeyCode::Char('L') => Some(TuiCommand::ToggleLocale),
         KeyCode::Char('z') => Some(TuiCommand::ToggleCircuitZoom),
+        KeyCode::Char('D') => Some(TuiCommand::ToggleDevMode),
         KeyCode::Char('?') => Some(TuiCommand::ToggleHelp),
         _ => None,
     }

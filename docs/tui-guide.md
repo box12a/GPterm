@@ -64,6 +64,8 @@ Mouse capture is intentionally **disabled by default** so native terminal text s
 | `r` | Force immediate data refresh |
 | `Space` | Pause / resume Live Timing smart auto-refresh *(Live tab only)* |
 | `z` | Zoom circuit map fullscreen with full marker legend *(Live, Event & Session views)* |
+| `D` | Toggle Developer Mode drawer showing live API & disk-cache requests (`--dev` enables on startup) |
+| `Ctrl+L` | Force a full synchronized screen redraw |
 | `L` | Switch interface language live between **English (`en`)** and **French (`fr`)** |
 | `?` | Toggle the centered keyboard shortcuts help overlay |
 | `q` / `Ctrl+C` | Quit GPterm and restore the terminal cleanly |

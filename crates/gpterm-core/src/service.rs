@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 
@@ -32,6 +32,7 @@ use crate::domain::{
     normalize_classification_status, parse_iso_fixed_offset,
 };
 use crate::error::{CoreError, CoreResult};
+use crate::trace::{RequestSource, RequestTrace, RequestTracer};
 
 /// Default Broadcast API category UUIDs indexed by shared numeric `legacy_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3).
 fn default_broadcast_category_uuid(legacy_id: Option<u32>) -> Option<CategoryUuid> {
@@ -155,21 +156,23 @@ impl ColorPaletteIndex {
     }
 }
 
-/// Core UI-agnostic MotoGP data service combining [`MotoGpClient`] and [`DiskCache`].
+/// Core UI-agnostic MotoGP data service combining [`MotoGpClient`], [`DiskCache`], and [`RequestTracer`].
 #[derive(Debug, Clone)]
 pub struct MotoGpService<C> {
     client: C,
     cache: DiskCache,
     policy: CachePolicy,
+    tracer: RequestTracer,
 }
 
 impl<C: MotoGpClient> MotoGpService<C> {
     /// Creates a new service with the given API client, disk cache, and cache policy.
-    pub const fn new(client: C, cache: DiskCache, policy: CachePolicy) -> Self {
+    pub fn new(client: C, cache: DiskCache, policy: CachePolicy) -> Self {
         Self {
             client,
             cache,
             policy,
+            tracer: RequestTracer::new(),
         }
     }
 
@@ -178,16 +181,53 @@ impl<C: MotoGpClient> MotoGpService<C> {
         &self.cache
     }
 
+    /// Returns a reference to the UI-agnostic [`RequestTracer`] recording API & cache calls.
+    pub const fn tracer(&self) -> &RequestTracer {
+        &self.tracer
+    }
+
+    fn record_trace(
+        &self,
+        endpoint: impl Into<String>,
+        source: RequestSource,
+        status_label: impl Into<String>,
+        started: Instant,
+        detail: Option<String>,
+    ) {
+        self.tracer.record(RequestTrace::new(
+            endpoint,
+            source,
+            status_label,
+            started.elapsed(),
+            detail,
+        ));
+    }
+
     /// Downloads and caches an official MotoGP visual asset (`PNG`, `JPG`, `SVG`) with `ETag` revalidation.
     pub async fn fetch_asset_cached(&self, url: &str) -> CoreResult<CachedAsset> {
+        let started = Instant::now();
         let stale = match self.cache.read_asset(url, ASSET_TTL, self.policy)? {
-            AssetCacheLookup::Fresh(asset) => return Ok(asset),
+            AssetCacheLookup::Fresh(asset) => {
+                self.record_trace(url, RequestSource::CacheHit, "CACHE", started, None);
+                return Ok(asset);
+            }
             AssetCacheLookup::Stale(asset) => Some(asset),
             AssetCacheLookup::Miss => None,
         };
 
         if self.policy == CachePolicy::OfflineOnly {
-            return stale.ok_or_else(|| CoreError::OfflineCacheMiss {
+            if let Some(asset) = stale {
+                self.record_trace(
+                    url,
+                    RequestSource::StaleFallback,
+                    "STALE",
+                    started,
+                    Some("offline".to_owned()),
+                );
+                return Ok(asset);
+            }
+            self.record_trace(url, RequestSource::Error, "OFFLINE", started, None);
+            return Err(CoreError::OfflineCacheMiss {
                 key: url.to_owned(),
             });
         }
@@ -197,8 +237,22 @@ impl<C: MotoGpClient> MotoGpService<C> {
             Ok(ConditionalResponse::NotModified) => {
                 if let Some(asset) = stale {
                     let _ = self.cache.touch_asset(url, &asset);
+                    self.record_trace(
+                        url,
+                        RequestSource::HttpNotModified,
+                        "HTTP 304",
+                        started,
+                        None,
+                    );
                     Ok(asset)
                 } else {
+                    self.record_trace(
+                        url,
+                        RequestSource::Error,
+                        "HTTP 304",
+                        started,
+                        Some("cache miss".to_owned()),
+                    );
                     Err(CoreError::OfflineCacheMiss {
                         key: url.to_owned(),
                     })
@@ -213,13 +267,23 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 if let Err(err) = self.cache.write_asset(url, &asset) {
                     debug!(url, error = %err, "failed to persist binary asset cache; returning fresh bytes");
                 }
+                self.record_trace(url, RequestSource::HttpOk, "HTTP 200", started, None);
                 Ok(asset)
             }
             Err(api_err) => {
+                let status_lbl = format_api_error_status(&api_err);
                 if let Some(asset) = stale {
                     debug!(url, error = %api_err, "serving stale cached visual asset after API error");
+                    self.record_trace(
+                        url,
+                        RequestSource::StaleFallback,
+                        "STALE",
+                        started,
+                        Some(status_lbl),
+                    );
                     return Ok(asset);
                 }
+                self.record_trace(url, RequestSource::Error, status_lbl, started, None);
                 Err(CoreError::Api(api_err))
             }
         }
@@ -865,15 +929,44 @@ impl<C: MotoGpClient> MotoGpService<C> {
 
     /// Fetches a real-time live timing snapshot (never served from disk cache).
     pub async fn live_timing(&self) -> CoreResult<LiveTimingSnapshot> {
+        const LIVE_ENDPOINT: &str = "/motogp/v1/timing-gateway/livetiming-lite";
+        let started = Instant::now();
         if self.policy == CachePolicy::OfflineOnly {
+            self.record_trace(
+                LIVE_ENDPOINT,
+                RequestSource::Error,
+                "OFFLINE",
+                started,
+                None,
+            );
             return Err(CoreError::OfflineCacheMiss {
                 key: "timing-gateway/livetiming-lite".to_owned(),
             });
         }
-        let feed = self.client.live_timing_lite().await?;
+        let feed = match self.client.live_timing_lite().await {
+            Ok(feed) => {
+                self.record_trace(
+                    LIVE_ENDPOINT,
+                    RequestSource::HttpOk,
+                    "HTTP 200",
+                    started,
+                    None,
+                );
+                feed
+            }
+            Err(api_err) => {
+                self.record_trace(
+                    LIVE_ENDPOINT,
+                    RequestSource::Error,
+                    format_api_error_status(&api_err),
+                    started,
+                    None,
+                );
+                return Err(CoreError::Api(api_err));
+            }
+        };
         let session_kind = feed.head.session_kind();
         let is_live = feed.head.is_session_live();
-
         let country_iso = feed
             .event
             .as_ref()
@@ -885,44 +978,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             .as_ref()
             .and_then(|e| e.circuit.as_ref())
             .and_then(|c| c.asset.clone());
-
-        let riders = feed
-            .ordered_riders()
-            .into_iter()
-            .map(|r| {
-                let name = format!(
-                    "{} {}",
-                    r.rider_name.as_deref().unwrap_or_default().trim(),
-                    r.rider_surname.as_deref().unwrap_or_default().trim()
-                )
-                .trim()
-                .to_owned();
-                let flag_emoji = r.rider_nation.as_deref().and_then(flag_emoji_from_iso);
-                let color =
-                    OfficialColorPair::from_api_hex(r.color.as_deref(), r.text_color.as_deref());
-                LiveRiderRow {
-                    position: r.pos,
-                    rider_number: r.rider_number.clone().unwrap_or_default(),
-                    rider_name: if name.is_empty() {
-                        r.rider_shortname.clone().unwrap_or_default()
-                    } else {
-                        name
-                    },
-                    nation: r.rider_nation.clone(),
-                    flag_emoji,
-                    team_name: r.team_name.clone(),
-                    bike_name: r.bike_name.clone(),
-                    best_lap: r.lap_time.clone(),
-                    last_lap: r.last_lap_time.clone(),
-                    laps: r.last_lap.or(r.num_lap),
-                    gap_first: r.gap_first.clone(),
-                    gap_prev: r.gap_prev.clone(),
-                    status: r.status_name.clone(),
-                    on_pit: r.on_pit,
-                    color,
-                }
-            })
-            .collect();
+        let riders = map_live_rider_rows(&feed);
 
         let category = feed
             .head
@@ -1179,11 +1235,28 @@ impl<C: MotoGpClient> MotoGpService<C> {
         F: FnOnce() -> Fut,
         Fut: Future<Output = gpterm_api::ApiResult<T>>,
     {
+        let started = Instant::now();
+        let endpoint = endpoint_for_cache_key(key);
+
         if let Some(cached) = self.cache.read_json::<T>(key, ttl, self.policy)? {
+            self.tracer.record(RequestTrace::new(
+                endpoint,
+                RequestSource::CacheHit,
+                "CACHE",
+                started.elapsed(),
+                None,
+            ));
             return Ok(cached);
         }
 
         if self.policy == CachePolicy::OfflineOnly {
+            self.tracer.record(RequestTrace::new(
+                endpoint,
+                RequestSource::Error,
+                "OFFLINE",
+                started.elapsed(),
+                None,
+            ));
             return Err(CoreError::OfflineCacheMiss {
                 key: key.to_owned(),
             });
@@ -1194,18 +1267,128 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 if let Err(err) = self.cache.write_json(key, &data) {
                     debug!(key, error = %err, "failed to update disk cache; returning fresh data");
                 }
+                self.tracer.record(RequestTrace::new(
+                    endpoint,
+                    RequestSource::HttpOk,
+                    "HTTP 200",
+                    started.elapsed(),
+                    None,
+                ));
                 Ok(data)
             }
             Err(api_err) => {
+                let status_lbl = format_api_error_status(&api_err);
                 if self.policy != CachePolicy::ForceRefresh
                     && let Some(stale) = self.cache.read_stale_json::<T>(key)
                 {
                     debug!(key, error = %api_err, "serving stale cached payload after API error");
+                    self.tracer.record(RequestTrace::new(
+                        endpoint,
+                        RequestSource::StaleFallback,
+                        "STALE",
+                        started.elapsed(),
+                        Some(status_lbl),
+                    ));
                     return Ok(stale);
                 }
+                self.tracer.record(RequestTrace::new(
+                    endpoint,
+                    RequestSource::Error,
+                    status_lbl,
+                    started.elapsed(),
+                    None,
+                ));
                 Err(CoreError::Api(api_err))
             }
         }
+    }
+}
+
+fn endpoint_for_cache_key(key: &str) -> String {
+    let parts: Vec<&str> = key.split(':').collect();
+    match parts.as_slice() {
+        ["results", "seasons"] => "/motogp/v1/results/seasons".to_owned(),
+        ["results", "categories", season] => {
+            format!("/motogp/v1/results/categories?seasonUuid={season}")
+        }
+        ["results", "events", season] => format!("/motogp/v1/results/events?seasonUuid={season}"),
+        ["results", "sessions", ev, cat] => {
+            format!("/motogp/v1/results/sessions?eventUuid={ev}&categoryUuid={cat}")
+        }
+        ["results", "grid", ev, cat] => {
+            format!("/motogp/v1/results/event/{ev}/category/{cat}/grid")
+        }
+        ["results", "classification", sess, is_test] => {
+            format!("/motogp/v1/results/session/{sess}/classification?test={is_test}")
+        }
+        ["results", "standings", "bmwaward", season] => {
+            format!("/motogp/v1/results/standings/bmwaward?seasonUuid={season}")
+        }
+        ["results", "standings", season, cat] => {
+            format!("/motogp/v1/results/standings?seasonUuid={season}&categoryUuid={cat}")
+        }
+        ["broadcast", "events", year] => format!("/motogp/v1/events?seasonYear={year}"),
+        ["broadcast", "event", id] => format!("/motogp/v1/events/{id}"),
+        ["broadcast", "riders", year] => format!("/motogp/v1/riders?seasonYear={year}"),
+        ["broadcast", "teams", cat, year] => {
+            format!("/motogp/v1/teams?categoryUuid={cat}&seasonYear={year}")
+        }
+        _ => key.to_owned(),
+    }
+}
+
+fn map_live_rider_rows(
+    feed: &gpterm_api::models::live_timing::LiveTimingFeedDto,
+) -> Vec<LiveRiderRow> {
+    feed.ordered_riders()
+        .into_iter()
+        .map(|r| {
+            let name = format!(
+                "{} {}",
+                r.rider_name.as_deref().unwrap_or_default().trim(),
+                r.rider_surname.as_deref().unwrap_or_default().trim()
+            )
+            .trim()
+            .to_owned();
+            let flag_emoji = r.rider_nation.as_deref().and_then(flag_emoji_from_iso);
+            let color =
+                OfficialColorPair::from_api_hex(r.color.as_deref(), r.text_color.as_deref());
+            LiveRiderRow {
+                position: r.pos,
+                rider_number: r.rider_number.clone().unwrap_or_default(),
+                rider_name: if name.is_empty() {
+                    r.rider_shortname.clone().unwrap_or_default()
+                } else {
+                    name
+                },
+                nation: r.rider_nation.clone(),
+                flag_emoji,
+                team_name: r.team_name.clone(),
+                bike_name: r.bike_name.clone(),
+                best_lap: r.lap_time.clone(),
+                last_lap: r.last_lap_time.clone(),
+                laps: r.last_lap.or(r.num_lap),
+                gap_first: r.gap_first.clone(),
+                gap_prev: r.gap_prev.clone(),
+                status: r.status_name.clone(),
+                on_pit: r.on_pit,
+                color,
+            }
+        })
+        .collect()
+}
+
+fn format_api_error_status(err: &ApiError) -> String {
+    match err {
+        ApiError::NotFound { .. } => "HTTP 404".to_owned(),
+        ApiError::RateLimited { .. } => "HTTP 429".to_owned(),
+        ApiError::ServerError { status, .. } | ApiError::UnexpectedStatus { status, .. } => {
+            format!("HTTP {status}")
+        }
+        ApiError::Deserialization { .. } => "DECODE ERR".to_owned(),
+        ApiError::Transport { .. } => "NET ERR".to_owned(),
+        ApiError::InvalidUrl { .. } => "URL ERR".to_owned(),
+        ApiError::ClientBuild(_) => "CLIENT ERR".to_owned(),
     }
 }
 

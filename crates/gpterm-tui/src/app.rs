@@ -11,7 +11,7 @@ use gpterm_core::domain::{
     BmwAwardStandings, Category, CircuitSpecs, EventDetail, EventSummary, GroupStandings,
     LiveTimingSnapshot, RiderProfile, RiderStandings, Season, SessionClassification, TeamProfile,
 };
-use gpterm_core::{Locale, MotoGpService, Route, StandingsKind, TextKey};
+use gpterm_core::{Locale, MotoGpService, RequestTrace, Route, StandingsKind, TextKey};
 use image::DynamicImage;
 use ratatui::widgets::TableState;
 use ratatui_image::picker::{Picker, ProtocolType};
@@ -122,6 +122,8 @@ pub struct TuiOptions {
     pub use_colors: bool,
     /// Whether Unicode flag emojis are enabled (`false` when `--ascii-flags`).
     pub emoji_flags: bool,
+    /// Whether Developer Mode (live API & cache request console) is enabled on startup (`--dev`).
+    pub dev_mode: bool,
     /// Deep-link route parsed from CLI arguments.
     pub initial_route: Route,
 }
@@ -135,6 +137,7 @@ impl Default for TuiOptions {
             show_images: true,
             use_colors: true,
             emoji_flags: true,
+            dev_mode: false,
             initial_route: Route::Dashboard,
         }
     }
@@ -220,6 +223,10 @@ pub struct TuiApp {
     pub show_help: bool,
     /// Whether the zoomed fullscreen circuit map popup (`z`) is open.
     pub show_circuit_zoom: bool,
+    /// Whether the Developer Mode request console drawer (`D` / `--dev`) is open.
+    pub dev_mode: bool,
+    /// Recent API and disk-cache request traces displayed in Developer Mode.
+    pub request_traces: Vec<RequestTrace>,
     /// Whether circuit maps should use 2×4 colored Unicode Braille instead of chunky Halfblocks.
     /// Automatically `false` on terminals supporting native HD protocols (Kitty / Sixel / iTerm2).
     pub use_braille_circuits: bool,
@@ -283,6 +290,8 @@ impl TuiApp {
             poll_interval_ms: options.poll_interval_ms.max(1_000),
             show_help: false,
             show_circuit_zoom: false,
+            dev_mode: options.dev_mode,
+            request_traces: Vec::new(),
             use_braille_circuits: true,
             is_loading: false,
             last_error: None,
@@ -497,8 +506,12 @@ impl TuiApp {
                 self.should_quit = true;
                 false
             }
-            TuiCommand::ToggleHelp => {
-                self.show_help = !self.show_help;
+            TuiCommand::ToggleHelp | TuiCommand::ToggleDevMode | TuiCommand::ForceRedraw => {
+                match cmd {
+                    TuiCommand::ToggleHelp => self.show_help = !self.show_help,
+                    TuiCommand::ToggleDevMode => self.dev_mode = !self.dev_mode,
+                    _ => {}
+                }
                 self.needs_clear = true;
                 false
             }
@@ -510,9 +523,10 @@ impl TuiApp {
                 false
             }
             TuiCommand::ToggleLocale => {
-                self.locale = match self.locale {
-                    Locale::En => Locale::Fr,
-                    Locale::Fr => Locale::En,
+                self.locale = if self.locale == Locale::En {
+                    Locale::Fr
+                } else {
+                    Locale::En
                 };
                 self.needs_clear = true;
                 false
@@ -522,12 +536,9 @@ impl TuiApp {
                 false
             }
             TuiCommand::SelectTab(tab) => {
-                if self.active_tab == tab {
-                    false
-                } else {
-                    self.active_tab = tab;
-                    true
-                }
+                let changed = self.active_tab != tab;
+                self.active_tab = tab;
+                changed
             }
             TuiCommand::NextTab => {
                 self.active_tab = self.active_tab.next();
@@ -550,12 +561,12 @@ impl TuiApp {
                 self.on_selection_changed(changed);
                 false
             }
-            TuiCommand::ScrollDetailsUp => {
-                self.scroll_details(-3);
-                false
-            }
-            TuiCommand::ScrollDetailsDown => {
-                self.scroll_details(3);
+            TuiCommand::ScrollDetailsUp | TuiCommand::ScrollDetailsDown => {
+                self.scroll_details(if cmd == TuiCommand::ScrollDetailsUp {
+                    -3
+                } else {
+                    3
+                });
                 false
             }
             TuiCommand::PrevSubTab => self.cycle_sub_tab(-1),
@@ -600,14 +611,10 @@ impl TuiApp {
     const fn on_selection_changed(&mut self, changed: bool) {
         if changed {
             self.reset_details_scroll();
-            if self.emoji_flags {
-                self.needs_clear = true;
-            }
         }
     }
 
     fn scroll_details(&mut self, delta: i16) {
-        let prev = self.details_scroll;
         let step = delta.unsigned_abs();
         self.details_scroll = if delta < 0 {
             self.details_scroll.saturating_sub(step)
@@ -616,9 +623,6 @@ impl TuiApp {
                 .saturating_add(step)
                 .min(self.details_max_scroll)
         };
-        if self.details_scroll != prev && self.emoji_flags {
-            self.needs_clear = true;
-        }
     }
 
     fn active_table_len(&self) -> usize {
@@ -945,6 +949,10 @@ where
         {
             loaded_categories_season = Some(year);
             spawn_categories_fetch(&service, year, tx.clone());
+        }
+
+        if app.dev_mode {
+            app.request_traces = service.tracer().snapshot();
         }
 
         let full_clear = app.take_needs_clear();

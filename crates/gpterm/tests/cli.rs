@@ -251,6 +251,7 @@ fn builds_tui_deep_link_options_from_cli_subcommands() {
         "--no-images",
         "--no-color",
         "--ascii-flags",
+        "--dev",
     ]);
     assert!(!bmw.is_explicit_cli_mode(true));
     let opts = build_tui_options(&bmw, &config, true);
@@ -258,6 +259,7 @@ fn builds_tui_deep_link_options_from_cli_subcommands() {
     assert!(!opts.show_images);
     assert!(!opts.use_colors);
     assert!(!opts.emoji_flags);
+    assert!(opts.dev_mode);
     assert_eq!(
         opts.initial_route,
         Route::Standings {
@@ -273,6 +275,7 @@ fn builds_tui_deep_link_options_from_cli_subcommands() {
     assert_eq!(root_opts.initial_route, Route::Dashboard);
     assert!(root_opts.show_images);
     assert!(root_opts.emoji_flags);
+    assert!(!root_opts.dev_mode);
 }
 
 #[tokio::test]
@@ -450,4 +453,64 @@ async fn renders_race_classification_with_avg_speed_and_normalized_status() {
     assert!(rac_str.contains("MOY KM/H"));
     assert!(!rac_str.contains("OUTSTND"));
     assert!(!rac_str.contains("NOTFINISHFIRST"));
+}
+
+#[tokio::test]
+async fn emits_dev_request_traces_to_stderr_while_keeping_json_stdout_clean() {
+    let server = setup_mock_server().await;
+    let temp = TempDir::new().expect("tempdir");
+    let config = AppConfig::default();
+
+    let cli_dev = Cli::parse_from([
+        "gpterm",
+        "standings",
+        "bmw",
+        "--season",
+        "2025",
+        "--json",
+        "--dev",
+    ]);
+    let service = mock_service(&server, &temp, &cli_dev).expect("mock service");
+
+    let mut out_first = Vec::new();
+    let mut err_first = Vec::new();
+    run_cli(
+        &cli_dev,
+        &config,
+        &service,
+        true,
+        &mut out_first,
+        &mut err_first,
+    )
+    .await
+    .expect("bmw json dev first");
+
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&out_first).expect("stdout must remain pure JSON");
+    assert_eq!(parsed["season_year"], 2025);
+    let err_first_str = String::from_utf8(err_first).expect("utf8 stderr");
+    assert!(err_first_str.contains("[dev]"));
+    assert!(err_first_str.contains("HTTP 200"));
+    assert!(err_first_str.contains("/motogp/v1/results/seasons"));
+    assert!(err_first_str.contains("/motogp/v1/results/standings/bmwaward"));
+
+    // Second call uses the disk cache and logs CACHE traces to stderr
+    let mut out_second = Vec::new();
+    let mut err_second = Vec::new();
+    run_cli(
+        &cli_dev,
+        &config,
+        &service,
+        true,
+        &mut out_second,
+        &mut err_second,
+    )
+    .await
+    .expect("bmw json dev second");
+
+    let _: serde_json::Value =
+        serde_json::from_slice(&out_second).expect("second stdout pure JSON");
+    let err_second_str = String::from_utf8(err_second).expect("utf8 stderr");
+    assert!(err_second_str.contains("[dev]"));
+    assert!(err_second_str.contains("CACHE"));
 }

@@ -9,8 +9,8 @@ pub mod standings;
 pub mod teams;
 
 use gpterm_core::{
-    DualTimeDisplay, Locale, NonClassifiedGroup, RgbColor, TextKey, TrackWeather, country_iso2,
-    flag_emoji_from_iso,
+    DualTimeDisplay, Locale, NonClassifiedGroup, RequestSource, RgbColor, TextKey, TrackWeather,
+    country_iso2, flag_emoji_from_iso,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -30,17 +30,31 @@ pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
 /// Uniform horizontal spacing (in cells) between adjacent table columns.
 pub const TABLE_COL_SPACING: u16 = 2;
 
-/// Renders the entire GPterm TUI frame (header tabs, active view, footer bar, optional help overlay).
+/// Renders the entire GPterm TUI frame (header tabs, active view, optional Developer Mode console,
+/// footer bar, and optional circuit zoom / help overlays).
 pub fn render(frame: &mut Frame<'_>, app: &mut TuiApp) {
     let area = frame.area();
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Min(8),
-            Constraint::Length(2),
-        ])
-        .split(area);
+    let show_dev = app.dev_mode && area.height >= 18;
+    let chunks = if show_dev {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3),
+                Constraint::Min(8),
+                Constraint::Length(7),
+                Constraint::Length(2),
+            ])
+            .split(area)
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3),
+                Constraint::Min(8),
+                Constraint::Length(2),
+            ])
+            .split(area)
+    };
 
     render_header(frame, chunks[0], app);
 
@@ -52,7 +66,12 @@ pub fn render(frame: &mut Frame<'_>, app: &mut TuiApp) {
         Tab::Teams => teams::render(frame, chunks[1], app),
     }
 
-    render_footer(frame, chunks[2], app);
+    if show_dev {
+        render_dev_console(frame, chunks[2], app);
+        render_footer(frame, chunks[3], app);
+    } else {
+        render_footer(frame, chunks[2], app);
+    }
 
     if app.show_circuit_zoom {
         circuit_zoom::render(frame, area, app);
@@ -61,6 +80,67 @@ pub fn render(frame: &mut Frame<'_>, app: &mut TuiApp) {
     if app.show_help {
         help::render(frame, area, app);
     }
+}
+
+fn render_dev_console(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+    let locale = app.locale;
+    let theme = app.theme;
+
+    let count = app.request_traces.len();
+    let title = format!(" {} ({count}) ", locale.t(TextKey::TitleDevConsole));
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme.cutoff_line())
+        .style(theme.base())
+        .title(Span::styled(title, theme.cutoff_line()));
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+
+    let max_rows = usize::from(inner.height);
+    if max_rows == 0 {
+        return;
+    }
+
+    let lines: Vec<Line<'static>> = if app.request_traces.is_empty() {
+        vec![Line::from(Span::styled(
+            format!("  {}", locale.t(TextKey::MsgNoRequestsYet)),
+            theme.muted(),
+        ))]
+    } else {
+        let ep_max_w = inner.width.saturating_sub(33);
+        app.request_traces
+            .iter()
+            .rev()
+            .take(max_rows)
+            .map(|tr| {
+                let status_style = match tr.source {
+                    RequestSource::CacheHit => theme.cutoff_line(),
+                    RequestSource::HttpOk | RequestSource::HttpNotModified => {
+                        Style::new().fg(theme.rgb(crate::theme::TuiTheme::LIVE_GREEN))
+                    }
+                    RequestSource::StaleFallback => theme.warning_badge(),
+                    RequestSource::Error => theme.error_banner(),
+                };
+                let mut target = format!("{} {}", tr.method, tr.endpoint);
+                if let Some(detail) = &tr.detail {
+                    target.push_str(" (");
+                    target.push_str(detail);
+                    target.push(')');
+                }
+                Line::from(vec![
+                    Span::styled(format!(" {} ", tr.timestamp), theme.muted()),
+                    Span::styled(
+                        format!("{:<10} ", format!("[{}]", tr.status_label)),
+                        status_style,
+                    ),
+                    Span::styled(format!("{:>5}ms  ", tr.duration_ms), theme.muted()),
+                    Span::raw(truncate_with_ellipsis(&target, ep_max_w)),
+                ])
+            })
+            .collect()
+    };
+
+    frame.render_widget(Paragraph::new(lines).style(theme.base()), inner);
 }
 
 fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
@@ -78,10 +158,11 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         .position(|t| *t == app.active_tab)
         .unwrap_or(0);
 
+    let dev_suffix = if app.dev_mode { " • DEV" } else { "" };
     let status_suffix = if app.is_loading {
-        format!(" • {}", locale.t(TextKey::StatusLoading))
+        format!("{dev_suffix} • {}", locale.t(TextKey::StatusLoading))
     } else {
-        String::new()
+        dev_suffix.to_owned()
     };
 
     let right_title = match app.active_tab {
@@ -484,24 +565,25 @@ impl GroupedRiderIndices {
     }
 }
 
-/// Renders scrollable text inside a `Details & Visuals` panel, automatically displaying a
-/// vertical [`Scrollbar`] and a compact scroll hint (`↓ PgDn / J`, `↑↓ PgUp / PgDn`, `↑ PgUp / K`)
-/// whenever the wrapped content exceeds the available panel height.
+/// Renders scrollable text inside a `Details & Visuals` panel, placing a sleek slim vertical
+/// [`Scrollbar`] (`┃` on `│`, no arrows) directly on the right border of `border_area` plus a
+/// compact scroll hint (`↓ PgDn / J`, `↑↓ PgUp / PgDn`, `↑ PgUp / K`) whenever content overflows.
 pub fn render_scrollable_details(
     frame: &mut Frame<'_>,
-    area: Rect,
+    border_area: Rect,
+    content_area: Rect,
     app: &mut TuiApp,
     lines: Vec<Line<'static>>,
 ) {
-    if area.width == 0 || area.height == 0 {
+    if content_area.width == 0 || content_area.height == 0 {
         app.details_max_scroll = 0;
         app.details_scroll = 0;
         return;
     }
 
     let theme = app.theme;
-    let natural_lines = estimate_wrapped_lines(&lines, area.width);
-    let overflows = natural_lines > usize::from(area.height) && area.width >= 4;
+    let natural_lines = estimate_wrapped_lines(&lines, content_area.width);
+    let overflows = natural_lines > usize::from(content_area.height);
 
     if !overflows {
         app.details_max_scroll = 0;
@@ -509,26 +591,20 @@ pub fn render_scrollable_details(
         let paragraph = Paragraph::new(lines)
             .style(theme.base())
             .wrap(Wrap { trim: true });
-        frame.render_widget(paragraph, area);
+        frame.render_widget(paragraph, content_area);
         return;
     }
 
-    let (viewport, hint_area) = if area.height >= 4 {
+    let (text_area, hint_area) = if content_area.height >= 4 {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Min(2), Constraint::Length(1)])
-            .split(area);
+            .split(content_area);
         (chunks[0], Some(chunks[1]))
     } else {
-        (area, None)
+        (content_area, None)
     };
 
-    let text_area = Rect::new(
-        viewport.x,
-        viewport.y,
-        viewport.width.saturating_sub(1),
-        viewport.height,
-    );
     let total_lines = estimate_wrapped_lines(&lines, text_area.width.max(1));
     let max_scroll = u16::try_from(total_lines.saturating_sub(usize::from(text_area.height)))
         .unwrap_or(u16::MAX);
@@ -541,17 +617,23 @@ pub fn render_scrollable_details(
         .scroll((app.details_scroll, 0));
     frame.render_widget(paragraph, text_area);
 
-    let mut sb_state = ScrollbarState::new(usize::from(max_scroll.saturating_add(1)))
-        .position(usize::from(app.details_scroll))
-        .viewport_content_length(usize::from(text_area.height));
-    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(Some("▲"))
-        .end_symbol(Some("▼"))
-        .track_symbol(Some("│"))
-        .thumb_symbol("█")
-        .style(theme.muted())
-        .thumb_style(theme.cutoff_line());
-    frame.render_stateful_widget(scrollbar, viewport, &mut sb_state);
+    // Draw slim scrollbar cleanly onto the right border of `border_area` (matching `text_area` vertical span).
+    if border_area.width >= 2 && text_area.height >= 2 {
+        let sb_rect = Rect::new(
+            border_area.x,
+            text_area.y,
+            border_area.width,
+            text_area.height,
+        );
+        render_slim_border_scrollbar(
+            frame,
+            sb_rect,
+            usize::from(max_scroll.saturating_add(1)),
+            usize::from(app.details_scroll),
+            usize::from(text_area.height),
+            app,
+        );
+    }
 
     if let Some(hint_rect) = hint_area {
         let hint = if app.details_scroll == 0 {
@@ -564,6 +646,61 @@ pub fn render_scrollable_details(
         let hint_line = Line::from(Span::styled(hint, theme.cutoff_line())).right_aligned();
         frame.render_widget(Paragraph::new(hint_line).style(theme.base()), hint_rect);
     }
+}
+
+/// Renders a slim vertical [`Scrollbar`] (`┃` on `│`, no arrows) directly onto the right border
+/// of a bordered [`ratatui::widgets::Table`] whenever `total_rows` exceeds the visible body rows.
+pub fn render_table_scrollbar(
+    frame: &mut Frame<'_>,
+    table_area: Rect,
+    total_rows: usize,
+    visual_offset: usize,
+    app: &TuiApp,
+) {
+    if table_area.width < 3 || table_area.height <= 3 {
+        return;
+    }
+    // Top border (1) + column header (1) + bottom border (1) = 3 rows of chrome.
+    let visible_rows = usize::from(table_area.height.saturating_sub(3));
+    if total_rows <= visible_rows || visible_rows == 0 {
+        return;
+    }
+    let max_offset = total_rows.saturating_sub(visible_rows);
+    let sb_rect = Rect::new(
+        table_area.x,
+        table_area.y.saturating_add(2),
+        table_area.width,
+        table_area.height.saturating_sub(3),
+    );
+    render_slim_border_scrollbar(
+        frame,
+        sb_rect,
+        max_offset.saturating_add(1),
+        visual_offset.min(max_offset),
+        visible_rows,
+        app,
+    );
+}
+
+fn render_slim_border_scrollbar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    content_length: usize,
+    position: usize,
+    viewport_len: usize,
+    app: &TuiApp,
+) {
+    let mut sb_state = ScrollbarState::new(content_length)
+        .position(position)
+        .viewport_content_length(viewport_len);
+    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(None)
+        .end_symbol(None)
+        .track_symbol(Some("│"))
+        .thumb_symbol("┃")
+        .track_style(app.theme.border())
+        .thumb_style(app.theme.cutoff_line());
+    frame.render_stateful_widget(scrollbar, area, &mut sb_state);
 }
 
 fn estimate_wrapped_lines(lines: &[Line<'_>], width: u16) -> usize {
