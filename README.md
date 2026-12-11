@@ -27,6 +27,16 @@ Designed with a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `
 
 ---
 
+## Recommended Terminals
+
+For the best visual and interactive experience — including **HD inline rider portraits, team photos, and circuit maps** as well as smooth **mouse click/hover feedback** — a **graphics-capable terminal emulator** (supporting Kitty, iTerm2, or Sixel graphics) is recommended:
+
+- **Tested with:** [Rio Terminal](https://rioterm.com/) (HD inline images and mouse hover/clicks verified).
+- **Also expected to work:** other modern graphics-capable terminals such as **Kitty**, **Ghostty**, **WezTerm**, **Foot**, and **iTerm2**.
+- **Text-only terminals** (e.g., COSMIC Terminal, GNOME Terminal, Alacritty) remain fully supported with automatic 2×4 Unicode Braille fallbacks and the `o` shortcut to open cached HD photos and circuit maps in your OS image viewer (or `--no-images` / `--no-mouse` if preferred).
+
+---
+
 ## Documentation
 
 - [Documentation Index](docs/README.md)
