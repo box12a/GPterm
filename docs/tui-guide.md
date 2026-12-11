@@ -63,8 +63,9 @@ Mouse capture is intentionally **disabled by default** so native terminal text s
 | `t` | Toggle official pre-season / post-season tests on Calendar |
 | `r` | Force immediate data refresh |
 | `Space` | Pause / resume Live Timing smart auto-refresh *(Live tab only)* |
-| `z` | Zoom circuit map, rider portrait, or team photo fullscreen *(Live, Event, Session, Riders & Teams views)* |
-| `D` | Toggle Developer Mode drawer showing live API & disk-cache requests (`--dev` enables on startup) |
+| `z` | Zoom circuit map fullscreen *(and rider/team HD photos on graphics-capable terminals)* |
+| `o` | Open the official HD rider photo, team photo, or circuit map in your OS default image viewer (`xdg-open` / `open` / `start`) |
+| `D` | Toggle Developer Mode drawer showing live API & disk-cache requests plus the detected terminal graphics protocol (`--dev` enables on startup) |
 | `Ctrl+L` | Force a full synchronized screen redraw |
 | `L` | Switch interface language live between **English (`en`)** and **French (`fr`)** |
 | `?` | Toggle the centered keyboard shortcuts help overlay |
@@ -85,6 +86,6 @@ Whenever the MotoGP Pulselive API provides session weather conditions (`track`, 
 
 - **Transparent Terminal Background**: GPterm renders with `Color::Reset` backgrounds so your terminal's native theme and transparency are preserved.
 - **Official 24-bit TrueColor**: Team and rider badges use the exact hex colors published by MotoGP, automatically falling back to xterm 256-color palettes when TrueColor is unavailable, or monochrome when `--no-color` or `NO_COLOR` is set.
-- **PNG/JPG & Pure-Rust SVG Images + 2×4 Braille Circuits & Dual-Color Braille Photos**: Official circuit maps (`info.svg` preferred over `simple.png`), rider portraits (`.png`/`.jpg`), and team banners are downloaded through the ETag-backed disk cache (`cache_dir/assets/`), rasterized/decoded off the UI thread (`resvg` + `image` with automatic alpha compositing), and displayed via `ratatui-image` using **Kitty**, **Sixel**, or **iTerm2** HD pixels when supported. On Halfblocks-only terminals, circuit maps automatically render in **2×4 colored Unicode Braille** (with marker legend `■ FL/I1-I3`, `■ Speed Trap`) and rider portraits / team photos render in **dual-color 2×4 Unicode Braille** (`fg` + `bg` per cell with adaptive dithering, transparent cutout silhouettes, and automatic head-and-shoulders framing on Riders), all expandable fullscreen with **`z`**.
+- **Native HD Terminal Photos + Clean Text-Terminal Cards + OS Viewer (`o`)**: Official circuit maps (`info.svg` preferred over `simple.png`), rider portraits (`.png`/`.jpg`), and team banners are downloaded through the ETag-backed disk cache (`cache_dir/assets/`). On graphics-capable terminals (**Kitty**, **Ghostty**, **WezTerm**, **Foot**, **iTerm2**), GPterm automatically detects the native pixel protocol (`Kitty`, `Sixel`, or `iTerm2`) and renders crisp, full-resolution inline photos and circuit maps directly in the terminal (all expandable fullscreen with `z`). On text-only terminals without a pixel protocol (such as COSMIC Terminal, GNOME Terminal, or Alacritty), circuit maps stay crisp in **2×4 colored Unicode Braille** (with marker legend `■ FL/I1-I3`, `■ Speed Trap` and `z` zoom), while **Riders** and **Teams** display clean official-color profile cards instead of degraded text pixels. On **all** terminals, pressing **`o`** opens the locally cached HD photo or circuit map directly in your OS image viewer (`xdg-open` / `open` / `start`). Press **`D`** to inspect the detected graphics protocol in Developer Mode.
 - Pass `--no-images` (or set `show_images = false` in `config.toml`) to disable image rendering cleanly.
 - Pass `--ascii-flags` (or set `emoji_flags = false` in `config.toml`) if your terminal font does not include Unicode flag emojis and you prefer fixed-width `[ES]` / `[FR]` ISO codes.

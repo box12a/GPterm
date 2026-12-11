@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#026] Replace degraded text-mode rider/team photos with clean official-color cards, add `o` OS HD viewer launcher, show graphics protocol in Dev Mode, and safeguard `FlagSafeBackend` for native HD pixel protocols
+
+- **Timestamp (UTC)**: 2026-12-11T19:11:26Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-native-photo-fallback-and-viewer`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#026`
+
+### Summary
+Replaced degraded text-mode rider/team photo rendering on non-graphics terminals (such as COSMIC Terminal) with clean official-color profile cards while keeping Braille circuit maps, added cross-platform `o` shortcut (`xdg-open`/`open`/`start`) to open locally cached HD photos & circuit maps (`DiskCache::materialize_asset_file`), surfaced the detected graphics protocol (`Kitty HD`/`Sixel HD`/`iTerm2 HD`/`Text (Braille circuits)`) in Developer Mode (`D`), and safeguarded `FlagSafeBackend` so `\x1b[2K` flag row wipes never slice or re-transmit native Kitty/Sixel/iTerm2 pixel graphics.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{cache/mod.rs,service.rs,i18n/mod.rs}`, `crates/gpterm-tui/src/{app,error,images,input,lib,terminal}.rs`, `crates/gpterm-tui/src/views/{circuit_zoom,help,mod,riders,teams}.rs`, tests, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (66 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#025] Render rider portraits and team photos in dual-color 2×4 Unicode Braille on fallback terminals
 
 - **Timestamp (UTC)**: 2026-12-11T18:54:47Z
@@ -204,28 +226,6 @@ Added `DualTimeDisplay` + `parse_iso_fixed_offset` (handling both RFC 3339 and c
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (48 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#016] Highlight Live session states with high-contrast badges and adaptive titles, move Standby indicator to table border, and format local 24h `HHhMM` times with automatic year
-
-- **Timestamp (UTC)**: 2026-12-02T13:21:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-live-status-badge-and-24h-dates`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#016`
-
-### Summary
-Added `LiveSessionState` (`Live`, `RedFlag`, `Interrupted`, `Delayed`, `Finished`) with high-contrast pill badges (`finished_badge`, `red_flag_badge`, `warning_pill_badge`) and adaptive table titles (`Last Session — Finished` / `Dernière Session — Terminée`, `Red Flag`, etc.); moved `[Standby • auto ...]` / `[Auto: 3s]` to the timing table top-right border opposite the title; switched local timestamps to unambiguous 24h `HHhMM` format with automatic `/YYYY` whenever the year differs from the current year.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,lib.rs}`, `crates/gpterm-tui/src/{theme.rs,views/live.rs}`, tests
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (47 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

@@ -18,8 +18,9 @@ pub mod views;
 pub use app::{CalendarDrill, StandingsData, Tab, TuiApp, TuiOptions, ZoomTarget, run_tui};
 pub use error::{TuiError, TuiResult};
 pub use images::{
-    PhotoCrop, decode_image_bytes, detect_image_picker, render_braille_circuit,
-    render_braille_photo, render_quadrant_image,
+    PhotoCrop, decode_image_bytes, detect_image_picker, graphics_protocol_label,
+    open_file_in_system_viewer, render_braille_circuit, render_braille_photo,
+    render_quadrant_image,
 };
 pub use input::{TuiCommand, map_key_event};
 pub use terminal::FlagSafeBackend;

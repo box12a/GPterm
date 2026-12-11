@@ -312,6 +312,12 @@ pub enum TextKey {
     TitleDevConsole,
     /// Developer Mode empty state when no requests have been recorded yet.
     MsgNoRequestsYet,
+    /// Compact hint to open the high-resolution official visual in the OS viewer (`(o) Open HD`).
+    HintOpenHdVisual,
+    /// Action hint displayed inside clean text-terminal rider/team cards (`[o] Open HD photo`).
+    HintOpenHdPhoto,
+    /// Short informational note when inline HD photos require a graphics-capable terminal.
+    NoteGraphicsTerminalPhotos,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -596,5 +602,17 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         }
         (Locale::En, TextKey::MsgNoRequestsYet) => "No requests recorded yet.",
         (Locale::Fr, TextKey::MsgNoRequestsYet) => "Aucune requête enregistrée pour le moment.",
+        (Locale::En, TextKey::HintOpenHdVisual) => "(o) Open HD",
+        (Locale::Fr, TextKey::HintOpenHdVisual) => "(o) Ouvrir HD",
+        (Locale::En, TextKey::HintOpenHdPhoto) => "Press 'o' to open HD photo in system viewer",
+        (Locale::Fr, TextKey::HintOpenHdPhoto) => {
+            "Appuyez sur 'o' pour ouvrir la photo HD dans la visionneuse"
+        }
+        (Locale::En, TextKey::NoteGraphicsTerminalPhotos) => {
+            "Inline HD photos auto-enable in Kitty, Ghostty, WezTerm, or Foot."
+        }
+        (Locale::Fr, TextKey::NoteGraphicsTerminalPhotos) => {
+            "Photos HD intégrées automatiques sur Kitty, Ghostty, WezTerm ou Foot."
+        }
     }
 }

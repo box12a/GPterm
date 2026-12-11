@@ -1056,3 +1056,60 @@ async fn records_api_and_cache_request_traces_in_developer_mode_tracer() {
             && t.status_label == "HTTP 404"
     }));
 }
+
+#[test]
+fn materializes_cached_assets_with_proper_extensions_for_os_viewer() {
+    use gpterm_core::CachedAsset;
+
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+
+    let png_asset = CachedAsset {
+        bytes: vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3],
+        content_type: None,
+        etag: None,
+    };
+    let png_path = cache
+        .materialize_asset_file(
+            "https://resources.motogp.pulselive.com/riders/93",
+            &png_asset,
+        )
+        .expect("materialize png");
+    assert_eq!(png_path.extension().and_then(|e| e.to_str()), Some("png"));
+    assert_eq!(std::fs::read(&png_path).expect("read png"), png_asset.bytes);
+
+    let jpg_asset = CachedAsset {
+        bytes: vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10],
+        content_type: Some("image/jpeg".to_owned()),
+        etag: None,
+    };
+    let jpg_path = cache
+        .materialize_asset_file(
+            "https://resources.motogp.pulselive.com/teams/duc",
+            &jpg_asset,
+        )
+        .expect("materialize jpg");
+    assert_eq!(jpg_path.extension().and_then(|e| e.to_str()), Some("jpg"));
+
+    let svg_asset = CachedAsset {
+        bytes: b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".to_vec(),
+        content_type: Some("image/svg+xml".to_owned()),
+        etag: None,
+    };
+    let svg_path = cache
+        .materialize_asset_file(
+            "https://resources.motogp.pulselive.com/circuits/info.svg",
+            &svg_asset,
+        )
+        .expect("materialize svg");
+    assert_eq!(svg_path.extension().and_then(|e| e.to_str()), Some("svg"));
+
+    // Calling again with identical bytes returns the same path cleanly
+    let svg_path_again = cache
+        .materialize_asset_file(
+            "https://resources.motogp.pulselive.com/circuits/info.svg",
+            &svg_asset,
+        )
+        .expect("idempotent materialize");
+    assert_eq!(svg_path, svg_path_again);
+}

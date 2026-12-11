@@ -67,7 +67,11 @@ const HELP_ENTRIES_EN: &[(&str, &str)] = &[
     ("Space", "Pause / resume Live Timing auto-refresh"),
     (
         "z",
-        "Zoom circuit map, rider portrait, or team photo fullscreen",
+        "Zoom circuit map (and HD photos on graphics terminals)",
+    ),
+    (
+        "o",
+        "Open HD rider photo, team photo, or circuit map in OS viewer",
     ),
     (
         "D",
@@ -120,7 +124,11 @@ const HELP_ENTRIES_FR: &[(&str, &str)] = &[
     ),
     (
         "z",
-        "Agrandir le circuit, le portrait pilote ou la photo équipe",
+        "Agrandir le circuit (et les photos HD sur terminal graphique)",
+    ),
+    (
+        "o",
+        "Ouvrir la photo HD (pilote, équipe) ou le circuit dans la visionneuse",
     ),
     (
         "D",

@@ -10,8 +10,9 @@ use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 use crate::app::TuiApp;
 use crate::images::PhotoCrop;
 use crate::views::{
-    TABLE_COL_SPACING, render_photo_box, render_scrollable_details, render_table_scrollbar,
-    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
+    TABLE_COL_SPACING, push_card_accent_bar, push_open_hd_photo_hint, render_photo_box,
+    render_scrollable_details, render_table_scrollbar, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis,
 };
 
 /// Renders the Official Teams Roster tab.
@@ -95,6 +96,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
 fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
+    let inline_hd = app.supports_native_hd_images();
 
     let outer = Block::default()
         .borders(Borders::ALL)
@@ -107,20 +109,18 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(inner);
-
     let idx = app.teams_table.selected().unwrap_or(0);
     let (img_url, caption, lines) = if let Some(team) = app.teams.get(idx) {
-        let mut details = vec![
-            Line::from(vec![
-                Span::styled("██ ", theme.official_accent(team.color)),
-                Span::styled(team.name.clone(), theme.brand_title()),
-            ]),
-            Line::default(),
-        ];
+        let mut details = Vec::new();
+        if !inline_hd {
+            push_card_accent_bar(&mut details, inner.width, team.color, theme);
+        }
+        details.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled("██ ", theme.official_accent(team.color)),
+            Span::styled(team.name.clone(), theme.brand_title()),
+        ]));
+        details.push(Line::default());
         if let Some(ctor) = &team.constructor_name {
             details.push(Line::from(format!(
                 "  {}: {ctor}",
@@ -133,6 +133,18 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                 locale.t(TextKey::ColKind)
             )));
         }
+        if let Some(color) = team.color {
+            details.push(Line::from(vec![
+                Span::styled(
+                    format!("  {}: ", locale.t(TextKey::ColColor)),
+                    theme.muted(),
+                ),
+                Span::styled(
+                    format!(" {} ", color.background.to_hex()),
+                    theme.official_badge(Some(color)),
+                ),
+            ]));
+        }
         if !team.rider_names.is_empty() {
             details.push(Line::default());
             details.push(Line::from(Span::styled(
@@ -143,6 +155,9 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                 details.push(Line::from(format!("   • {name}")));
             }
         }
+        if !inline_hd && team.picture_url.is_some() {
+            push_open_hd_photo_hint(&mut details, locale, theme);
+        }
         (team.picture_url.clone(), team.name.clone(), details)
     } else {
         (
@@ -152,14 +167,23 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
     };
 
-    render_photo_box(
-        frame,
-        sections[0],
-        app,
-        img_url.as_deref(),
-        &caption,
-        PhotoCrop::Full,
-        true,
-    );
-    render_scrollable_details(frame, area, sections[1], app, lines);
+    if inline_hd {
+        let sections = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(inner);
+
+        render_photo_box(
+            frame,
+            sections[0],
+            app,
+            img_url.as_deref(),
+            &caption,
+            PhotoCrop::Full,
+            true,
+        );
+        render_scrollable_details(frame, area, sections[1], app, lines);
+    } else {
+        render_scrollable_details(frame, area, inner, app, lines);
+    }
 }

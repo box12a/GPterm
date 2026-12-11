@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
@@ -201,6 +202,13 @@ impl<C: MotoGpClient> MotoGpService<C> {
             started.elapsed(),
             detail,
         ));
+    }
+
+    /// Downloads and caches an official MotoGP visual asset (`PNG`, `JPG`, `SVG`) with `ETag` revalidation,
+    /// returning a local file path with the proper extension ready to open in an OS image viewer.
+    pub async fn fetch_asset_file_cached(&self, url: &str) -> CoreResult<PathBuf> {
+        let asset = self.fetch_asset_cached(url).await?;
+        self.cache.materialize_asset_file(url, &asset)
     }
 
     /// Downloads and caches an official MotoGP visual asset (`PNG`, `JPG`, `SVG`) with `ETag` revalidation.

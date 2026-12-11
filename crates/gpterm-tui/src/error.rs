@@ -20,4 +20,8 @@ pub enum TuiError {
     /// Failure decoding a PNG/JPG/WebP or SVG visual asset.
     #[error("image decode error: {0}")]
     ImageDecode(String),
+
+    /// Failure launching the operating system's default viewer for a cached visual asset.
+    #[error("external viewer error: {0}")]
+    ExternalViewer(String),
 }
