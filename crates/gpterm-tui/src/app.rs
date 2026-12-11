@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use crossterm::event::{self, Event};
+use crossterm::event::{self, Event, MouseButton, MouseEvent, MouseEventKind};
 use gpterm_api::{MotoGpClient, SeasonYear};
 use gpterm_core::domain::{
     BmwAwardStandings, Category, CircuitSpecs, EventDetail, EventSummary, GroupStandings,
@@ -23,7 +23,7 @@ use crate::error::TuiResult;
 use crate::images::{
     decode_image_bytes, detect_image_picker, graphics_protocol_label, open_file_in_system_viewer,
 };
-use crate::input::{TuiCommand, map_key_event};
+use crate::input::{HitAction, HitMap, ScrollTarget, TuiCommand, map_key_event};
 use crate::terminal::TerminalGuard;
 use crate::theme::TuiTheme;
 use crate::views;
@@ -147,6 +147,8 @@ pub struct TuiOptions {
     pub use_colors: bool,
     /// Whether Unicode flag emojis are enabled (`false` when `--ascii-flags`).
     pub emoji_flags: bool,
+    /// Whether Crossterm mouse click and scroll capture is enabled (`false` when `--no-mouse`).
+    pub enable_mouse: bool,
     /// Whether Developer Mode (live API & cache request console) is enabled on startup (`--dev`).
     pub dev_mode: bool,
     /// Deep-link route parsed from CLI arguments.
@@ -162,10 +164,28 @@ impl Default for TuiOptions {
             show_images: true,
             use_colors: true,
             emoji_flags: true,
+            enable_mouse: true,
             dev_mode: false,
             initial_route: Route::Dashboard,
         }
     }
+}
+
+/// Outcome returned by [`TuiApp::apply_mouse_event`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MouseOutcome {
+    /// Whether the active view requires a fresh async data fetch from [`MotoGpService`].
+    pub needs_fetch: bool,
+    /// Whether the user clicked an `Open HD` action (`o`) to open the cached visual externally.
+    pub open_external: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LastRowClick {
+    tab: Tab,
+    drill: CalendarDrill,
+    row: usize,
+    at: Instant,
 }
 
 /// Loaded standings table payload for the active [`StandingsKind`].
@@ -280,6 +300,10 @@ pub struct TuiApp {
     needs_clear: bool,
     /// Dirty flag indicating that visible UI state changed and an incremental redraw is needed.
     needs_redraw: bool,
+    /// Render-time map of clickable/scrollable UI rectangles for mouse support.
+    pub hit_map: HitMap,
+    /// Tracks the previous table row click for double-click drill-down (`Enter`).
+    last_row_click: Option<LastRowClick>,
     /// Whether the event loop should exit cleanly.
     pub should_quit: bool,
 }
@@ -339,6 +363,8 @@ impl TuiApp {
             fetch_generation: 0,
             needs_clear: false,
             needs_redraw: true,
+            hit_map: HitMap::default(),
+            last_row_click: None,
             should_quit: false,
         };
 
@@ -773,6 +799,163 @@ impl TuiApp {
         needs_fetch
     }
 
+    /// Directly selects a Standings sub-tab (`Riders`, `BMW M Award`, `Teams`, `Constructors`),
+    /// returning `true` if a new data fetch is needed.
+    pub fn select_sub_tab(&mut self, kind: StandingsKind) -> bool {
+        if self.active_tab != Tab::Standings || self.standings_kind == kind {
+            return false;
+        }
+        self.standings_kind = kind;
+        self.standings = None;
+        self.standings_table.select(None);
+        self.reset_details_scroll();
+        self.needs_redraw = true;
+        true
+    }
+
+    /// Selects a specific logical row in the currently active main table.
+    pub fn select_table_row(&mut self, logical_idx: usize) -> bool {
+        let len = self.active_table_len();
+        if logical_idx >= len {
+            return false;
+        }
+        let state = self.active_table_state_mut();
+        let changed = state.selected() != Some(logical_idx);
+        state.select(Some(logical_idx));
+        self.on_selection_changed(changed);
+        if changed {
+            self.needs_redraw = true;
+        }
+        changed
+    }
+
+    /// Applies a Crossterm [`MouseEvent`] against [`Self::hit_map`] (`btop`/`htop`-style clicks,
+    /// double-click drill-down, right-click back/close, and contextual left/right wheel scrolling).
+    pub fn apply_mouse_event(&mut self, event: MouseEvent) -> MouseOutcome {
+        match event.kind {
+            MouseEventKind::Down(MouseButton::Right) => {
+                let cmd = if self.show_help {
+                    TuiCommand::ToggleHelp
+                } else if self.show_circuit_zoom {
+                    TuiCommand::ToggleCircuitZoom
+                } else {
+                    TuiCommand::Back
+                };
+                MouseOutcome {
+                    needs_fetch: self.apply_command(cmd),
+                    open_external: false,
+                }
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                if self.show_help || self.show_circuit_zoom {
+                    return MouseOutcome::default();
+                }
+                let is_up = matches!(event.kind, MouseEventKind::ScrollUp);
+                let cmd = match self.hit_map.scroll_target(event.column, event.row) {
+                    ScrollTarget::Details => {
+                        if is_up {
+                            TuiCommand::ScrollDetailsUp
+                        } else {
+                            TuiCommand::ScrollDetailsDown
+                        }
+                    }
+                    ScrollTarget::Table => {
+                        if is_up {
+                            TuiCommand::MoveUp
+                        } else {
+                            TuiCommand::MoveDown
+                        }
+                    }
+                    ScrollTarget::None => return MouseOutcome::default(),
+                };
+                MouseOutcome {
+                    needs_fetch: self.apply_command(cmd),
+                    open_external: false,
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.handle_left_click(event.column, event.row)
+            }
+            _ => MouseOutcome::default(),
+        }
+    }
+
+    fn handle_left_click(&mut self, col: u16, row: u16) -> MouseOutcome {
+        const DOUBLE_CLICK_MS: u64 = 450;
+
+        if self.show_help || self.show_circuit_zoom {
+            let pos = ratatui::layout::Position::new(col, row);
+            if self
+                .hit_map
+                .active_popup()
+                .is_some_and(|r| !r.contains(pos))
+            {
+                let cmd = if self.show_help {
+                    TuiCommand::ToggleHelp
+                } else {
+                    TuiCommand::ToggleCircuitZoom
+                };
+                return MouseOutcome {
+                    needs_fetch: self.apply_command(cmd),
+                    open_external: false,
+                };
+            }
+            if let Some((HitAction::Command(cmd), _)) = self.hit_map.resolve_click(col, row) {
+                return MouseOutcome {
+                    needs_fetch: self.apply_command(cmd),
+                    open_external: cmd == TuiCommand::OpenVisualExternally,
+                };
+            }
+            return MouseOutcome::default();
+        }
+
+        let Some((action, drillable)) = self.hit_map.resolve_click(col, row) else {
+            return MouseOutcome::default();
+        };
+
+        match action {
+            HitAction::Command(cmd) => {
+                self.last_row_click = None;
+                MouseOutcome {
+                    needs_fetch: self.apply_command(cmd),
+                    open_external: cmd == TuiCommand::OpenVisualExternally,
+                }
+            }
+            HitAction::SelectSubTab(kind) => {
+                self.last_row_click = None;
+                MouseOutcome {
+                    needs_fetch: self.select_sub_tab(kind),
+                    open_external: false,
+                }
+            }
+            HitAction::SelectTableRow(logical_idx) => {
+                let is_double = drillable
+                    && self.last_row_click.as_ref().is_some_and(|prev| {
+                        prev.tab == self.active_tab
+                            && prev.drill == self.calendar_drill
+                            && prev.row == logical_idx
+                            && prev.at.elapsed() <= Duration::from_millis(DOUBLE_CLICK_MS)
+                    });
+                let _ = self.select_table_row(logical_idx);
+                if is_double {
+                    self.last_row_click = None;
+                    MouseOutcome {
+                        needs_fetch: self.apply_command(TuiCommand::Enter),
+                        open_external: false,
+                    }
+                } else {
+                    self.last_row_click = Some(LastRowClick {
+                        tab: self.active_tab,
+                        drill: self.calendar_drill.clone(),
+                        row: logical_idx,
+                        at: Instant::now(),
+                    });
+                    MouseOutcome::default()
+                }
+            }
+        }
+    }
+
     /// Resets the `Details & Visuals` vertical scroll position back to the top.
     pub const fn reset_details_scroll(&mut self) {
         self.details_scroll = 0;
@@ -1081,7 +1264,7 @@ where
     let picker = detect_image_picker(options.show_images);
     let poll_interval = Duration::from_millis(options.poll_interval_ms.max(1_000));
 
-    let mut guard = TerminalGuard::enter()?;
+    let mut guard = TerminalGuard::enter_with_mouse(options.enable_mouse)?;
     let mut app = TuiApp::new(options);
     app.use_braille_circuits = picker
         .as_ref()
@@ -1210,6 +1393,27 @@ where
                         triggered_fetch = true;
                         break;
                     }
+                }
+            }
+            Event::Mouse(mouse) => {
+                let outcome = app.apply_mouse_event(mouse);
+                if outcome.open_external
+                    && let Some(url) = app.openable_visual_url().map(str::to_owned)
+                {
+                    app.last_error = None;
+                    app.mark_dirty();
+                    spawn_external_visual_open(service, url, tx);
+                }
+                if app.should_quit {
+                    break;
+                }
+                if outcome.needs_fetch {
+                    trigger_active_fetch(app, service, tx);
+                    if app.active_tab == Tab::Live {
+                        *last_live_poll = Instant::now();
+                    }
+                    triggered_fetch = true;
+                    break;
                 }
             }
             _ => {}

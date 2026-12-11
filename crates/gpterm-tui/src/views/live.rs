@@ -16,9 +16,9 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 use crate::app::TuiApp;
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    render_circuit_with_legend, render_scrollable_details, render_table_scrollbar,
-    render_table_section_headers, resolve_table_col_widths, split_main_and_side,
-    truncate_with_ellipsis, weather_detail_lines,
+    invert_visual_row_map, render_circuit_with_legend, render_scrollable_details,
+    render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -125,20 +125,12 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .style(theme.base());
 
     frame.render_stateful_widget(table, layout[1], &mut visual_state);
-    render_table_section_headers(
-        frame,
-        layout[1],
-        visual_state.offset(),
-        &section_headers,
-        app,
-    );
-    render_table_scrollbar(
-        frame,
-        layout[1],
-        total_visual_rows,
-        visual_state.offset(),
-        app,
-    );
+    let offset = visual_state.offset();
+    let row_map = invert_visual_row_map(total_visual_rows, &visual_row_of_logical);
+    app.hit_map
+        .set_mapped_table(layout[1], offset, row_map, false);
+    render_table_section_headers(frame, layout[1], offset, &section_headers, app);
+    render_table_scrollbar(frame, layout[1], total_visual_rows, offset, app);
 }
 
 const fn live_table_title_key(state: LiveSessionState) -> TextKey {

@@ -9,6 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Tabs, Wrap};
 
 use crate::app::{StandingsData, TuiApp};
+use crate::input::HitAction;
 use crate::views::{
     TABLE_COL_SPACING, format_country_prefix, render_scrollable_details, render_table_scrollbar,
     resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
@@ -38,15 +39,29 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     }
 }
 
-fn render_sub_tabs(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_sub_tabs(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
 
     // Style only the exact label Span (with plain un-underlined spaces around it and empty Tabs
-    // padding) so the underline stops strictly at the text boundaries.
+    // padding) so the underline stops strictly at the text boundaries, and record exact hit rects.
+    let sub_y = area.y + 1;
+    let max_x = area.x.saturating_add(area.width.saturating_sub(1));
+    let mut cur_x = area.x.saturating_add(1);
     let titles: Vec<Line<'_>> = SUB_TABS
         .iter()
         .map(|(kind, key)| {
+            let label = locale.t(*key);
+            let w = u16::try_from(Span::raw(label).width())
+                .unwrap_or(0)
+                .saturating_add(2);
+            if cur_x < max_x && w > 0 {
+                app.hit_map.push_click(
+                    Rect::new(cur_x, sub_y, w.min(max_x - cur_x), 1),
+                    HitAction::SelectSubTab(*kind),
+                );
+            }
+            cur_x = cur_x.saturating_add(w).saturating_add(1);
             let style = if *kind == app.standings_kind {
                 theme.active_sub_tab()
             } else {
@@ -54,7 +69,7 @@ fn render_sub_tabs(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             };
             Line::from(vec![
                 Span::raw(" "),
-                Span::styled(locale.t(*key), style),
+                Span::styled(label, style),
                 Span::raw(" "),
             ])
         })
@@ -279,7 +294,10 @@ fn render_riders_table(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, area, &mut app.standings_table);
-    render_table_scrollbar(frame, area, total_rows, app.standings_table.offset(), app);
+    let offset = app.standings_table.offset();
+    app.hit_map
+        .set_simple_table(area, offset, total_rows, false);
+    render_table_scrollbar(frame, area, total_rows, offset, app);
 }
 
 fn render_bmw_table(
@@ -366,7 +384,10 @@ fn render_bmw_table(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, area, &mut app.standings_table);
-    render_table_scrollbar(frame, area, total_rows, app.standings_table.offset(), app);
+    let offset = app.standings_table.offset();
+    app.hit_map
+        .set_simple_table(area, offset, total_rows, false);
+    render_table_scrollbar(frame, area, total_rows, offset, app);
 }
 
 fn render_group_table(
@@ -446,7 +467,10 @@ fn render_group_table(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, area, &mut app.standings_table);
-    render_table_scrollbar(frame, area, total_rows, app.standings_table.offset(), app);
+    let offset = app.standings_table.offset();
+    app.hit_map
+        .set_simple_table(area, offset, total_rows, false);
+    render_table_scrollbar(frame, area, total_rows, offset, app);
 }
 
 fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {

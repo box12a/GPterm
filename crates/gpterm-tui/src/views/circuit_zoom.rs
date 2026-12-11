@@ -18,6 +18,7 @@ use crate::views::{render_circuit_image_box, render_photo_box};
 /// Renders the centered zoomed visual popup (circuit map, rider portrait, or team photo).
 pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let popup = centered_rect(86, 86, area);
+    app.hit_map.set_active_popup(popup);
     frame.render_widget(Clear, popup);
 
     let Some(target) = app.active_zoom_target() else {
