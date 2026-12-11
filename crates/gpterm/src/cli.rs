@@ -50,6 +50,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub ascii_flags: bool,
 
+    /// Disable mouse click and scroll capture in the TUI (enables direct terminal text selection without holding Shift).
+    #[arg(long, global = true)]
+    pub no_mouse: bool,
+
     /// Enable Developer Mode: show live API & cache requests in the TUI drawer (or on `stderr` in `--cli` mode).
     #[arg(long = "dev", global = true)]
     pub dev_mode: bool,

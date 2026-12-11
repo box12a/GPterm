@@ -10,6 +10,7 @@ use std::io::{self, Stdout, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::cursor::MoveTo;
+use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::style::{Attribute, SetAttribute};
 use crossterm::terminal::{
     BeginSynchronizedUpdate, Clear as TermClear, ClearType as TermClearType, EndSynchronizedUpdate,
@@ -26,6 +27,9 @@ use crate::error::TuiResult;
 
 /// Global guard tracking whether the process currently owns an active alternate screen.
 static TERMINAL_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Global guard tracking whether mouse capture was enabled on the terminal.
+static MOUSE_CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Default)]
 struct ShadowCell {
@@ -319,17 +323,29 @@ pub struct TerminalGuard {
 }
 
 impl TerminalGuard {
-    /// Installs a panic hook, enters Crossterm raw mode and alternate screen (without
-    /// enabling mouse capture), and returns an initialized Ratatui [`Terminal`].
+    /// Installs a panic hook, enters Crossterm raw mode and alternate screen with mouse
+    /// capture enabled by default, and returns an initialized Ratatui [`Terminal`].
     pub fn enter() -> TuiResult<Self> {
+        Self::enter_with_mouse(true)
+    }
+
+    /// Installs a panic hook, enters Crossterm raw mode and alternate screen (optionally
+    /// enabling Crossterm mouse click/scroll capture), and returns an initialized [`Terminal`].
+    pub fn enter_with_mouse(enable_mouse: bool) -> TuiResult<Self> {
         install_panic_hook();
         enable_raw_mode()?;
         let mut stdout = io::stdout();
-        if let Err(err) = execute!(stdout, EnterAlternateScreen) {
+        let enter_res = if enable_mouse {
+            execute!(stdout, EnterAlternateScreen, EnableMouseCapture)
+        } else {
+            execute!(stdout, EnterAlternateScreen)
+        };
+        if let Err(err) = enter_res {
             let _ = disable_raw_mode();
             return Err(err.into());
         }
         TERMINAL_ACTIVE.store(true, Ordering::SeqCst);
+        MOUSE_CAPTURE_ACTIVE.store(enable_mouse, Ordering::SeqCst);
 
         let backend = FlagSafeBackend::new(stdout);
         let mut terminal = match Terminal::new(backend) {
@@ -386,9 +402,19 @@ impl Drop for TerminalGuard {
 /// Best-effort restoration of normal terminal mode (safe to call from `Drop` or panic hooks).
 pub fn restore_terminal_best_effort() {
     if TERMINAL_ACTIVE.swap(false, Ordering::SeqCst) {
+        let disable_mouse = MOUSE_CAPTURE_ACTIVE.swap(false, Ordering::SeqCst);
         let _ = disable_raw_mode();
         let mut stdout = io::stdout();
-        let _ = execute!(stdout, EndSynchronizedUpdate, LeaveAlternateScreen);
+        if disable_mouse {
+            let _ = execute!(
+                stdout,
+                DisableMouseCapture,
+                EndSynchronizedUpdate,
+                LeaveAlternateScreen
+            );
+        } else {
+            let _ = execute!(stdout, EndSynchronizedUpdate, LeaveAlternateScreen);
+        }
     }
 }
 

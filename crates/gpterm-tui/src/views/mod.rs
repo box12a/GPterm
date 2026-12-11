@@ -23,6 +23,7 @@ use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{CalendarDrill, Tab, TuiApp};
 use crate::images::{PhotoCrop, render_braille_circuit, render_braille_photo};
+use crate::input::{HitAction, TuiCommand};
 
 /// Minimum terminal width required to show the adaptive right-hand detail/visual/weather panel.
 pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
@@ -33,6 +34,7 @@ pub const TABLE_COL_SPACING: u16 = 2;
 /// Renders the entire GPterm TUI frame (header tabs, active view, optional Developer Mode console,
 /// footer bar, and optional circuit zoom / help overlays).
 pub fn render(frame: &mut Frame<'_>, app: &mut TuiApp) {
+    app.hit_map.clear();
     let area = frame.area();
     let show_dev = app.dev_mode && area.height >= 18;
     let chunks = if show_dev {
@@ -147,15 +149,33 @@ fn render_dev_console(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     frame.render_widget(Paragraph::new(lines).style(theme.base()), inner);
 }
 
-fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_header(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
 
-    let titles: Vec<Line<'_>> = Tab::ALL
+    let labels: Vec<String> = Tab::ALL
         .iter()
         .enumerate()
-        .map(|(i, tab)| Line::from(format!(" {} {} ", i + 1, locale.t(tab.label_key()))))
+        .map(|(i, tab)| format!(" {} {} ", i + 1, locale.t(tab.label_key())))
         .collect();
+
+    // Register exact clickable Rect for each top-level tab (matching `.padding("", "")` + `"│"`).
+    let tab_y = area.y + 1;
+    let max_x = area.x.saturating_add(area.width.saturating_sub(1));
+    let mut cur_x = area.x.saturating_add(1);
+    for (tab, label) in Tab::ALL.iter().zip(&labels) {
+        let w = u16::try_from(Span::raw(label.as_str()).width()).unwrap_or(0);
+        if cur_x < max_x && w > 0 {
+            let clamped_w = w.min(max_x - cur_x);
+            app.hit_map.push_click(
+                Rect::new(cur_x, tab_y, clamped_w, 1),
+                HitAction::Command(TuiCommand::SelectTab(*tab)),
+            );
+        }
+        cur_x = cur_x.saturating_add(w).saturating_add(1);
+    }
+
+    let titles: Vec<Line<'_>> = labels.into_iter().map(Line::from).collect();
 
     let selected = Tab::ALL
         .iter()
@@ -209,6 +229,7 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 
     let tabs = Tabs::new(titles)
         .select(selected)
+        .padding("", "")
         .style(theme.base().patch(theme.inactive_tab()))
         .highlight_style(theme.active_tab())
         .divider(Span::styled("│", theme.muted()))
@@ -260,10 +281,173 @@ pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
     }
 }
 
-fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let theme = app.theme;
-    let footer_bar = contextual_footer_bar(app);
+#[allow(clippy::too_many_lines)]
+fn footer_items(app: &TuiApp) -> &'static [(&'static str, Option<TuiCommand>)] {
+    match (app.locale, app.active_tab, &app.calendar_drill) {
+        (Locale::En, Tab::Live, _) => &[
+            ("1-5/Tab Tabs", None),
+            ("↑↓/jk Nav", None),
+            ("z Circuit", Some(TuiCommand::ToggleCircuitZoom)),
+            ("o HD", Some(TuiCommand::OpenVisualExternally)),
+            ("r Refresh", Some(TuiCommand::Refresh)),
+            ("Space Auto", Some(TuiCommand::ToggleAutoRefresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Help", Some(TuiCommand::ToggleHelp)),
+            ("q Quit", Some(TuiCommand::Quit)),
+        ],
+        (Locale::Fr, Tab::Live, _) => &[
+            ("1-5/Tab Onglets", None),
+            ("↑↓/jk Nav", None),
+            ("z Circuit", Some(TuiCommand::ToggleCircuitZoom)),
+            ("o HD", Some(TuiCommand::OpenVisualExternally)),
+            ("r Actu", Some(TuiCommand::Refresh)),
+            ("Espace Auto", Some(TuiCommand::ToggleAutoRefresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Aide", Some(TuiCommand::ToggleHelp)),
+            ("q Quitter", Some(TuiCommand::Quit)),
+        ],
+        (Locale::En, Tab::Standings, _) => &[
+            ("1-5/Tab Tabs", None),
+            ("↑↓/jk Nav", None),
+            ("←→/hl Sub", Some(TuiCommand::NextSubTab)),
+            ("[ Prev Season", Some(TuiCommand::PrevSeason)),
+            ("] Next Season", Some(TuiCommand::NextSeason)),
+            ("c Cat", Some(TuiCommand::CycleCategory)),
+            ("r Refresh", Some(TuiCommand::Refresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Help", Some(TuiCommand::ToggleHelp)),
+            ("q Quit", Some(TuiCommand::Quit)),
+        ],
+        (Locale::Fr, Tab::Standings, _) => &[
+            ("1-5/Tab Onglets", None),
+            ("↑↓/jk Nav", None),
+            ("←→/hl Sous", Some(TuiCommand::NextSubTab)),
+            ("[ Saison préc.", Some(TuiCommand::PrevSeason)),
+            ("] Saison suiv.", Some(TuiCommand::NextSeason)),
+            ("c Cat", Some(TuiCommand::CycleCategory)),
+            ("r Actu", Some(TuiCommand::Refresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Aide", Some(TuiCommand::ToggleHelp)),
+            ("q Quitter", Some(TuiCommand::Quit)),
+        ],
+        (Locale::En, Tab::Calendar, CalendarDrill::List) => &[
+            ("1-5/Tab Tabs", None),
+            ("↑↓/jk Nav", None),
+            ("Enter Open", Some(TuiCommand::Enter)),
+            ("t Tests", Some(TuiCommand::ToggleTests)),
+            ("[ Prev Season", Some(TuiCommand::PrevSeason)),
+            ("] Next Season", Some(TuiCommand::NextSeason)),
+            ("r Refresh", Some(TuiCommand::Refresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Help", Some(TuiCommand::ToggleHelp)),
+            ("q Quit", Some(TuiCommand::Quit)),
+        ],
+        (Locale::Fr, Tab::Calendar, CalendarDrill::List) => &[
+            ("1-5/Tab Onglets", None),
+            ("↑↓/jk Nav", None),
+            ("Entrée Ouvrir", Some(TuiCommand::Enter)),
+            ("t Essais", Some(TuiCommand::ToggleTests)),
+            ("[ Saison préc.", Some(TuiCommand::PrevSeason)),
+            ("] Saison suiv.", Some(TuiCommand::NextSeason)),
+            ("r Actu", Some(TuiCommand::Refresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Aide", Some(TuiCommand::ToggleHelp)),
+            ("q Quitter", Some(TuiCommand::Quit)),
+        ],
+        (Locale::En, Tab::Calendar, _) => &[
+            ("1-5/Tab Tabs", None),
+            ("↑↓/jk Nav", None),
+            ("Enter Open", Some(TuiCommand::Enter)),
+            ("Esc Back", Some(TuiCommand::Back)),
+            ("z Circuit", Some(TuiCommand::ToggleCircuitZoom)),
+            ("o HD", Some(TuiCommand::OpenVisualExternally)),
+            ("[ Prev Season", Some(TuiCommand::PrevSeason)),
+            ("] Next Season", Some(TuiCommand::NextSeason)),
+            ("c Cat", Some(TuiCommand::CycleCategory)),
+            ("r Refresh", Some(TuiCommand::Refresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Help", Some(TuiCommand::ToggleHelp)),
+            ("q Quit", Some(TuiCommand::Quit)),
+        ],
+        (Locale::Fr, Tab::Calendar, _) => &[
+            ("1-5/Tab Onglets", None),
+            ("↑↓/jk Nav", None),
+            ("Entrée Ouvrir", Some(TuiCommand::Enter)),
+            ("Échap Retour", Some(TuiCommand::Back)),
+            ("z Circuit", Some(TuiCommand::ToggleCircuitZoom)),
+            ("o HD", Some(TuiCommand::OpenVisualExternally)),
+            ("[ Saison préc.", Some(TuiCommand::PrevSeason)),
+            ("] Saison suiv.", Some(TuiCommand::NextSeason)),
+            ("c Cat", Some(TuiCommand::CycleCategory)),
+            ("r Actu", Some(TuiCommand::Refresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Aide", Some(TuiCommand::ToggleHelp)),
+            ("q Quitter", Some(TuiCommand::Quit)),
+        ],
+        (Locale::En, Tab::Riders | Tab::Teams, _) => &[
+            ("1-5/Tab Tabs", None),
+            ("↑↓/jk Nav", None),
+            ("z Zoom", Some(TuiCommand::ToggleCircuitZoom)),
+            ("o Photo", Some(TuiCommand::OpenVisualExternally)),
+            ("[ Prev Season", Some(TuiCommand::PrevSeason)),
+            ("] Next Season", Some(TuiCommand::NextSeason)),
+            ("c Cat", Some(TuiCommand::CycleCategory)),
+            ("r Refresh", Some(TuiCommand::Refresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Help", Some(TuiCommand::ToggleHelp)),
+            ("q Quit", Some(TuiCommand::Quit)),
+        ],
+        (Locale::Fr, Tab::Riders | Tab::Teams, _) => &[
+            ("1-5/Tab Onglets", None),
+            ("↑↓/jk Nav", None),
+            ("z Zoom", Some(TuiCommand::ToggleCircuitZoom)),
+            ("o Photo", Some(TuiCommand::OpenVisualExternally)),
+            ("[ Saison préc.", Some(TuiCommand::PrevSeason)),
+            ("] Saison suiv.", Some(TuiCommand::NextSeason)),
+            ("c Cat", Some(TuiCommand::CycleCategory)),
+            ("r Actu", Some(TuiCommand::Refresh)),
+            ("L Lang", Some(TuiCommand::ToggleLocale)),
+            ("? Aide", Some(TuiCommand::ToggleHelp)),
+            ("q Quitter", Some(TuiCommand::Quit)),
+        ],
+    }
+}
 
+fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+    let theme = app.theme;
+    let items = footer_items(app);
+    let footer_y = if app.last_error.is_some() {
+        area.y.saturating_add(1)
+    } else {
+        area.y
+    };
+
+    let mut spans = Vec::with_capacity(items.len() * 2 + 1);
+    spans.push(Span::raw(" "));
+    let max_x = area.x.saturating_add(area.width);
+    let mut cur_x = area.x.saturating_add(1);
+    for (i, &(label, cmd)) in items.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+            cur_x = cur_x.saturating_add(2);
+        }
+        let w = u16::try_from(Span::raw(label).width()).unwrap_or(0);
+        if let Some(action) = cmd
+            && cur_x < max_x
+            && w > 0
+            && footer_y < area.y.saturating_add(area.height)
+        {
+            let clamped_w = w.min(max_x - cur_x);
+            app.hit_map.push_click(
+                Rect::new(cur_x, footer_y, clamped_w, 1),
+                HitAction::Command(action),
+            );
+        }
+        spans.push(Span::styled(label, theme.muted()));
+        cur_x = cur_x.saturating_add(w);
+    }
+
+    let footer_line = Line::from(spans);
     let lines = if let Some(err) = &app.last_error {
         vec![
             Line::from(Span::styled(
@@ -273,13 +457,10 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 ),
                 theme.error_banner(),
             )),
-            Line::from(Span::styled(format!(" {footer_bar}"), theme.muted())),
+            footer_line,
         ]
     } else {
-        vec![
-            Line::from(Span::styled(format!(" {footer_bar}"), theme.muted())),
-            Line::default(),
-        ]
+        vec![footer_line, Line::default()]
     };
 
     let paragraph = Paragraph::new(lines).style(theme.base());
@@ -521,13 +702,33 @@ pub fn render_photo_box(
         render_image_box(frame, img_area, app, url, fallback_caption);
     }
 
+    if url.is_some() {
+        app.hit_map
+            .push_click(img_area, HitAction::Command(TuiCommand::ToggleCircuitZoom));
+    }
+
     if let Some(hint_rect) = hint_area {
+        let zoom_lbl = app.locale.t(TextKey::HintZoom);
+        let open_lbl = app.locale.t(TextKey::HintOpenHdVisual);
+        let zoom_w = u16::try_from(Span::raw(zoom_lbl).width()).unwrap_or(0);
+        let open_w = u16::try_from(Span::raw(open_lbl).width()).unwrap_or(0);
+        let zoom_x = hint_rect.x.saturating_add(1);
+        let open_x = zoom_x.saturating_add(zoom_w).saturating_add(2);
+        let max_x = hint_rect.x.saturating_add(hint_rect.width);
+        if zoom_x < max_x && zoom_w > 0 {
+            app.hit_map.push_click(
+                Rect::new(zoom_x, hint_rect.y, zoom_w.min(max_x - zoom_x), 1),
+                HitAction::Command(TuiCommand::ToggleCircuitZoom),
+            );
+        }
+        if open_x < max_x && open_w > 0 {
+            app.hit_map.push_click(
+                Rect::new(open_x, hint_rect.y, open_w.min(max_x - open_x), 1),
+                HitAction::Command(TuiCommand::OpenVisualExternally),
+            );
+        }
         let hint = Paragraph::new(Line::from(Span::styled(
-            format!(
-                " {}  {}",
-                app.locale.t(TextKey::HintZoom),
-                app.locale.t(TextKey::HintOpenHdVisual)
-            ),
+            format!(" {zoom_lbl}  {open_lbl}"),
             app.theme.muted(),
         )))
         .style(app.theme.base());
@@ -577,18 +778,43 @@ pub fn render_circuit_with_legend(
         .split(area);
 
     render_circuit_image_box(frame, chunks[0], app, url, fallback_caption);
+    app.hit_map
+        .push_click(chunks[0], HitAction::Command(TuiCommand::ToggleCircuitZoom));
 
     let locale = app.locale;
     let theme = app.theme;
     let red = Style::new().fg(theme.rgb(RgbColor::new(235, 38, 32)));
     let white = Style::new().fg(theme.rgb(RgbColor::new(245, 245, 245)));
+    let finish_lbl = locale.t(TextKey::LegendFinishSectors);
+    let speed_lbl = locale.t(TextKey::LegendSpeedTrap);
+    let prefix_w = 1
+        + 2
+        + u16::try_from(Span::raw(finish_lbl).width()).unwrap_or(0)
+        + 2
+        + 2
+        + u16::try_from(Span::raw(speed_lbl).width()).unwrap_or(0);
+    let z_x = chunks[1].x.saturating_add(prefix_w).saturating_add(2);
+    let o_x = z_x.saturating_add(4);
+    let max_x = chunks[1].x.saturating_add(chunks[1].width);
+    if z_x < max_x {
+        app.hit_map.push_click(
+            Rect::new(z_x, chunks[1].y, 3_u16.min(max_x - z_x), 1),
+            HitAction::Command(TuiCommand::ToggleCircuitZoom),
+        );
+    }
+    if o_x < max_x {
+        app.hit_map.push_click(
+            Rect::new(o_x, chunks[1].y, 3_u16.min(max_x - o_x), 1),
+            HitAction::Command(TuiCommand::OpenVisualExternally),
+        );
+    }
     let legend = Paragraph::new(Line::from(vec![
         Span::raw(" "),
         Span::styled("■ ", red),
-        Span::styled(locale.t(TextKey::LegendFinishSectors), theme.muted()),
+        Span::styled(finish_lbl, theme.muted()),
         Span::raw("  "),
         Span::styled("■ ", white),
-        Span::styled(locale.t(TextKey::LegendSpeedTrap), theme.muted()),
+        Span::styled(speed_lbl, theme.muted()),
         Span::styled("  (z) (o)", theme.muted()),
     ]))
     .style(theme.base());
@@ -654,6 +880,22 @@ impl GroupedRiderIndices {
     }
 }
 
+/// Builds a `visual_row -> Option<logical_row>` lookup vector from `visual_row_of_logical`,
+/// leaving non-selectable visual rows (blank spacers, qualifying cutoffs, section headers) as `None`.
+#[must_use]
+pub fn invert_visual_row_map(
+    total_visual_rows: usize,
+    visual_row_of_logical: &[usize],
+) -> Vec<Option<usize>> {
+    let mut map = vec![None; total_visual_rows];
+    for (logical_idx, &visual_idx) in visual_row_of_logical.iter().enumerate() {
+        if let Some(slot) = map.get_mut(visual_idx) {
+            *slot = Some(logical_idx);
+        }
+    }
+    map
+}
+
 /// Renders scrollable text inside a `Details & Visuals` panel, placing a sleek slim vertical
 /// [`Scrollbar`] (`┃` on `│`, no arrows) directly on the right border of `border_area` plus a
 /// compact scroll hint (`↓ PgDn / J`, `↑↓ PgUp / PgDn`, `↑ PgUp / K`) whenever content overflows.
@@ -664,6 +906,7 @@ pub fn render_scrollable_details(
     app: &mut TuiApp,
     lines: Vec<Line<'static>>,
 ) {
+    app.hit_map.set_details_panel(border_area);
     if content_area.width == 0 || content_area.height == 0 {
         app.details_max_scroll = 0;
         app.details_scroll = 0;

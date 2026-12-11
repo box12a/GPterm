@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#029] Add full `btop`/`htop`-style mouse interaction (clickable tabs, sub-tabs, rows, visuals, footer, double-click drill-down, contextual wheel, right-click back, and `--no-mouse`)
+
+- **Timestamp (UTC)**: 2026-12-11T20:03:35Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-mouse-interaction`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#029`
+
+### Summary
+Added full `btop`/`htop`-style mouse support powered by a render-time `HitMap`: clickable header tabs, Standings sub-tabs, table rows (including mapped Live/Session non-classified groups), circuit/photo previews (`z` / `o`), and footer actions; double-click drill-down on Calendar & Event Sessions; contextual left/right wheel scrolling; right-click back / popup close + outside-popup click dismiss; panic-safe `EnableMouseCapture`/`DisableMouseCapture` in `TerminalGuard`; and `--no-mouse` CLI opt-out.
+
+### Files Changed
+- `[MOD]` `crates/gpterm/src/{cli,runner}.rs`, `crates/gpterm-tui/src/{app,input,lib,terminal}.rs`, `crates/gpterm-tui/src/views/{calendar,circuit_zoom,help,live,mod,riders,standings,teams}.rs`, tests, `docs/{cli-reference,tui-guide}.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (69 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#028] Eliminate full-screen clears via pure incremental dirty-flag rendering, DEC Mode 2026 atomic diffs, and cache-coalesced transitions
 
 - **Timestamp (UTC)**: 2026-12-11T19:42:23Z
@@ -204,28 +226,6 @@ Added DEC Private Mode 2026 (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`) 
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (53 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#019] Fix stale season categories blocking Calendar category cycling, align Live badge box with Next Event, and render flush-left non-classified headers with real blank spacers
-
-- **Timestamp (UTC)**: 2026-12-02T16:47:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/tui-calendar-category-and-layout-polish`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#019`
-
-### Summary
-Fixed Calendar/tab category cycling staying stuck on `MotoGP™` after switching from 2027 to 2026/2025 by clearing `categories` on `step_season` and refetching per-season categories via `BgMessage::Categories`; aligned the left edge of the ` FINISHED ` pill box with `Next Event`/`Next Session`; replaced zero-height `Row::default()` with 1-row blank spacers (`Row::new([Cell::from("")])`) and rendered flush-left full-width non-classified section headers (`DNF → NC → DNS → DSQ`) via `render_table_section_headers`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/{app.rs,views/{mod,live,calendar}.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (52 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

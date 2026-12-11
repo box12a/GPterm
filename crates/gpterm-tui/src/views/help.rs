@@ -9,8 +9,9 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use crate::app::TuiApp;
 
 /// Renders the centered help popup over the active view.
-pub fn render(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let popup = centered_rect(68, 72, area);
+pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+    let popup = centered_rect(68, 76, area);
+    app.hit_map.set_active_popup(popup);
     frame.render_widget(Clear, popup);
 
     let theme = app.theme;
@@ -81,6 +82,14 @@ const HELP_ENTRIES_EN: &[(&str, &str)] = &[
     ("L", "Switch interface language (English / Français)"),
     ("?", "Toggle this help overlay"),
     ("q / Ctrl+C", "Quit GPterm"),
+    (
+        "Mouse (Click / 2×)",
+        "Click tabs, sub-tabs, rows, circuit/photo, footer; double-click opens GP/Session",
+    ),
+    (
+        "Wheel / Right-click",
+        "Scroll table or Details panel under cursor; right-click goes back / closes popup",
+    ),
 ];
 
 const HELP_ENTRIES_FR: &[(&str, &str)] = &[
@@ -138,6 +147,14 @@ const HELP_ENTRIES_FR: &[(&str, &str)] = &[
     ("L", "Changer la langue de l'interface (English / Français)"),
     ("?", "Afficher / masquer cette aide"),
     ("q / Ctrl+C", "Quitter GPterm"),
+    (
+        "Souris (Clic / 2×)",
+        "Cliquer onglets, sous-onglets, lignes, visuels, pied de page ; double-clic ouvre GP/Session",
+    ),
+    (
+        "Molette / Clic droit",
+        "Défiler le tableau ou Détails sous le curseur ; clic droit = Retour / fermer popup",
+    ),
 ];
 
 fn help_lines(locale: Locale, app: &TuiApp) -> Vec<Line<'static>> {

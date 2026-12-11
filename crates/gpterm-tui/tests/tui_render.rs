@@ -2011,3 +2011,170 @@ fn scrolls_overflowing_details_panel_to_reveal_full_starting_grid_and_resets_on_
     let _ = app.apply_command(TuiCommand::MoveUp);
     assert_eq!(app.details_scroll, 0);
 }
+
+#[test]
+fn mouse_clicks_select_live_rows_wheel_scrolls_and_footer_actions() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mouse = |kind: MouseEventKind, column: u16, row: u16| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    let mut snap = sample_live_snapshot();
+    snap.riders.push(LiveRiderRow {
+        position: None,
+        rider_number: "99".to_owned(),
+        rider_name: "Test Nc Rider".to_owned(),
+        nation: Some("IT".to_owned()),
+        flag_emoji: Some("🇮🇹".to_owned()),
+        team_name: Some("Test Team".to_owned()),
+        bike_name: Some("Ducati".to_owned()),
+        best_lap: None,
+        last_lap: None,
+        gap_first: None,
+        gap_prev: None,
+        laps: Some(0),
+        on_pit: false,
+        status: Some("NC".to_owned()),
+        color: None,
+    });
+    snap.circuit_asset_url =
+        Some("https://resources.motogp.pulselive.com/circuits/val.svg".to_owned());
+    app.live = Some(snap);
+    app.live_table.select(Some(0));
+
+    let screen = render_to_string(&mut app, 128, 32);
+
+    // Live table data starts at y = 3 (header) + 4 (banner) + 2 (table border+hdr) = 9
+    // Visual rows: 0 -> rider 0, 1 -> rider 1, 2 -> blank spacer, 3 -> NC header, 4 -> rider 2 (NC)
+    let table_first_row_y = 9_u16;
+    let _ = app.apply_mouse_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        10,
+        table_first_row_y + 1,
+    ));
+    assert_eq!(app.live_table.selected(), Some(1));
+
+    // Clicking blank spacer (visual 2) must not change selection; clicking NC rider (visual 4) selects logical 2
+    let _ = app.apply_mouse_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        10,
+        table_first_row_y + 2,
+    ));
+    assert_eq!(app.live_table.selected(), Some(1));
+    let _ = app.apply_mouse_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        10,
+        table_first_row_y + 4,
+    ));
+    assert_eq!(app.live_table.selected(), Some(2));
+
+    // Wheel down over right Details & Visuals panel scrolls details, not the left table
+    app.details_max_scroll = 12;
+    let _ = app.apply_mouse_event(mouse(MouseEventKind::ScrollDown, 105, 18));
+    assert!(app.details_scroll > 0);
+    assert_eq!(app.live_table.selected(), Some(2));
+
+    // Wheel up over left table moves selection up
+    let _ = app.apply_mouse_event(mouse(MouseEventKind::ScrollUp, 20, 12));
+    assert_eq!(app.live_table.selected(), Some(1));
+
+    // Clicking "o HD" in the footer triggers `open_external == true`
+    let footer_line = screen.lines().nth(30).expect("footer row");
+    let o_byte = footer_line.find("o HD").expect("o HD footer");
+    let o_col =
+        u16::try_from(ratatui::text::Span::raw(&footer_line[..o_byte]).width()).expect("u16");
+    let open_res = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), o_col, 30));
+    assert!(open_res.open_external);
+
+    // Clicking "? Help" opens Help popup; clicking outside closes it
+    let help_byte = footer_line.find("? Help").expect("? Help footer");
+    let help_col =
+        u16::try_from(ratatui::text::Span::raw(&footer_line[..help_byte]).width()).expect("u16");
+    let _ = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), help_col, 30));
+    assert!(app.show_help);
+    let _ = render_to_string(&mut app, 128, 32);
+    let _ = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), 0, 0));
+    assert!(!app.show_help);
+}
+
+#[test]
+fn mouse_clicks_switch_tabs_subtabs_and_double_click_calendar_drill() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mouse = |kind: MouseEventKind, column: u16, row: u16| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    let screen = render_to_string(&mut app, 128, 32);
+    let header_line = screen.lines().nth(1).expect("header row");
+    let standings_col = u16::try_from(
+        header_line
+            .find("2 Standings")
+            .expect("Standings tab label"),
+    )
+    .expect("u16");
+
+    // Clicking "2 Standings" tab switches to Standings
+    let tab_res = app.apply_mouse_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        standings_col,
+        1,
+    ));
+    assert!(tab_res.needs_fetch);
+    assert_eq!(app.active_tab, Tab::Standings);
+
+    // Clicking "BMW M Award" sub-tab selects StandingsKind::BmwAward directly
+    let standings_screen = render_to_string(&mut app, 128, 32);
+    let sub_line = standings_screen.lines().nth(4).expect("sub-tab row");
+    let bmw_col = u16::try_from(sub_line.find("BMW M Award").expect("BMW sub-tab")).expect("u16");
+    let sub_res = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), bmw_col, 4));
+    assert!(sub_res.needs_fetch);
+    assert_eq!(app.standings_kind, StandingsKind::BmwAward);
+
+    // Calendar: single-click selects GP, double-click drills into Event, right-click goes Back
+    app.active_tab = Tab::Calendar;
+    app.calendar_drill = CalendarDrill::List;
+    let ev1 = sample_event_detail_2027().event;
+    let mut ev2 = ev1.clone();
+    ev2.short_name = "ARG".to_owned();
+    ev2.name = "Gran Premio de Argentina".to_owned();
+    app.calendar_events = vec![ev1, ev2];
+    app.calendar_table.select(Some(0));
+    let _ = render_to_string(&mut app, 128, 32);
+
+    // Row 1 (ARG) is at y = 3 (header) + 2 (table border+hdr) + 1 = 6
+    let first_click = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), 15, 6));
+    assert!(!first_click.needs_fetch);
+    assert_eq!(app.calendar_table.selected(), Some(1));
+    assert_eq!(app.calendar_drill, CalendarDrill::List);
+
+    let second_click = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), 15, 6));
+    assert!(second_click.needs_fetch);
+    assert_eq!(
+        app.calendar_drill,
+        CalendarDrill::Event {
+            event_query: Some("ARG".to_owned())
+        }
+    );
+
+    // Right-click navigates back from Event -> List
+    let _ = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Right), 15, 6));
+    assert_eq!(app.calendar_drill, CalendarDrill::List);
+}

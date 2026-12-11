@@ -95,7 +95,10 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
         .style(theme.base());
     frame.render_stateful_widget(table, main_area, &mut app.riders_table);
-    render_table_scrollbar(frame, main_area, total_rows, app.riders_table.offset(), app);
+    let offset = app.riders_table.offset();
+    app.hit_map
+        .set_simple_table(main_area, offset, total_rows, false);
+    render_table_scrollbar(frame, main_area, total_rows, offset, app);
 
     if let Some(side) = side_area {
         render_side_panel(frame, side, app);

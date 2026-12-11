@@ -43,9 +43,17 @@ Pass `--cli`, `--json`, or `--format table|json|csv` (or pipe stdout to another 
 
 ---
 
-## Keyboard Shortcuts
+## Keyboard & Mouse Controls (`btop` / `htop`-style)
 
-Mouse capture is intentionally **disabled by default** so native terminal text selection and copy-paste always work.
+Mouse click and scroll capture is **enabled by default** (hold **`Shift + drag`** for native terminal text selection and copy-paste, or launch with **`--no-mouse`** to disable mouse capture completely).
+
+### Mouse Interactions
+- **Left-click** top-level tabs (`1 Live` – `5 Teams`), Standings sub-tabs (`Riders`, `BMW M Award`, `Teams`, `Constructors`), table rows, circuit/photo previews (or `(z)` / `(o)`), and any action in the bottom footer bar.
+- **Double-click** a Grand Prix in Calendar or a Session in Event Detail to open it (`Enter`).
+- **Mouse wheel** over the left table moves selection up/down; wheel over the right **`Details & Visuals`** panel scrolls the detail view.
+- **Right-click** navigates back (`Esc` in Calendar drill-downs) or closes open popups (`?` Help / `z` Zoom); clicking outside a popup also closes it.
+
+### Keyboard Shortcuts
 
 | Key(s) | Action |
 | :--- | :--- |

@@ -20,6 +20,7 @@ pub fn build_tui_options(cli: &Cli, config: &AppConfig, is_stdout_tty: bool) -> 
         show_images: !cli.no_images && config.show_images,
         use_colors: cli.use_ansi_colors(is_stdout_tty, config.enable_colors),
         emoji_flags: !cli.ascii_flags && config.emoji_flags,
+        enable_mouse: !cli.no_mouse,
         dev_mode: cli.dev_mode,
         initial_route: cli.to_route().unwrap_or(Route::Dashboard),
     }

@@ -278,6 +278,7 @@ fn builds_tui_deep_link_options_from_cli_subcommands() {
         "--no-images",
         "--no-color",
         "--ascii-flags",
+        "--no-mouse",
         "--dev",
     ]);
     assert!(!bmw.is_explicit_cli_mode(true));
@@ -286,6 +287,7 @@ fn builds_tui_deep_link_options_from_cli_subcommands() {
     assert!(!opts.show_images);
     assert!(!opts.use_colors);
     assert!(!opts.emoji_flags);
+    assert!(!opts.enable_mouse);
     assert!(opts.dev_mode);
     assert_eq!(
         opts.initial_route,
@@ -299,6 +301,7 @@ fn builds_tui_deep_link_options_from_cli_subcommands() {
     let default_root = Cli::parse_from(["gpterm"]);
     assert!(!default_root.is_explicit_cli_mode(true));
     let root_opts = build_tui_options(&default_root, &config, true);
+    assert!(root_opts.enable_mouse);
     assert_eq!(root_opts.initial_route, Route::Dashboard);
     assert!(root_opts.show_images);
     assert!(root_opts.emoji_flags);

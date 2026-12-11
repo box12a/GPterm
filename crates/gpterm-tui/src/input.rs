@@ -1,6 +1,8 @@
-//! Keyboard-first input mapping for `gpterm-tui`.
+//! Keyboard-first and mouse-friendly (`btop`/`htop`-style) input mapping and hit-testing for `gpterm-tui`.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use gpterm_core::StandingsKind;
+use ratatui::layout::{Position, Rect};
 
 use crate::app::Tab;
 
@@ -134,4 +136,180 @@ pub fn map_key_event(
         KeyCode::Char('?') => Some(TuiCommand::ToggleHelp),
         _ => None,
     }
+}
+
+/// Semantic action associated with a clickable UI region.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HitAction {
+    /// Execute a standard semantic [`TuiCommand`].
+    Command(TuiCommand),
+    /// Switch directly to a Standings sub-tab (`Riders`, `BMW M Award`, `Teams`, `Constructors`).
+    SelectSubTab(StandingsKind),
+    /// Select a specific logical row index in the active main table.
+    SelectTableRow(usize),
+}
+
+/// Scrollable region targeted by a mouse wheel event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollTarget {
+    /// Left-hand primary table (moves selection up/down).
+    Table,
+    /// Right-hand `Details & Visuals` panel (scrolls text up/down).
+    Details,
+    /// Pointer is outside scrollable panels.
+    None,
+}
+
+/// Hit-testing descriptor for the active left-hand table body.
+#[derive(Debug, Clone)]
+struct TableHitRegion {
+    body_area: Rect,
+    panel_area: Rect,
+    offset: usize,
+    row_count: usize,
+    visual_to_logical: Option<Vec<Option<usize>>>,
+    drillable: bool,
+}
+
+/// Render-time map of exact interactive rectangles (`Rect`) for mouse click & wheel routing.
+///
+/// Rebuilt automatically on each [`crate::views::render`] pass so hit-testing stays 100%
+/// aligned across terminal sizes, EN/FR labels, Dev Mode drawers, and grouped tables.
+#[derive(Debug, Clone, Default)]
+pub struct HitMap {
+    click_zones: Vec<(Rect, HitAction)>,
+    table: Option<TableHitRegion>,
+    details_panel: Option<Rect>,
+    active_popup: Option<Rect>,
+}
+
+impl HitMap {
+    /// Clears all recorded regions before rendering the next frame.
+    pub fn clear(&mut self) {
+        self.click_zones.clear();
+        self.table = None;
+        self.details_panel = None;
+        self.active_popup = None;
+    }
+
+    /// Registers a clickable rectangle that triggers `action` on left-click.
+    pub fn push_click(&mut self, rect: Rect, action: HitAction) {
+        if rect.width > 0 && rect.height > 0 {
+            self.click_zones.push((rect, action));
+        }
+    }
+
+    /// Registers a standard 1:1 bordered Ratatui table (1-row top border + 1-row header + data rows).
+    pub fn set_simple_table(
+        &mut self,
+        table_area: Rect,
+        offset: usize,
+        row_count: usize,
+        drillable: bool,
+    ) {
+        let body_area = table_body_rect(table_area);
+        self.table = Some(TableHitRegion {
+            body_area,
+            panel_area: table_area,
+            offset,
+            row_count,
+            visual_to_logical: None,
+            drillable,
+        });
+    }
+
+    /// Registers a bordered Ratatui table with non-selectable visual rows (spacers/section headers)
+    /// via a `visual_to_logical` lookup table.
+    pub fn set_mapped_table(
+        &mut self,
+        table_area: Rect,
+        offset: usize,
+        visual_to_logical: Vec<Option<usize>>,
+        drillable: bool,
+    ) {
+        let body_area = table_body_rect(table_area);
+        let row_count = visual_to_logical.len();
+        self.table = Some(TableHitRegion {
+            body_area,
+            panel_area: table_area,
+            offset,
+            row_count,
+            visual_to_logical: Some(visual_to_logical),
+            drillable,
+        });
+    }
+
+    /// Registers the right-hand `Details & Visuals` panel area for contextual wheel scrolling.
+    pub const fn set_details_panel(&mut self, rect: Rect) {
+        self.details_panel = Some(rect);
+    }
+
+    /// Registers an active centered modal popup (`?` Help or `z` Zoom) so outside clicks close it.
+    pub const fn set_active_popup(&mut self, rect: Rect) {
+        self.active_popup = Some(rect);
+    }
+
+    /// Returns the active modal popup bounds, if any.
+    #[must_use]
+    pub const fn active_popup(&self) -> Option<Rect> {
+        self.active_popup
+    }
+
+    /// Resolves a left-click at `(col, row)` into `(HitAction, is_drillable_table_row)`.
+    ///
+    /// Explicit widget zones (tabs, sub-tabs, footer buttons, visual zoom/open controls) are
+    /// checked in reverse registration order (most recently rendered / topmost first), followed
+    /// by main table rows.
+    #[must_use]
+    pub fn resolve_click(&self, col: u16, row: u16) -> Option<(HitAction, bool)> {
+        let pos = Position::new(col, row);
+        for &(rect, action) in self.click_zones.iter().rev() {
+            if rect.contains(pos) {
+                return Some((action, false));
+            }
+        }
+
+        let table = self.table.as_ref()?;
+        if !table.body_area.contains(pos) {
+            return None;
+        }
+        let visual_idx = table.offset + usize::from(row - table.body_area.y);
+        if let Some(map) = &table.visual_to_logical {
+            let logical = map.get(visual_idx).copied().flatten()?;
+            Some((HitAction::SelectTableRow(logical), table.drillable))
+        } else if visual_idx < table.row_count {
+            Some((HitAction::SelectTableRow(visual_idx), table.drillable))
+        } else {
+            None
+        }
+    }
+
+    /// Determines which scrollable panel lies under `(col, row)`.
+    #[must_use]
+    pub fn scroll_target(&self, col: u16, row: u16) -> ScrollTarget {
+        let pos = Position::new(col, row);
+        if self.details_panel.is_some_and(|r| r.contains(pos)) {
+            return ScrollTarget::Details;
+        }
+        if self
+            .table
+            .as_ref()
+            .is_some_and(|t| t.panel_area.contains(pos))
+        {
+            return ScrollTarget::Table;
+        }
+        ScrollTarget::None
+    }
+}
+
+const fn table_body_rect(table_area: Rect) -> Rect {
+    if table_area.width <= 2 || table_area.height <= 3 {
+        return Rect::new(table_area.x, table_area.y, 0, 0);
+    }
+    Rect::new(
+        table_area.x + 1,
+        table_area.y + 2,
+        table_area.width - 2,
+        table_area.height - 3,
+    )
 }

@@ -15,9 +15,9 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, 
 use crate::app::{CalendarDrill, TuiApp};
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    format_weather_compact, render_circuit_with_legend, render_scrollable_details,
-    render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    format_weather_compact, invert_visual_row_map, render_circuit_with_legend,
+    render_scrollable_details, render_table_scrollbar, render_table_section_headers,
+    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -96,13 +96,10 @@ fn render_calendar_list(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
         .style(theme.base());
     frame.render_stateful_widget(table, main_area, &mut app.calendar_table);
-    render_table_scrollbar(
-        frame,
-        main_area,
-        total_rows,
-        app.calendar_table.offset(),
-        app,
-    );
+    let offset = app.calendar_table.offset();
+    app.hit_map
+        .set_simple_table(main_area, offset, total_rows, true);
+    render_table_scrollbar(frame, main_area, total_rows, offset, app);
 
     if let Some(side) = side_area {
         render_calendar_side_panel(frame, side, app);
@@ -325,13 +322,10 @@ fn render_event_sessions(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, layout[1], &mut app.event_sessions_table);
-    render_table_scrollbar(
-        frame,
-        layout[1],
-        total_rows,
-        app.event_sessions_table.offset(),
-        app,
-    );
+    let offset = app.event_sessions_table.offset();
+    app.hit_map
+        .set_simple_table(layout[1], offset, total_rows, true);
+    render_table_scrollbar(frame, layout[1], total_rows, offset, app);
 }
 
 fn render_event_banner(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, detail: &EventDetail) {
@@ -611,7 +605,7 @@ fn render_session_classification(frame: &mut Frame<'_>, area: Rect, app: &mut Tu
 fn render_session_table(
     frame: &mut Frame<'_>,
     area: Rect,
-    app: &TuiApp,
+    app: &mut TuiApp,
     cls: &SessionClassification,
 ) {
     let locale = app.locale;
@@ -686,6 +680,12 @@ fn render_session_table(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, layout[1], &mut visual_state);
+    app.hit_map.set_mapped_table(
+        layout[1],
+        visual_state.offset(),
+        invert_visual_row_map(total_visual_rows, &visual_row_of_logical),
+        false,
+    );
     render_table_section_headers(
         frame,
         layout[1],
