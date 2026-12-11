@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#031] Add subtle mouse-hover row background tint across all TUI tables
+
+- **Timestamp (UTC)**: 2026-12-11T20:21:59Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-table-row-hover`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#031`
+
+### Summary
+Added `TuiTheme::hover_row` (subtle dark slate tint, `UNDERLINED` in monochrome) and `style_row_hover` across all 8 TUI tables (Live, Standings Riders/BMW/Teams/Constructors, Calendar Events, Event Sessions, Session Classifications, Riders, Teams), keeping `selected_row` and `Details & Visuals` untouched until clicked and redrawing strictly when the hovered row changes.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{app,theme}.rs`, `crates/gpterm-tui/src/views/{calendar,live,mod,riders,standings,teams}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (70 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#030] Add dynamic OSC 22 mouse pointer shape (`pointer`/`default`) and `btop`-style visual hover highlighting on clickable TUI controls
 
 - **Timestamp (UTC)**: 2026-12-11T20:11:11Z
@@ -204,28 +226,6 @@ Removed full-screen clear on row/details scrolling to eliminate flicker (keeping
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (57 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#021] Add scrollable Details & Visuals panel with automatic Scrollbar, PgUp/PgDn/J/K shortcuts, and full Starting Grid
-
-- **Timestamp (UTC)**: 2026-12-02T17:42:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-scrollable-details-panel`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#021`
-
-### Summary
-Added direct `Details & Visuals` scrolling (`PageUp`/`PageDown`, `K`/`J`, `Shift+↑`/`↓`) across all 5 tabs with an automatic Ratatui vertical `Scrollbar` and overflow hint (`↓ PgDn / J` / `↑ PgUp / K`), keeping circuit maps and portraits pinned above, rendering the full Starting Grid (`Starting Grid (N)`), and auto-resetting scroll to top on selection/tab/season changes.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/{input.rs,app.rs}`, `crates/gpterm-tui/src/views/{mod,live,calendar,standings,riders,teams,help}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (54 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

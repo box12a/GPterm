@@ -12,7 +12,7 @@ use crate::app::{StandingsData, TuiApp};
 use crate::input::HitAction;
 use crate::views::{
     TABLE_COL_SPACING, format_country_prefix, render_scrollable_details, render_table_scrollbar,
-    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
+    resolve_table_col_widths, split_main_and_side, style_row_hover, truncate_with_ellipsis,
 };
 
 const SUB_TABS: [(StandingsKind, TextKey); 4] = [
@@ -252,10 +252,13 @@ fn render_riders_table(
     let rider_w = col_widths.get(2).copied().unwrap_or(22).saturating_sub(1);
     let team_w = col_widths.get(3).copied().unwrap_or(20);
 
+    let selected = app.standings_table.selected();
+    let hovered = app.hovered_table_row();
     let rows: Vec<Row<'_>> = standings
         .rows
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(i, r)| {
             let num = r
                 .rider_number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
@@ -266,7 +269,7 @@ fn render_riders_table(
             );
             let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.rider_name), rider_w);
             let team_text = truncate_with_ellipsis(r.team_name.as_deref().unwrap_or("-"), team_w);
-            Row::new([
+            let row = Row::new([
                 Cell::from(format!("{:>2}", r.position)),
                 Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
                 Cell::from(Line::from(vec![
@@ -278,7 +281,8 @@ fn render_riders_table(
                 Cell::from(r.race_wins.to_string()),
                 Cell::from(r.sprint_wins.to_string()),
                 Cell::from(r.podiums.to_string()),
-            ])
+            ]);
+            style_row_hover(row, i, selected, hovered, theme, false)
         })
         .collect();
 
@@ -339,10 +343,13 @@ fn render_bmw_table(
     let team_w = col_widths.get(3).copied().unwrap_or(20);
     let ctor_w = col_widths.get(4).copied().unwrap_or(12);
 
+    let selected = app.standings_table.selected();
+    let hovered = app.hovered_table_row();
     let rows: Vec<Row<'_>> = standings
         .rows
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(i, r)| {
             let num = r
                 .rider_number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
@@ -352,7 +359,7 @@ fn render_bmw_table(
                 r.country_iso.as_deref(),
             );
             let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.rider_name), rider_w);
-            Row::new([
+            let row = Row::new([
                 Cell::from(format!("{:>2}", r.position)),
                 Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
                 Cell::from(Line::from(vec![
@@ -368,7 +375,8 @@ fn render_bmw_table(
                     ctor_w,
                 )),
                 Cell::from(format_points(r.points)),
-            ])
+            ]);
+            style_row_hover(row, i, selected, hovered, theme, false)
         })
         .collect();
 
@@ -434,11 +442,14 @@ fn render_group_table(
     let name_w = col_widths.get(1).copied().unwrap_or(26).saturating_sub(3);
     let sub_w = col_widths.get(2).copied().unwrap_or(14);
 
+    let selected = app.standings_table.selected();
+    let hovered = app.hovered_table_row();
     let rows: Vec<Row<'_>> = group
         .rows
         .iter()
-        .map(|r| {
-            Row::new([
+        .enumerate()
+        .map(|(i, r)| {
+            let row = Row::new([
                 Cell::from(format!("{:>2}", r.position)),
                 Cell::from(Line::from(vec![
                     Span::styled("██ ", theme.official_accent(r.color)),
@@ -451,7 +462,8 @@ fn render_group_table(
                 Cell::from(format_points(r.points)),
                 Cell::from(r.race_wins.to_string()),
                 Cell::from(r.sprint_wins.to_string()),
-            ])
+            ]);
+            style_row_hover(row, i, selected, hovered, theme, false)
         })
         .collect();
 

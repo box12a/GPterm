@@ -17,7 +17,8 @@ use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
     format_weather_compact, invert_visual_row_map, render_circuit_with_legend,
     render_scrollable_details, render_table_scrollbar, render_table_section_headers,
-    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    resolve_table_col_widths, split_main_and_side, style_row_hover, truncate_with_ellipsis,
+    weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -76,10 +77,22 @@ fn render_calendar_list(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     ])
     .style(theme.table_header());
 
+    let selected = app.calendar_table.selected();
+    let hovered = app.hovered_table_row();
     let rows: Vec<Row<'_>> = app
         .calendar_events
         .iter()
-        .map(|ev| build_calendar_list_row(app, ev, &col_widths))
+        .enumerate()
+        .map(|(i, ev)| {
+            style_row_hover(
+                build_calendar_list_row(app, ev, &col_widths),
+                i,
+                selected,
+                hovered,
+                theme,
+                false,
+            )
+        })
         .collect();
 
     let total_rows = rows.len();
@@ -299,10 +312,22 @@ fn render_event_sessions(
     ])
     .style(theme.table_header());
 
+    let selected = app.event_sessions_table.selected();
+    let hovered = app.hovered_table_row();
     let rows: Vec<Row<'_>> = detail
         .sessions
         .iter()
-        .map(|s| build_event_session_row(app, s, &col_widths))
+        .enumerate()
+        .map(|(i, s)| {
+            style_row_hover(
+                build_event_session_row(app, s, &col_widths),
+                i,
+                selected,
+                hovered,
+                theme,
+                false,
+            )
+        })
         .collect();
 
     let total_rows = rows.len();
@@ -784,11 +809,22 @@ fn build_classification_rows(
     let mut visual_row_of_logical = Vec::with_capacity(cls.rows.len());
     let mut section_headers = Vec::with_capacity(grouped.groups.len());
 
+    let selected = app.session_table.selected();
+    let hovered = app.hovered_table_row();
+
     for (classified_pos, &orig_idx) in grouped.classified.iter().enumerate() {
         let row = &cls.rows[orig_idx];
+        let logical_idx = visual_row_of_logical.len();
         visual_row_of_logical.push(rows.len());
-        rows.push(build_single_classification_row(
-            app, row, rider_w, team_w, time_w, gap_w, false,
+        let built =
+            build_single_classification_row(app, row, rider_w, team_w, time_w, gap_w, false);
+        rows.push(style_row_hover(
+            built,
+            logical_idx,
+            selected,
+            hovered,
+            theme,
+            false,
         ));
 
         if let Some((advancers, target)) = cutoff_after
@@ -825,9 +861,17 @@ fn build_classification_rows(
         rows.push(Row::new([Cell::from("")]));
         for &orig_idx in indices {
             let row = &cls.rows[orig_idx];
+            let logical_idx = visual_row_of_logical.len();
             visual_row_of_logical.push(rows.len());
-            rows.push(build_single_classification_row(
-                app, row, rider_w, team_w, time_w, gap_w, true,
+            let built =
+                build_single_classification_row(app, row, rider_w, team_w, time_w, gap_w, true);
+            rows.push(style_row_hover(
+                built,
+                logical_idx,
+                selected,
+                hovered,
+                theme,
+                true,
             ));
         }
     }

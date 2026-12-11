@@ -12,7 +12,7 @@ use crate::images::PhotoCrop;
 use crate::views::{
     TABLE_COL_SPACING, format_country_prefix, push_card_accent_bar, push_open_hd_photo_hint,
     render_photo_box, render_scrollable_details, render_table_scrollbar, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis,
+    split_main_and_side, style_row_hover, truncate_with_ellipsis,
 };
 
 /// Renders the Official Riders Roster tab.
@@ -49,10 +49,13 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let team_w = col_widths.get(3).copied().unwrap_or(22);
     let ctor_w = col_widths.get(4).copied().unwrap_or(12);
 
+    let selected = app.riders_table.selected();
+    let hovered = app.hovered_table_row();
     let rows: Vec<Row<'_>> = app
         .riders
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(i, r)| {
             let num = r
                 .number
                 .map_or_else(|| " -- ".to_owned(), |n| format!(" {n:>2} "));
@@ -62,7 +65,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                 r.country_iso.as_deref(),
             );
             let rider_text = truncate_with_ellipsis(&format!("{tag}{}", r.full_name), rider_w);
-            Row::new([
+            let row = Row::new([
                 Cell::from(Line::from(Span::styled(num, theme.official_badge(r.color)))),
                 Cell::from(Line::from(vec![
                     Span::styled("▎", theme.official_accent(r.color)),
@@ -77,7 +80,8 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                     r.constructor_name.as_deref().unwrap_or("-"),
                     ctor_w,
                 )),
-            ])
+            ]);
+            style_row_hover(row, i, selected, hovered, theme, false)
         })
         .collect();
 
