@@ -350,7 +350,7 @@ pub struct GridPositionDto {
     pub category: Option<ResultsCategoryDto>,
 }
 
-/// Single rider row returned by `GET /results/standings?seasonUuid=...&categoryUuid=...`.
+/// Single rider row returned by `GET /v1/results/standings` or `GET /v2/results/world-standings?type=rider`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RiderStandingEntryDto {
@@ -360,15 +360,29 @@ pub struct RiderStandingEntryDto {
     pub position: Option<u32>,
     /// Rider details.
     pub rider: ResultsRiderDto,
-    /// Rider's team.
+    /// Rider's team (nested object in legacy `v1` payloads).
     pub team: Option<ResultsTeamDto>,
+    /// Flat team display name (emitted by `v2/results/world-standings`).
+    pub team_name: Option<String>,
     /// Rider's constructor.
     pub constructor: Option<ResultsConstructorDto>,
     /// Last contributing session type (e.g., `"RAC"`, `"SPR"`).
     pub session: Option<String>,
-    /// Total championship points.
+    /// Total championship points (may be fractional, e.g., `302.5`).
     #[serde(deserialize_with = "deserialize_opt_f64_from_any")]
     pub points: Option<f64>,
+    /// Points gap behind championship leader (`v2`).
+    #[serde(
+        rename = "pointsFromFirst",
+        deserialize_with = "deserialize_opt_f64_from_any"
+    )]
+    pub points_from_first: Option<f64>,
+    /// Points gap behind next rider ahead (`v2`).
+    #[serde(
+        rename = "pointsFromPrevious",
+        deserialize_with = "deserialize_opt_f64_from_any"
+    )]
+    pub points_from_previous: Option<f64>,
     /// Grand Prix wins.
     pub race_wins: Option<u32>,
     /// Grand Prix podiums.
@@ -385,6 +399,101 @@ pub struct RiderStandingEntryDto {
     pub sprint_last_positions: BTreeMap<String, Option<u32>>,
     /// Position delta since the previous round.
     pub position_change: Option<i32>,
+}
+
+/// Classification kind queried on `GET /motogp/v2/results/world-standings?type=...`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorldStandingKind {
+    /// World Championship Riders Standings (`type=rider`).
+    Rider,
+    /// Official FIM Constructors Championship Standings (`type=constructor`).
+    Constructor,
+    /// Official FIM Teams Championship Standings (`type=team`).
+    Team,
+}
+
+impl WorldStandingKind {
+    /// Returns the exact `type` query parameter value expected by Pulselive `v2`.
+    #[must_use]
+    pub const fn as_query_str(self) -> &'static str {
+        match self {
+            Self::Rider => "rider",
+            Self::Constructor => "constructor",
+            Self::Team => "team",
+        }
+    }
+}
+
+/// Official report URLs returned under `files` by `GET /motogp/v2/results/world-standings`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldStandingsFilesDto {
+    /// Official World Standings PDF report URL.
+    pub pdf: Option<String>,
+    /// Official World Standings XML export URL.
+    pub xml: Option<String>,
+}
+
+/// Official Constructor row returned by `GET /motogp/v2/results/world-standings?type=constructor`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldStandingConstructorEntryDto {
+    /// Standing entry UUID.
+    pub id: Option<String>,
+    /// Official Constructors championship position.
+    pub position: Option<u32>,
+    /// Explicit tie-break ordering index.
+    pub ordering: Option<u32>,
+    /// Constructor identity (`id`, `name`, `legacy_id`).
+    pub constructor: Option<ResultsConstructorDto>,
+    /// Official FIM constructor championship points.
+    #[serde(deserialize_with = "deserialize_opt_f64_from_any")]
+    pub points: Option<f64>,
+}
+
+/// Official Team row returned by `GET /motogp/v2/results/world-standings?type=team`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldStandingTeamEntryDto {
+    /// Standing entry UUID.
+    pub id: Option<String>,
+    /// Official Teams championship position.
+    pub position: Option<u32>,
+    /// Explicit tie-break ordering index.
+    pub ordering: Option<u32>,
+    /// Official team display name.
+    pub team: Option<String>,
+    /// Official FIM team championship points.
+    #[serde(deserialize_with = "deserialize_opt_f64_from_any")]
+    pub points: Option<f64>,
+}
+
+/// Polymorphic `classification` wrapper inside `GET /motogp/v2/results/world-standings`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldStandingsClassificationDto {
+    /// Populated when `type=rider`.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub rider: Vec<RiderStandingEntryDto>,
+    /// Populated when `type=constructor`.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub constructor: Vec<WorldStandingConstructorEntryDto>,
+    /// Populated when `type=team`.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub team: Vec<WorldStandingTeamEntryDto>,
+}
+
+/// Full response returned by `GET /motogp/v2/results/world-standings`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorldStandingsResponseDto {
+    /// Classification payload (exactly one of `rider`, `constructor`, or `team` is non-empty).
+    pub classification: WorldStandingsClassificationDto,
+    /// Official PDF and XML report URLs.
+    pub files: Option<WorldStandingsFilesDto>,
+    /// Whether the standings snapshot is marked official by FIM/MotoGP.
+    pub official: Option<bool>,
 }
 
 /// Response returned by `GET /results/standings?seasonUuid=...&categoryUuid=...`.

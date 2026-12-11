@@ -9,7 +9,8 @@ use gpterm_api::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, Broadc
 use gpterm_api::models::live_timing::LiveTimingFeedDto;
 use gpterm_api::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsCategoryDto, ResultsEventDto, ResultsSessionDto,
-    SeasonDto, SessionClassificationResponseDto, StandingsResponseDto,
+    SeasonDto, SessionClassificationResponseDto, StandingsResponseDto, WorldStandingKind,
+    WorldStandingsResponseDto,
 };
 use gpterm_api::{
     ApiError, ApiResult, AssetPayload, CategoryUuid, ConditionalResponse, Etag, EventUuid,
@@ -111,6 +112,27 @@ impl MotoGpClient for FakeMotoGpClient {
             "standings",
             include_str!("../../gpterm-api/tests/fixtures/results_standings_riders_2025.json"),
         ))
+    }
+
+    fn world_standings(
+        &self,
+        _season_uuid: &SeasonUuid,
+        _category_uuid: &CategoryUuid,
+        kind: WorldStandingKind,
+    ) -> impl Future<Output = ApiResult<WorldStandingsResponseDto>> + Send {
+        self.standings_calls.fetch_add(1, Ordering::SeqCst);
+        let raw = match kind {
+            WorldStandingKind::Rider => include_str!(
+                "../../gpterm-api/tests/fixtures/results_v2_world_standings_riders_2026.json"
+            ),
+            WorldStandingKind::Constructor => include_str!(
+                "../../gpterm-api/tests/fixtures/results_v2_world_standings_constructors_2026.json"
+            ),
+            WorldStandingKind::Team => include_str!(
+                "../../gpterm-api/tests/fixtures/results_v2_world_standings_teams_2026.json"
+            ),
+        };
+        ready(parse_fixture("v2_world_standings", raw))
     }
 
     fn bmw_award_standings(
@@ -403,7 +425,7 @@ async fn service_caches_requests_enriches_colors_and_aggregates_standings() {
         .rider_standings(Some(SeasonYear::new(2025)), Some("motogp"))
         .await
         .expect("cached rider standings");
-    assert_eq!(standings1.rows.len(), 4);
+    assert_eq!(standings1.rows.len(), 6);
     assert_eq!(standings1.rows[0].points, standings2.rows[0].points);
     assert_eq!(fake.standings_calls.load(Ordering::SeqCst), 1);
 
@@ -419,15 +441,17 @@ async fn service_caches_requests_enriches_colors_and_aggregates_standings() {
         .team_standings(Some(SeasonYear::new(2025)), Some("motogp"))
         .await
         .expect("team standings");
-    assert!(teams.is_derived);
-    assert!(!teams.rows.is_empty());
+    assert!(!teams.is_derived);
+    assert_eq!(teams.rows[0].name, "Aprilia Racing");
+    assert_eq!(teams.rows[0].points, 835.0);
 
     let ctors = service
         .constructor_standings(Some(SeasonYear::new(2025)), Some("motogp"))
         .await
         .expect("constructor standings");
-    assert!(ctors.is_derived);
-    assert!(!ctors.rows.is_empty());
+    assert!(!ctors.is_derived);
+    assert_eq!(ctors.rows[0].name, "Aprilia");
+    assert_eq!(ctors.rows[0].points, 635.0);
 
     // Event detail (2025 explicit & default latest) & Session classification
     let detail = service

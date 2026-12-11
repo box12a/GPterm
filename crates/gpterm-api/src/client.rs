@@ -15,7 +15,8 @@ use crate::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTe
 use crate::models::live_timing::LiveTimingFeedDto;
 use crate::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsCategoryDto, ResultsEventDto, ResultsSessionDto,
-    SeasonDto, SessionClassificationResponseDto, StandingsResponseDto,
+    SeasonDto, SessionClassificationResponseDto, StandingsResponseDto, WorldStandingKind,
+    WorldStandingsResponseDto,
 };
 use crate::types::{
     AssetPayload, CategoryUuid, ConditionalResponse, Etag, EventUuid, RiderUuid, SeasonUuid,
@@ -125,12 +126,21 @@ pub trait MotoGpClient: Send + Sync {
         category_uuid: &CategoryUuid,
     ) -> impl Future<Output = ApiResult<Vec<GridPositionDto>>> + Send;
 
-    /// Fetches championship rider standings (`GET /results/standings`).
+    /// Fetches championship rider standings (backed by `v2/results/world-standings?type=rider`).
     fn rider_standings(
         &self,
         season_uuid: &SeasonUuid,
         category_uuid: &CategoryUuid,
     ) -> impl Future<Output = ApiResult<StandingsResponseDto>> + Send;
+
+    /// Fetches official MotoGP `v2` World Standings (`GET /motogp/v2/results/world-standings`)
+    /// for Riders, Constructors, or Teams.
+    fn world_standings(
+        &self,
+        season_uuid: &SeasonUuid,
+        category_uuid: &CategoryUuid,
+        kind: WorldStandingKind,
+    ) -> impl Future<Output = ApiResult<WorldStandingsResponseDto>> + Send;
 
     /// Fetches BMW M Award qualifying standings (`GET /results/standings/bmwaward`).
     fn bmw_award_standings(
@@ -239,6 +249,56 @@ impl MotoGpHttpClient {
             }
         }
         Ok(url)
+    }
+
+    /// Builds a MotoGP Pulselive `v2` endpoint URL from `base_url`.
+    ///
+    /// Replaces a trailing `/v1/` segment with `/v2/` on production URLs
+    /// (`https://api.motogp.pulselive.com/motogp/v1/` → `.../motogp/v2/<path>`),
+    /// or joins `v2/<path>` on custom test/mirror base URLs (e.g., `wiremock`).
+    pub(crate) fn build_v2_url(&self, path: &str, query: &[(&str, String)]) -> ApiResult<Url> {
+        let relative = path.trim_start_matches('/');
+        let mut v2_base = self.base_url.clone();
+        if let Some(prefix) = v2_base.path().strip_suffix("/v1/") {
+            let new_path = format!("{prefix}/v2/");
+            v2_base.set_path(&new_path);
+            let mut url = v2_base
+                .join(relative)
+                .map_err(|source| ApiError::InvalidUrl {
+                    url: path.to_owned(),
+                    source,
+                })?;
+            if !query.is_empty() {
+                let mut pairs = url.query_pairs_mut();
+                for (key, value) in query {
+                    pairs.append_pair(key, value);
+                }
+            }
+            Ok(url)
+        } else {
+            self.build_url(&format!("v2/{relative}"), query)
+        }
+    }
+
+    /// Sends a `GET` request against a MotoGP Pulselive `v2` endpoint expecting JSON.
+    pub(crate) async fn get_v2_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> ApiResult<T> {
+        let url = self.build_v2_url(path, query)?;
+        let endpoint = url.path().to_owned();
+
+        let response = self.send_with_retry(&url, &endpoint, true, None).await?;
+        let Some((bytes, _etag, _content_type)) = response else {
+            return Err(ApiError::UnexpectedStatus {
+                endpoint,
+                status: StatusCode::NOT_MODIFIED.as_u16(),
+            });
+        };
+
+        serde_json::from_slice::<T>(&bytes)
+            .map_err(|source| ApiError::Deserialization { endpoint, source })
     }
 
     /// Sends a conditional `GET` request expecting JSON, honoring `ETag` / `If-None-Match` and retry backoff.
@@ -487,6 +547,16 @@ impl MotoGpClient for MotoGpHttpClient {
         category_uuid: &CategoryUuid,
     ) -> ApiResult<StandingsResponseDto> {
         self.fetch_rider_standings(season_uuid, category_uuid).await
+    }
+
+    async fn world_standings(
+        &self,
+        season_uuid: &SeasonUuid,
+        category_uuid: &CategoryUuid,
+        kind: WorldStandingKind,
+    ) -> ApiResult<WorldStandingsResponseDto> {
+        self.fetch_world_standings(season_uuid, category_uuid, kind)
+            .await
     }
 
     async fn bmw_award_standings(
