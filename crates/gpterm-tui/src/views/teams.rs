@@ -12,7 +12,7 @@ use crate::images::PhotoCrop;
 use crate::views::{
     TABLE_COL_SPACING, push_card_accent_bar, push_open_hd_photo_hint, render_photo_box,
     render_scrollable_details, render_table_scrollbar, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis,
+    split_main_and_side, style_row_hover, truncate_with_ellipsis,
 };
 
 /// Renders the Official Teams Roster tab.
@@ -47,10 +47,13 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let ctor_w = col_widths.get(2).copied().unwrap_or(12);
     let riders_w = col_widths.get(3).copied().unwrap_or(24);
 
+    let selected = app.teams_table.selected();
+    let hovered = app.hovered_table_row();
     let rows: Vec<Row<'_>> = app
         .teams
         .iter()
-        .map(|t| {
+        .enumerate()
+        .map(|(i, t)| {
             let swatch = t.color.map_or_else(
                 || Span::raw("   -   "),
                 |c| {
@@ -60,7 +63,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                     )
                 },
             );
-            Row::new([
+            let row = Row::new([
                 Cell::from(Line::from(swatch)),
                 Cell::from(truncate_with_ellipsis(&t.name, team_w)),
                 Cell::from(truncate_with_ellipsis(
@@ -68,7 +71,8 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                     ctor_w,
                 )),
                 Cell::from(truncate_with_ellipsis(&t.rider_names.join(", "), riders_w)),
-            ])
+            ]);
+            style_row_hover(row, i, selected, hovered, theme, false)
         })
         .collect();
 

@@ -928,6 +928,26 @@ impl GroupedRiderIndices {
     }
 }
 
+/// Applies subtle mouse-hover row styling when `logical_idx` is hovered and not currently selected.
+pub fn style_row_hover(
+    row: ratatui::widgets::Row<'_>,
+    logical_idx: usize,
+    selected: Option<usize>,
+    hovered: Option<usize>,
+    theme: crate::theme::TuiTheme,
+    dimmed: bool,
+) -> ratatui::widgets::Row<'_> {
+    if hovered == Some(logical_idx) && selected != Some(logical_idx) {
+        if dimmed {
+            row.style(theme.dimmed_row().patch(theme.hover_row()))
+        } else {
+            row.style(theme.hover_row())
+        }
+    } else {
+        row
+    }
+}
+
 /// Builds a `visual_row -> Option<logical_row>` lookup vector from `visual_row_of_logical`,
 /// leaving non-selectable visual rows (blank spacers, qualifying cutoffs, section headers) as `None`.
 #[must_use]

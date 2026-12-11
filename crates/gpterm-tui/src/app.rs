@@ -806,6 +806,15 @@ impl TuiApp {
         needs_fetch
     }
 
+    /// Returns the logical row index of the currently mouse-hovered row in the active table, if any.
+    #[must_use]
+    pub const fn hovered_table_row(&self) -> Option<usize> {
+        match self.hovered_action {
+            Some(HitAction::SelectTableRow(idx)) => Some(idx),
+            _ => None,
+        }
+    }
+
     /// Directly selects a Standings sub-tab (`Riders`, `BMW M Award`, `Teams`, `Constructors`),
     /// returning `true` if a new data fetch is needed.
     pub fn select_sub_tab(&mut self, kind: StandingsKind) -> bool {
@@ -909,7 +918,6 @@ impl TuiApp {
             }
         } else {
             match self.hit_map.resolve_click(col, row) {
-                Some((HitAction::SelectTableRow(_), _)) => (None, PointerShape::Pointer),
                 Some((action, _)) => (Some(action), PointerShape::Pointer),
                 None => (None, PointerShape::Default),
             }

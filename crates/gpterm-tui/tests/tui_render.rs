@@ -2243,18 +2243,33 @@ fn updates_osc22_pointer_shape_and_hover_highlights_only_on_target_change() {
         .expect("tab cell");
     assert_eq!(Some(cell.bg), app.theme.hover_item().bg);
 
-    // 2. Moving over a clickable Live table row switches OS cursor to hand without dirtying redraw
-    let _ = app.apply_mouse_event(move_to(10, 9));
+    // 2. Hovering non-selected Live table row 1 (y = 10) tracks `SelectTableRow(1)`,
+    // applies the subtle hover background tint without changing keyboard selection,
+    // and moving horizontally within the same row does NOT re-dirty redraw.
+    let _ = app.apply_mouse_event(move_to(10, 10));
     assert_eq!(app.pointer_shape, PointerShape::Pointer);
-    assert_eq!(app.hovered_action, None);
-    assert!(app.take_needs_redraw()); // clearing previous tab hover
-    let _ = app.apply_mouse_event(move_to(14, 9));
+    assert_eq!(app.hovered_action, Some(HitAction::SelectTableRow(1)));
+    assert_eq!(app.live_table.selected(), Some(0));
+    assert!(app.take_needs_redraw());
+    let _ = app.apply_mouse_event(move_to(14, 10));
     assert_eq!(app.pointer_shape, PointerShape::Pointer);
     assert!(!app.take_needs_redraw());
 
-    // 3. Moving onto empty border/non-clickable area resets OS pointer to Default
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("render hovered row");
+    let row_cell = terminal
+        .backend()
+        .buffer()
+        .cell((20, 10))
+        .expect("hovered table cell");
+    assert_eq!(Some(row_cell.bg), app.theme.hover_row().bg);
+
+    // 3. Moving onto empty border/non-clickable area resets OS pointer and clears hover
     let _ = app.apply_mouse_event(move_to(0, 0));
     assert_eq!(app.pointer_shape, PointerShape::Default);
     assert_eq!(app.hovered_action, None);
+    assert!(app.take_needs_redraw());
+    let _ = app.apply_mouse_event(move_to(1, 0));
     assert!(!app.take_needs_redraw());
 }

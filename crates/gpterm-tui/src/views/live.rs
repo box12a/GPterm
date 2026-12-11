@@ -18,7 +18,7 @@ use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
     invert_visual_row_map, render_circuit_with_legend, render_scrollable_details,
     render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    split_main_and_side, style_row_hover, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -304,12 +304,19 @@ fn build_live_rows(
     let mut visual_row_of_logical = Vec::with_capacity(snapshot.riders.len());
     let mut section_headers = Vec::with_capacity(grouped.groups.len());
 
+    let selected = app.live_table.selected();
+    let hovered = app.hovered_table_row();
+
     for &orig_idx in &grouped.classified {
+        let logical_idx = visual_row_of_logical.len();
         visual_row_of_logical.push(rows.len());
-        rows.push(build_live_row(
-            app,
-            &snapshot.riders[orig_idx],
-            col_widths,
+        let row = build_live_row(app, &snapshot.riders[orig_idx], col_widths, false);
+        rows.push(style_row_hover(
+            row,
+            logical_idx,
+            selected,
+            hovered,
+            app.theme,
             false,
         ));
     }
@@ -322,11 +329,15 @@ fn build_live_rows(
         // 1-row placeholder rendered flush-left across full table width by `render_table_section_headers`.
         rows.push(Row::new([Cell::from("")]));
         for &orig_idx in indices {
+            let logical_idx = visual_row_of_logical.len();
             visual_row_of_logical.push(rows.len());
-            rows.push(build_live_row(
-                app,
-                &snapshot.riders[orig_idx],
-                col_widths,
+            let row = build_live_row(app, &snapshot.riders[orig_idx], col_widths, true);
+            rows.push(style_row_hover(
+                row,
+                logical_idx,
+                selected,
+                hovered,
+                app.theme,
                 true,
             ));
         }

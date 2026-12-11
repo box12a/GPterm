@@ -180,6 +180,15 @@ impl TuiTheme {
         }
     }
 
+    /// Subtle background tint for a mouse-hovered (non-selected) table row, clearly distinct from
+    /// [`Self::selected_row`] while preserving official MotoGP racing badges and accent bars.
+    pub fn hover_row(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::UNDERLINED),
+            _ => Style::new().bg(self.rgb(RgbColor::new(38, 43, 54))),
+        }
+    }
+
     /// Subtle muted/secondary metadata style.
     pub const fn muted(self) -> Style {
         Style::new().fg(Color::DarkGray)
