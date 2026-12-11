@@ -275,8 +275,11 @@ pub struct TuiApp {
     pub details_max_scroll: u16,
     /// Monotonic generation counter to discard stale async fetch responses.
     fetch_generation: u64,
-    /// Set when a full terminal clear is needed before the next draw (tab/season/drill switch).
+    /// Set when a full terminal clear (`\x1b[2J`) is needed before the next draw
+    /// (reserved strictly for `Ctrl+L` and clearing native Sixel/Kitty/iTerm2 overlays).
     needs_clear: bool,
+    /// Dirty flag indicating that visible UI state changed and an incremental redraw is needed.
+    needs_redraw: bool,
     /// Whether the event loop should exit cleanly.
     pub should_quit: bool,
 }
@@ -335,6 +338,7 @@ impl TuiApp {
             details_max_scroll: 0,
             fetch_generation: 0,
             needs_clear: false,
+            needs_redraw: true,
             should_quit: false,
         };
 
@@ -468,6 +472,32 @@ impl TuiApp {
         let flag = self.needs_clear;
         self.needs_clear = false;
         flag
+    }
+
+    /// Marks the TUI dirty so the event loop emits an incremental frame diff on the next tick.
+    pub const fn mark_dirty(&mut self) {
+        self.needs_redraw = true;
+    }
+
+    /// Consumes and returns whether the TUI has pending visual changes to draw.
+    pub const fn take_needs_redraw(&mut self) -> bool {
+        let flag = self.needs_redraw || self.needs_clear;
+        self.needs_redraw = false;
+        flag
+    }
+
+    /// Returns `Some(current_utc_secs)` when the Live tab has an active countdown whose displayed
+    /// second has advanced since `last_second`.
+    pub fn next_countdown_second(&self, last_second: i64) -> Option<i64> {
+        if self.active_tab != Tab::Live {
+            return None;
+        }
+        let has_countdown = self.live.as_ref().is_some_and(|s| s.next_up.is_some());
+        if !has_countdown {
+            return None;
+        }
+        let now_sec = self.current_utc().timestamp();
+        (now_sec != last_second).then_some(now_sec)
     }
 
     /// Returns the current UTC timestamp (using `now_override` when set in tests).
@@ -604,25 +634,39 @@ impl TuiApp {
 
     /// Applies a semantic [`TuiCommand`], returning `true` when the active view needs
     /// a fresh data fetch from [`MotoGpService`].
+    #[allow(clippy::too_many_lines)]
     pub fn apply_command(&mut self, cmd: TuiCommand) -> bool {
+        let native_hd = self.supports_native_hd_images();
+        let mut ui_changed = false;
         let needs_fetch = match cmd {
             TuiCommand::Quit => {
                 self.should_quit = true;
                 false
             }
-            TuiCommand::ToggleHelp | TuiCommand::ToggleDevMode | TuiCommand::ForceRedraw => {
-                match cmd {
-                    TuiCommand::ToggleHelp => self.show_help = !self.show_help,
-                    TuiCommand::ToggleDevMode => self.dev_mode = !self.dev_mode,
-                    _ => {}
-                }
+            TuiCommand::ForceRedraw => {
                 self.needs_clear = true;
+                ui_changed = true;
+                false
+            }
+            TuiCommand::ToggleHelp | TuiCommand::ToggleDevMode => {
+                if cmd == TuiCommand::ToggleHelp {
+                    self.show_help = !self.show_help;
+                } else {
+                    self.dev_mode = !self.dev_mode;
+                }
+                if native_hd {
+                    self.needs_clear = true;
+                }
+                ui_changed = true;
                 false
             }
             TuiCommand::ToggleCircuitZoom => {
                 if self.show_circuit_zoom || self.has_zoomable_circuit() {
                     self.show_circuit_zoom = !self.show_circuit_zoom;
-                    self.needs_clear = true;
+                    if native_hd {
+                        self.needs_clear = true;
+                    }
+                    ui_changed = true;
                 }
                 false
             }
@@ -633,24 +677,31 @@ impl TuiApp {
                 } else {
                     Locale::En
                 };
-                self.needs_clear = true;
+                ui_changed = true;
                 false
             }
             TuiCommand::ToggleAutoRefresh => {
                 self.auto_refresh = !self.auto_refresh;
+                ui_changed = true;
                 false
             }
             TuiCommand::SelectTab(tab) => {
                 let changed = self.active_tab != tab;
                 self.active_tab = tab;
+                if changed && native_hd {
+                    self.needs_clear = true;
+                }
                 changed
             }
-            TuiCommand::NextTab => {
-                self.active_tab = self.active_tab.next();
-                true
-            }
-            TuiCommand::PrevTab => {
-                self.active_tab = self.active_tab.prev();
+            TuiCommand::NextTab | TuiCommand::PrevTab => {
+                self.active_tab = if cmd == TuiCommand::NextTab {
+                    self.active_tab.next()
+                } else {
+                    self.active_tab.prev()
+                };
+                if native_hd {
+                    self.needs_clear = true;
+                }
                 true
             }
             TuiCommand::MoveUp
@@ -664,24 +715,36 @@ impl TuiApp {
                     _ => self.select_edge(false),
                 };
                 self.on_selection_changed(changed);
+                ui_changed = changed;
                 false
             }
             TuiCommand::ScrollDetailsUp | TuiCommand::ScrollDetailsDown => {
+                let prev = self.details_scroll;
                 self.scroll_details(if cmd == TuiCommand::ScrollDetailsUp {
                     -3
                 } else {
                     3
                 });
+                ui_changed = self.details_scroll != prev;
                 false
             }
             TuiCommand::PrevSubTab => self.cycle_sub_tab(-1),
             TuiCommand::NextSubTab => self.cycle_sub_tab(1),
-            TuiCommand::Enter => self.handle_enter(),
+            TuiCommand::Enter => {
+                let fetch = self.handle_enter();
+                if fetch && native_hd {
+                    self.needs_clear = true;
+                }
+                fetch
+            }
             TuiCommand::Back => {
                 let prev = self.calendar_drill.clone();
                 let fetch = self.handle_back();
                 if self.calendar_drill != prev {
-                    self.needs_clear = true;
+                    ui_changed = true;
+                    if native_hd {
+                        self.needs_clear = true;
+                    }
                 }
                 fetch
             }
@@ -702,7 +765,10 @@ impl TuiApp {
         };
         if needs_fetch {
             self.reset_details_scroll();
-            self.needs_clear = true;
+            ui_changed = true;
+        }
+        if ui_changed {
+            self.needs_redraw = true;
         }
         needs_fetch
     }
@@ -909,28 +975,13 @@ impl TuiApp {
         self.resolved_season_year = Some(next_year);
         // Clear previous season's category list (e.g., 2027 only lists MotoGP™) so the newly
         // selected season fetches its own categories and never blocks `c` cycling.
+        // Keep the current table rows visible until the new season payload arrives (avoiding
+        // blank intermediate frames); stale rows are cleared cleanly if the fetch errors.
         self.categories.clear();
-        match self.active_tab {
-            Tab::Calendar => {
-                self.calendar_drill = CalendarDrill::List;
-                self.calendar_events.clear();
-                self.calendar_table.select(None);
-                self.event_detail = None;
-                self.session_classification = None;
-            }
-            Tab::Standings => {
-                self.standings = None;
-                self.standings_table.select(None);
-            }
-            Tab::Riders => {
-                self.riders.clear();
-                self.riders_table.select(None);
-            }
-            Tab::Teams => {
-                self.teams.clear();
-                self.teams_table.select(None);
-            }
-            Tab::Live => {}
+        if self.active_tab == Tab::Calendar {
+            self.calendar_drill = CalendarDrill::List;
+            self.event_detail = None;
+            self.session_classification = None;
         }
         true
     }
@@ -1044,7 +1095,7 @@ where
 
     let mut last_live_poll = Instant::now();
     let mut loaded_categories_season = app.selected_season;
-    let tick_rate = Duration::from_millis(60);
+    let mut last_live_second = i64::MIN;
 
     loop {
         if let Some(ref active_picker) = picker {
@@ -1058,41 +1109,55 @@ where
             spawn_categories_fetch(&service, year, tx.clone());
         }
 
-        if app.dev_mode {
-            app.request_traces = service.tracer().snapshot();
-        }
-
-        let full_clear = app.take_needs_clear();
-        guard.draw_frame(full_clear, |frame| views::render(frame, &mut app))?;
-
-        // Drain all ready background messages before polling keyboard input.
+        // Drain all ready background messages BEFORE drawing so completed fetches/images
+        // appear immediately on the current frame.
         while let Ok(msg) = rx.try_recv() {
             handle_bg_message(&mut app, msg, picker.as_ref());
+        }
+
+        if app.dev_mode {
+            let traces = service.tracer().snapshot();
+            if traces != app.request_traces {
+                app.request_traces = traces;
+                app.mark_dirty();
+            }
+        }
+
+        if let Some(sec) = app.next_countdown_second(last_live_second) {
+            last_live_second = sec;
+            app.mark_dirty();
+        }
+
+        if app.take_needs_redraw() {
+            let full_clear = app.take_needs_clear();
+            guard.draw_frame(full_clear, |frame| views::render(frame, &mut app))?;
         }
 
         if app.should_quit {
             break;
         }
 
-        if event::poll(tick_rate)?
-            && let Event::Key(key) = event::read()?
-            && let Some(cmd) = map_key_event(key, app.show_help, app.show_circuit_zoom)
-        {
-            if cmd == TuiCommand::OpenVisualExternally
-                && let Some(url) = app.openable_visual_url().map(str::to_owned)
-            {
-                app.last_error = None;
-                spawn_external_visual_open(&service, url, &tx);
-            }
-            let needs_fetch = app.apply_command(cmd);
+        let poll_wait = if app.is_loading || !app.pending_images.is_empty() {
+            Duration::from_millis(25)
+        } else if app.active_tab == Tab::Live {
+            Duration::from_millis(100)
+        } else {
+            Duration::from_millis(120)
+        };
+
+        if event::poll(poll_wait)? {
+            let triggered_fetch =
+                process_terminal_events(&mut app, &service, &tx, &mut last_live_poll)?;
             if app.should_quit {
                 break;
             }
-            if needs_fetch {
-                trigger_active_fetch(&mut app, &service, &tx);
-                if app.active_tab == Tab::Live {
-                    last_live_poll = Instant::now();
-                }
+            // Brief coalesce window (12ms) so instant local disk-cache hits resolve in a single
+            // smooth incremental frame without flashing an intermediate "Loading..." state.
+            if triggered_fetch
+                && let Ok(Some(msg)) =
+                    tokio::time::timeout(Duration::from_millis(12), rx.recv()).await
+            {
+                handle_bg_message(&mut app, msg, picker.as_ref());
             }
         }
 
@@ -1107,6 +1172,53 @@ where
     }
 
     Ok(())
+}
+
+fn process_terminal_events<C>(
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+    last_live_poll: &mut Instant,
+) -> TuiResult<bool>
+where
+    C: MotoGpClient + Clone + 'static,
+{
+    let mut triggered_fetch = false;
+    for _ in 0..16 {
+        match event::read()? {
+            Event::Resize(_, _) => {
+                app.mark_dirty();
+            }
+            Event::Key(key) => {
+                if let Some(cmd) = map_key_event(key, app.show_help, app.show_circuit_zoom) {
+                    if cmd == TuiCommand::OpenVisualExternally
+                        && let Some(url) = app.openable_visual_url().map(str::to_owned)
+                    {
+                        app.last_error = None;
+                        app.mark_dirty();
+                        spawn_external_visual_open(service, url, tx);
+                    }
+                    let needs_fetch = app.apply_command(cmd);
+                    if app.should_quit {
+                        break;
+                    }
+                    if needs_fetch {
+                        trigger_active_fetch(app, service, tx);
+                        if app.active_tab == Tab::Live {
+                            *last_live_poll = Instant::now();
+                        }
+                        triggered_fetch = true;
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+        if !event::poll(Duration::ZERO)? {
+            break;
+        }
+    }
+    Ok(triggered_fetch)
 }
 
 fn spawn_metadata_fetch<C>(
@@ -1172,6 +1284,7 @@ fn trigger_active_fetch<C>(
     let generation = app.fetch_generation;
     app.is_loading = true;
     app.last_error = None;
+    app.mark_dirty();
 
     let svc = service.clone();
     let tx = tx.clone();
@@ -1375,6 +1488,7 @@ fn spawn_external_visual_open<C>(
     });
 }
 
+#[allow(clippy::too_many_lines)]
 fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) {
     match msg {
         BgMessage::Metadata {
@@ -1389,6 +1503,7 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
             let active_year = app.selected_season.or(app.resolved_season_year);
             if active_year == Some(season_year) && !categories.is_empty() {
                 app.categories = categories;
+                app.mark_dirty();
             }
         }
         BgMessage::Live { generation, result } => {
@@ -1405,27 +1520,41 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
             });
         }
         BgMessage::Standings { generation, result } => {
-            if result.is_err() && generation == app.fetch_generation {
-                app.standings = None;
-                app.standings_table.select(None);
-            }
-            apply_fetch_result(app, generation, result, |a, data| {
-                a.resolved_season_year = Some(match &data {
-                    StandingsData::Riders(s) => s.season_year,
-                    StandingsData::BmwAward(s) => s.season_year,
-                    StandingsData::Teams(s) | StandingsData::Constructors(s) => s.season_year,
-                });
-                a.standings = Some(data);
-                let len = a.active_table_len();
-                a.standings_table.select((len > 0).then_some(0));
-            });
+            apply_fetch_result_with_clear(
+                app,
+                generation,
+                result,
+                |a| {
+                    a.standings = None;
+                    a.standings_table.select(None);
+                },
+                |a, data| {
+                    a.resolved_season_year = Some(match &data {
+                        StandingsData::Riders(s) => s.season_year,
+                        StandingsData::BmwAward(s) => s.season_year,
+                        StandingsData::Teams(s) | StandingsData::Constructors(s) => s.season_year,
+                    });
+                    a.standings = Some(data);
+                    let len = a.active_table_len();
+                    a.standings_table.select((len > 0).then_some(0));
+                },
+            );
         }
         BgMessage::Calendar { generation, result } => {
-            apply_fetch_result(app, generation, result, |a, (season, events)| {
-                a.resolved_season_year = Some(season.year);
-                a.calendar_table.select((!events.is_empty()).then_some(0));
-                a.calendar_events = events;
-            });
+            apply_fetch_result_with_clear(
+                app,
+                generation,
+                result,
+                |a| {
+                    a.calendar_events.clear();
+                    a.calendar_table.select(None);
+                },
+                |a, (season, events)| {
+                    a.resolved_season_year = Some(season.year);
+                    a.calendar_table.select((!events.is_empty()).then_some(0));
+                    a.calendar_events = events;
+                },
+            );
         }
         BgMessage::EventDetail { generation, result } => {
             apply_fetch_result(app, generation, result, |a, detail| {
@@ -1443,25 +1572,46 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
             });
         }
         BgMessage::Riders { generation, result } => {
-            apply_fetch_result(app, generation, result, |a, (year, riders)| {
-                a.resolved_season_year = Some(year);
-                a.riders_table.select((!riders.is_empty()).then_some(0));
-                a.riders = riders;
-            });
+            apply_fetch_result_with_clear(
+                app,
+                generation,
+                result,
+                |a| {
+                    a.riders.clear();
+                    a.riders_table.select(None);
+                },
+                |a, (year, riders)| {
+                    a.resolved_season_year = Some(year);
+                    a.riders_table.select((!riders.is_empty()).then_some(0));
+                    a.riders = riders;
+                },
+            );
         }
         BgMessage::Teams { generation, result } => {
-            apply_fetch_result(app, generation, result, |a, (year, _cat, teams)| {
-                a.resolved_season_year = Some(year);
-                a.teams_table.select((!teams.is_empty()).then_some(0));
-                a.teams = teams;
-            });
+            apply_fetch_result_with_clear(
+                app,
+                generation,
+                result,
+                |a| {
+                    a.teams.clear();
+                    a.teams_table.select(None);
+                },
+                |a, (year, _cat, teams)| {
+                    a.resolved_season_year = Some(year);
+                    a.teams_table.select((!teams.is_empty()).then_some(0));
+                    a.teams = teams;
+                },
+            );
         }
         BgMessage::ImageDecoded { url, result } => apply_decoded_image(app, url, result, picker),
         BgMessage::ExternalOpenResult(Err(err)) => {
             app.last_error = Some(err);
+            app.mark_dirty();
         }
         BgMessage::ExternalOpenResult(Ok(())) => {
-            app.last_error = None;
+            if app.last_error.take().is_some() {
+                app.mark_dirty();
+            }
         }
     }
 }
@@ -1484,6 +1634,7 @@ fn apply_metadata(
     if !categories.is_empty() && (season_year.is_none() || active_year == season_year) {
         app.categories = categories;
     }
+    app.mark_dirty();
 }
 
 fn apply_fetch_result<T>(
@@ -1492,17 +1643,30 @@ fn apply_fetch_result<T>(
     result: Result<T, String>,
     on_ok: impl FnOnce(&mut TuiApp, T),
 ) {
+    apply_fetch_result_with_clear(app, generation, result, |_| {}, on_ok);
+}
+
+fn apply_fetch_result_with_clear<T>(
+    app: &mut TuiApp,
+    generation: u64,
+    result: Result<T, String>,
+    on_err: impl FnOnce(&mut TuiApp),
+    on_ok: impl FnOnce(&mut TuiApp, T),
+) {
     if generation != app.fetch_generation {
         return;
     }
     app.is_loading = false;
-    app.needs_clear = true;
+    app.mark_dirty();
     match result {
         Ok(value) => {
             on_ok(app, value);
             app.last_error = None;
         }
-        Err(err) => app.last_error = Some(err),
+        Err(err) => {
+            on_err(app);
+            app.last_error = Some(err);
+        }
     }
 }
 
@@ -1520,7 +1684,7 @@ fn apply_decoded_image(
                 let proto = p.new_resize_protocol(dyn_img);
                 app.images.insert(url, proto);
             }
-            app.needs_clear = true;
+            app.mark_dirty();
         }
         Err(err) => {
             debug!(%url, %err, "visual asset could not be decoded for TUI panel");
