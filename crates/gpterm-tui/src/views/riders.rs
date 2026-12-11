@@ -105,7 +105,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
 fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
-    let inline_hd = app.supports_native_hd_images();
+    let show_photo_panel = app.show_images;
 
     let outer = Block::default()
         .borders(Borders::ALL)
@@ -130,7 +130,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             rider.country_iso.as_deref(),
         );
         let mut details = Vec::new();
-        if !inline_hd {
+        if !show_photo_panel {
             push_card_accent_bar(&mut details, inner.width, rider.color, theme);
         }
         details.push(Line::from(vec![
@@ -170,7 +170,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             .portrait_url
             .clone()
             .or_else(|| rider.flag_url.clone());
-        if !inline_hd && photo_url.is_some() {
+        if !show_photo_panel && photo_url.is_some() {
             push_open_hd_photo_hint(&mut details, locale, theme);
         }
         (photo_url, rider.full_name.clone(), details)
@@ -182,7 +182,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
     };
 
-    if inline_hd {
+    if show_photo_panel {
         let sections = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Percentage(52), Constraint::Percentage(48)])
