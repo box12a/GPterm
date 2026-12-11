@@ -64,6 +64,8 @@ fn render_sub_tabs(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             cur_x = cur_x.saturating_add(w).saturating_add(1);
             let style = if *kind == app.standings_kind {
                 theme.active_sub_tab()
+            } else if app.hovered_action == Some(HitAction::SelectSubTab(*kind)) {
+                theme.hover_item()
             } else {
                 theme.inactive_tab()
             };

@@ -25,7 +25,7 @@ pub use images::{
     render_quadrant_image,
 };
 pub use input::{HitAction, HitMap, ScrollTarget, TuiCommand, map_key_event};
-pub use terminal::FlagSafeBackend;
+pub use terminal::{FlagSafeBackend, PointerShape};
 pub use theme::{ColorMode, TuiTheme};
 pub use views::render;
 

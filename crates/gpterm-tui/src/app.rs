@@ -24,7 +24,7 @@ use crate::images::{
     decode_image_bytes, detect_image_picker, graphics_protocol_label, open_file_in_system_viewer,
 };
 use crate::input::{HitAction, HitMap, ScrollTarget, TuiCommand, map_key_event};
-use crate::terminal::TerminalGuard;
+use crate::terminal::{PointerShape, TerminalGuard};
 use crate::theme::TuiTheme;
 use crate::views;
 
@@ -302,6 +302,10 @@ pub struct TuiApp {
     needs_redraw: bool,
     /// Render-time map of clickable/scrollable UI rectangles for mouse support.
     pub hit_map: HitMap,
+    /// Currently mouse-hovered clickable control (tabs, sub-tabs, footer buttons, `(z)`/`(o)`).
+    pub hovered_action: Option<HitAction>,
+    /// Desired OS mouse pointer shape (emitted via OSC 22 only when changed).
+    pub pointer_shape: PointerShape,
     /// Tracks the previous table row click for double-click drill-down (`Enter`).
     last_row_click: Option<LastRowClick>,
     /// Whether the event loop should exit cleanly.
@@ -364,6 +368,8 @@ impl TuiApp {
             needs_clear: false,
             needs_redraw: true,
             hit_map: HitMap::default(),
+            hovered_action: None,
+            pointer_shape: PointerShape::Default,
             last_row_click: None,
             should_quit: false,
         };
@@ -791,6 +797,7 @@ impl TuiApp {
         };
         if needs_fetch {
             self.reset_details_scroll();
+            self.hovered_action = None;
             ui_changed = true;
         }
         if ui_changed {
@@ -876,7 +883,42 @@ impl TuiApp {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.handle_left_click(event.column, event.row)
             }
+            MouseEventKind::Moved => {
+                self.update_mouse_hover(event.column, event.row);
+                MouseOutcome::default()
+            }
             _ => MouseOutcome::default(),
+        }
+    }
+
+    fn update_mouse_hover(&mut self, col: u16, row: u16) {
+        let (next_hover, next_shape) = if self.show_help || self.show_circuit_zoom {
+            let pos = ratatui::layout::Position::new(col, row);
+            if self
+                .hit_map
+                .active_popup()
+                .is_some_and(|r| !r.contains(pos))
+            {
+                (None, PointerShape::Pointer)
+            } else if let Some((action @ HitAction::Command(_), _)) =
+                self.hit_map.resolve_click(col, row)
+            {
+                (Some(action), PointerShape::Pointer)
+            } else {
+                (None, PointerShape::Default)
+            }
+        } else {
+            match self.hit_map.resolve_click(col, row) {
+                Some((HitAction::SelectTableRow(_), _)) => (None, PointerShape::Pointer),
+                Some((action, _)) => (Some(action), PointerShape::Pointer),
+                None => (None, PointerShape::Default),
+            }
+        };
+
+        self.pointer_shape = next_shape;
+        if next_hover != self.hovered_action {
+            self.hovered_action = next_hover;
+            self.needs_redraw = true;
         }
     }
 
@@ -1264,7 +1306,8 @@ where
     let picker = detect_image_picker(options.show_images);
     let poll_interval = Duration::from_millis(options.poll_interval_ms.max(1_000));
 
-    let mut guard = TerminalGuard::enter_with_mouse(options.enable_mouse)?;
+    let enable_mouse = options.enable_mouse;
+    let mut guard = TerminalGuard::enter_with_mouse(enable_mouse)?;
     let mut app = TuiApp::new(options);
     app.use_braille_circuits = picker
         .as_ref()
@@ -1314,6 +1357,9 @@ where
         if app.take_needs_redraw() {
             let full_clear = app.take_needs_clear();
             guard.draw_frame(full_clear, |frame| views::render(frame, &mut app))?;
+        }
+        if enable_mouse {
+            guard.set_pointer_shape(app.pointer_shape)?;
         }
 
         if app.should_quit {

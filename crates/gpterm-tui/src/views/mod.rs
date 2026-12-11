@@ -175,7 +175,20 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         cur_x = cur_x.saturating_add(w).saturating_add(1);
     }
 
-    let titles: Vec<Line<'_>> = labels.into_iter().map(Line::from).collect();
+    let hovered = app.hovered_action;
+    let titles: Vec<Line<'_>> = Tab::ALL
+        .iter()
+        .zip(labels)
+        .map(|(tab, label)| {
+            if *tab != app.active_tab
+                && hovered == Some(HitAction::Command(TuiCommand::SelectTab(*tab)))
+            {
+                Line::from(Span::styled(label, theme.hover_item()))
+            } else {
+                Line::from(label)
+            }
+        })
+        .collect();
 
     let selected = Tab::ALL
         .iter()
@@ -426,12 +439,14 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     spans.push(Span::raw(" "));
     let max_x = area.x.saturating_add(area.width);
     let mut cur_x = area.x.saturating_add(1);
+    let hovered = app.hovered_action;
     for (i, &(label, cmd)) in items.iter().enumerate() {
         if i > 0 {
             spans.push(Span::raw("  "));
             cur_x = cur_x.saturating_add(2);
         }
         let w = u16::try_from(Span::raw(label).width()).unwrap_or(0);
+        let is_hovered = cmd.is_some_and(|a| hovered == Some(HitAction::Command(a)));
         if let Some(action) = cmd
             && cur_x < max_x
             && w > 0
@@ -443,7 +458,12 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                 HitAction::Command(action),
             );
         }
-        spans.push(Span::styled(label, theme.muted()));
+        let style = if is_hovered {
+            theme.hover_item()
+        } else {
+            theme.muted()
+        };
+        spans.push(Span::styled(label, style));
         cur_x = cur_x.saturating_add(w);
     }
 
@@ -727,10 +747,24 @@ pub fn render_photo_box(
                 HitAction::Command(TuiCommand::OpenVisualExternally),
             );
         }
-        let hint = Paragraph::new(Line::from(Span::styled(
-            format!(" {zoom_lbl}  {open_lbl}"),
-            app.theme.muted(),
-        )))
+        let zoom_style =
+            if app.hovered_action == Some(HitAction::Command(TuiCommand::ToggleCircuitZoom)) {
+                app.theme.hover_item()
+            } else {
+                app.theme.muted()
+            };
+        let open_style =
+            if app.hovered_action == Some(HitAction::Command(TuiCommand::OpenVisualExternally)) {
+                app.theme.hover_item()
+            } else {
+                app.theme.muted()
+            };
+        let hint = Paragraph::new(Line::from(vec![
+            Span::raw(" "),
+            Span::styled(zoom_lbl, zoom_style),
+            Span::raw("  "),
+            Span::styled(open_lbl, open_style),
+        ]))
         .style(app.theme.base());
         frame.render_widget(hint, hint_rect);
     }
@@ -808,6 +842,17 @@ pub fn render_circuit_with_legend(
             HitAction::Command(TuiCommand::OpenVisualExternally),
         );
     }
+    let z_style = if app.hovered_action == Some(HitAction::Command(TuiCommand::ToggleCircuitZoom)) {
+        theme.hover_item()
+    } else {
+        theme.muted()
+    };
+    let o_style =
+        if app.hovered_action == Some(HitAction::Command(TuiCommand::OpenVisualExternally)) {
+            theme.hover_item()
+        } else {
+            theme.muted()
+        };
     let legend = Paragraph::new(Line::from(vec![
         Span::raw(" "),
         Span::styled("■ ", red),
@@ -815,7 +860,10 @@ pub fn render_circuit_with_legend(
         Span::raw("  "),
         Span::styled("■ ", white),
         Span::styled(speed_lbl, theme.muted()),
-        Span::styled("  (z) (o)", theme.muted()),
+        Span::raw("  "),
+        Span::styled("(z)", z_style),
+        Span::raw(" "),
+        Span::styled("(o)", o_style),
     ]))
     .style(theme.base());
     frame.render_widget(legend, chunks[1]);

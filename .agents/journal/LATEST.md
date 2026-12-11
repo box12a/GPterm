@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#030] Add dynamic OSC 22 mouse pointer shape (`pointer`/`default`) and `btop`-style visual hover highlighting on clickable TUI controls
+
+- **Timestamp (UTC)**: 2026-12-11T20:11:11Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-mouse-hover-and-osc22`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#030`
+
+### Summary
+Added deduplicated OSC 22 mouse pointer shape updates (`PointerShape::Pointer` hand over clickable controls/rows, `PointerShape::Default` arrow elsewhere, panic-safe `\x1b]22;\x1b\\` reset on exit) plus `btop`-style `TuiTheme::hover_item` highlighting on hovered top tabs, Standings sub-tabs, `(z)`/`(o)` visual controls, and footer buttons (only marking dirty when the hovered control actually changes).
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{app,lib,terminal,theme}.rs`, `crates/gpterm-tui/src/views/{mod,standings}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (70 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#029] Add full `btop`/`htop`-style mouse interaction (clickable tabs, sub-tabs, rows, visuals, footer, double-click drill-down, contextual wheel, right-click back, and `--no-mouse`)
 
 - **Timestamp (UTC)**: 2026-12-11T20:03:35Z
@@ -204,28 +226,6 @@ Added direct `Details & Visuals` scrolling (`PageUp`/`PageDown`, `K`/`J`, `Shift
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (54 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#020] Eliminate ghost letters in Details & Visuals via DEC Mode 2026 synchronized clear+redraw on selection and image updates
-
-- **Timestamp (UTC)**: 2026-12-02T17:21:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/tui-details-ghost-letters-sync-clear`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#020`
-
-### Summary
-Added DEC Private Mode 2026 (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`) synchronized clear+redraw in `TerminalGuard::draw_frame` and triggered `needs_clear` whenever row selection changes under `emoji_flags` (or when a background image finishes decoding), eliminating leftover ghost characters in `Details & Visuals` (Starting Grid & Rider Stats) with zero flicker while preserving default emoji flags.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/{terminal.rs,app.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (53 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
