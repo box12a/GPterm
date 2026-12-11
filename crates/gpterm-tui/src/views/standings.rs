@@ -480,8 +480,11 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
                     format!(" #{} ", r.rider_number.unwrap_or(0)),
                     theme.official_badge(r.color),
                 );
-                let tag =
-                    format_country_prefix(false, r.flag_emoji.as_deref(), r.country_iso.as_deref());
+                let tag = format_country_prefix(
+                    app.emoji_flags,
+                    r.flag_emoji.as_deref(),
+                    r.country_iso.as_deref(),
+                );
                 lines.push(Line::from(vec![
                     badge,
                     Span::raw(format!(" {tag}{}", r.rider_name)),
@@ -521,8 +524,11 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
                     format!(" #{} ", r.rider_number.unwrap_or(0)),
                     theme.official_badge(r.color),
                 );
-                let tag =
-                    format_country_prefix(false, r.flag_emoji.as_deref(), r.country_iso.as_deref());
+                let tag = format_country_prefix(
+                    app.emoji_flags,
+                    r.flag_emoji.as_deref(),
+                    r.country_iso.as_deref(),
+                );
                 lines.push(Line::from(vec![
                     badge,
                     Span::raw(format!(" {tag}{}", r.rider_name)),

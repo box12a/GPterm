@@ -15,10 +15,14 @@ pub mod terminal;
 pub mod theme;
 pub mod views;
 
-pub use app::{CalendarDrill, StandingsData, Tab, TuiApp, TuiOptions, run_tui};
+pub use app::{CalendarDrill, StandingsData, Tab, TuiApp, TuiOptions, ZoomTarget, run_tui};
 pub use error::{TuiError, TuiResult};
-pub use images::{decode_image_bytes, detect_image_picker, render_braille_circuit};
+pub use images::{
+    PhotoCrop, decode_image_bytes, detect_image_picker, render_braille_circuit,
+    render_quadrant_image,
+};
 pub use input::{TuiCommand, map_key_event};
+pub use terminal::FlagSafeBackend;
 pub use theme::{ColorMode, TuiTheme};
 pub use views::render;
 

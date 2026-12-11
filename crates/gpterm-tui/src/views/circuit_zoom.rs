@@ -1,6 +1,7 @@
-//! Centered fullscreen circuit map zoom popup (`z`) with high-resolution rendering
-//! (native Kitty/Sixel/iTerm2 HD pixels or 2×4 colored Unicode Braille), official marker legend,
-//! and official circuit technical specifications.
+//! Centered fullscreen visual zoom popup (`z`) supporting:
+//! - official circuit maps (native Kitty/Sixel/iTerm2 HD pixels or 2×4 colored Unicode Braille)
+//!   with official marker legend and circuit technical specifications, and
+//! - official rider portraits and team photos (native HD pixels or 2×2 solid Unicode Quadrants).
 
 use gpterm_core::{CircuitSpecs, Locale, RgbColor, TextKey};
 use ratatui::Frame;
@@ -9,20 +10,44 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
-use crate::app::TuiApp;
+use crate::app::{TuiApp, ZoomTarget};
+use crate::images::PhotoCrop;
 use crate::theme::TuiTheme;
-use crate::views::render_circuit_image_box;
+use crate::views::{render_circuit_image_box, render_photo_box};
 
-/// Renders the centered zoomed circuit popup over the active view.
+/// Renders the centered zoomed visual popup (circuit map, rider portrait, or team photo).
 pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let popup = centered_rect(86, 86, area);
     frame.render_widget(Clear, popup);
 
+    let Some(target) = app.active_zoom_target() else {
+        return;
+    };
+
+    match target {
+        ZoomTarget::Circuit { url, name, specs } => {
+            render_circuit_zoom(frame, popup, app, url.as_deref(), &name, specs.as_ref());
+        }
+        ZoomTarget::Photo {
+            url,
+            title,
+            subtitle,
+        } => {
+            render_photo_zoom(frame, popup, app, &url, &title, subtitle.as_deref());
+        }
+    }
+}
+
+fn render_circuit_zoom(
+    frame: &mut Frame<'_>,
+    popup: Rect,
+    app: &mut TuiApp,
+    circuit_url: Option<&str>,
+    circuit_name: &str,
+    specs: Option<&CircuitSpecs>,
+) {
     let locale = app.locale;
     let theme = app.theme;
-
-    let (circuit_url, circuit_name) = app.active_circuit_context();
-    let specs = app.active_circuit_specs().cloned();
     let use_braille = app.use_braille_circuits;
     let title = if circuit_name.is_empty() {
         format!(" {} ", locale.t(TextKey::CircuitZoomTitle))
@@ -48,17 +73,11 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .constraints([Constraint::Min(8), Constraint::Length(footer_h)])
         .split(inner);
 
-    render_circuit_image_box(
-        frame,
-        sections[0],
-        app,
-        circuit_url.as_deref(),
-        &circuit_name,
-    );
+    render_circuit_image_box(frame, sections[0], app, circuit_url, circuit_name);
 
     let legend_lines = build_legend_lines(locale, theme, use_braille);
 
-    if let Some(ref circuit_specs) = specs
+    if let Some(circuit_specs) = specs
         && sections[1].width >= 60
     {
         let cols = Layout::default()
@@ -80,7 +99,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         );
     } else {
         let mut combined = legend_lines;
-        if let Some(ref circuit_specs) = specs {
+        if let Some(circuit_specs) = specs {
             combined.extend(build_specs_lines(locale, theme, circuit_specs));
         }
         frame.render_widget(
@@ -90,6 +109,52 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             sections[1],
         );
     }
+}
+
+fn render_photo_zoom(
+    frame: &mut Frame<'_>,
+    popup: Rect,
+    app: &mut TuiApp,
+    photo_url: &str,
+    subject: &str,
+    subtitle: Option<&str>,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let title = format!(" {} — {} ", subject, locale.t(TextKey::PhotoZoomTitle));
+
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme.accent_border())
+        .style(theme.base())
+        .title(Span::styled(title, theme.brand_title()));
+    let inner = outer.inner(popup);
+    frame.render_widget(outer, popup);
+
+    let footer_h = if subtitle.is_some() { 2 } else { 1 };
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(8), Constraint::Length(footer_h)])
+        .split(inner);
+
+    render_photo_box(
+        frame,
+        sections[0],
+        app,
+        Some(photo_url),
+        subject,
+        PhotoCrop::Full,
+        false,
+    );
+
+    let mut caption = vec![Line::from(Span::styled(
+        format!(" {subject}"),
+        theme.table_header(),
+    ))];
+    if let Some(sub) = subtitle {
+        caption.push(Line::from(Span::styled(format!(" {sub}"), theme.muted())));
+    }
+    frame.render_widget(Paragraph::new(caption).style(theme.base()), sections[1]);
 }
 
 fn build_legend_lines(locale: Locale, theme: TuiTheme, use_braille: bool) -> Vec<Line<'static>> {

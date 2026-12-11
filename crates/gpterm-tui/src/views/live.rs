@@ -488,8 +488,11 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
             theme.official_badge(rider.color),
         );
         // Use fixed-width ISO tags in Details & Visuals so smooth incremental scrolling never leaves ghost letters.
-        let flag =
-            format_country_prefix(false, rider.flag_emoji.as_deref(), rider.nation.as_deref());
+        let flag = format_country_prefix(
+            app.emoji_flags,
+            rider.flag_emoji.as_deref(),
+            rider.nation.as_deref(),
+        );
         lines.push(Line::from(vec![
             badge,
             Span::raw(format!(" {flag}{}", rider.rider_name)),
@@ -525,7 +528,7 @@ fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &U
     lines.push(Line::from(Span::styled(heading, theme.table_header())));
     if next.is_next_event && !next.event_name.is_empty() {
         let flag = format_country_prefix(
-            false,
+            app.emoji_flags,
             next.flag_emoji.as_deref(),
             next.country_iso.as_deref(),
         );
