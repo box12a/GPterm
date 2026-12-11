@@ -16,6 +16,8 @@
 | `--refresh` | Bypass cache reads and force fresh fetches from the MotoGP API |
 | `--no-color` | Disable 24-bit TrueColor ANSI official MotoGP colors (also respects `NO_COLOR`) |
 | `--no-images` | Disable terminal image rendering in TUI views |
+| `--ascii-flags` | Render fixed-width `[ES]`/`[FR]` ASCII tags instead of Unicode flag emojis in TUI tables |
+| `--dev` | Enable Developer Mode: opens the API & cache request drawer in TUI, or prints a request trace summary to `stderr` in `--cli`/`--json` mode |
 
 > **Piping / Non-TTY Behavior**: When stdout is piped (e.g., `gpterm standings bmw --season 2025 | jq`) or redirected to a file, GPterm automatically behaves as `--cli` and disables ANSI color escapes.
 

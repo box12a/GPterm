@@ -10,8 +10,8 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Tabs, Wrap};
 
 use crate::app::{StandingsData, TuiApp};
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, render_scrollable_details, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis,
+    TABLE_COL_SPACING, format_country_prefix, render_scrollable_details, render_table_scrollbar,
+    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
 };
 
 const SUB_TABS: [(StandingsKind, TextKey); 4] = [
@@ -265,6 +265,7 @@ fn render_riders_table(
         })
         .collect();
 
+    let total_rows = rows.len();
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -278,6 +279,7 @@ fn render_riders_table(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, area, &mut app.standings_table);
+    render_table_scrollbar(frame, area, total_rows, app.standings_table.offset(), app);
 }
 
 fn render_bmw_table(
@@ -350,6 +352,7 @@ fn render_bmw_table(
         })
         .collect();
 
+    let total_rows = rows.len();
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -363,6 +366,7 @@ fn render_bmw_table(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, area, &mut app.standings_table);
+    render_table_scrollbar(frame, area, total_rows, app.standings_table.offset(), app);
 }
 
 fn render_group_table(
@@ -428,6 +432,7 @@ fn render_group_table(
         })
         .collect();
 
+    let total_rows = rows.len();
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -441,6 +446,7 @@ fn render_group_table(
         )
         .style(theme.base());
     frame.render_stateful_widget(table, area, &mut app.standings_table);
+    render_table_scrollbar(frame, area, total_rows, app.standings_table.offset(), app);
 }
 
 fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
@@ -458,7 +464,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         ));
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
-    render_scrollable_details(frame, inner, app, lines);
+    render_scrollable_details(frame, area, inner, app, lines);
 }
 
 fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
@@ -474,11 +480,8 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
                     format!(" #{} ", r.rider_number.unwrap_or(0)),
                     theme.official_badge(r.color),
                 );
-                let tag = format_country_prefix(
-                    app.emoji_flags,
-                    r.flag_emoji.as_deref(),
-                    r.country_iso.as_deref(),
-                );
+                let tag =
+                    format_country_prefix(false, r.flag_emoji.as_deref(), r.country_iso.as_deref());
                 lines.push(Line::from(vec![
                     badge,
                     Span::raw(format!(" {tag}{}", r.rider_name)),
@@ -518,11 +521,8 @@ fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
                     format!(" #{} ", r.rider_number.unwrap_or(0)),
                     theme.official_badge(r.color),
                 );
-                let tag = format_country_prefix(
-                    app.emoji_flags,
-                    r.flag_emoji.as_deref(),
-                    r.country_iso.as_deref(),
-                );
+                let tag =
+                    format_country_prefix(false, r.flag_emoji.as_deref(), r.country_iso.as_deref());
                 lines.push(Line::from(vec![
                     badge,
                     Span::raw(format!(" {tag}{}", r.rider_name)),

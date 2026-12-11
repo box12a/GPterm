@@ -16,8 +16,8 @@ use crate::app::{CalendarDrill, TuiApp};
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
     format_weather_compact, render_circuit_with_legend, render_scrollable_details,
-    render_table_section_headers, resolve_table_col_widths, split_main_and_side,
-    truncate_with_ellipsis, weather_detail_lines,
+    render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -76,47 +76,13 @@ fn render_calendar_list(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     ])
     .style(theme.table_header());
 
-    let event_w = col_widths.get(1).copied().unwrap_or(28);
-    let circuit_w = col_widths.get(2).copied().unwrap_or(20);
-    let dates_w = col_widths.get(3).copied().unwrap_or(23);
-    let status_w = col_widths.get(5).copied().unwrap_or(11);
-
     let rows: Vec<Row<'_>> = app
         .calendar_events
         .iter()
-        .map(|ev| {
-            let tag = format_country_prefix(
-                app.emoji_flags,
-                ev.flag_emoji.as_deref(),
-                ev.country_iso.as_deref(),
-            );
-            let dates = match (&ev.date_start, &ev.date_end) {
-                (Some(s), Some(e)) => format!("{s} → {e}"),
-                (Some(s), None) => s.clone(),
-                _ => "-".to_owned(),
-            };
-            let kind = if ev.is_test {
-                locale.t(TextKey::KindTest)
-            } else {
-                locale.t(TextKey::KindGrandPrix)
-            };
-            Row::new([
-                Cell::from(truncate_with_ellipsis(&ev.short_name, 6)),
-                Cell::from(truncate_with_ellipsis(
-                    &format!("{tag}{}", ev.name),
-                    event_w,
-                )),
-                Cell::from(truncate_with_ellipsis(&ev.circuit_name, circuit_w)),
-                Cell::from(truncate_with_ellipsis(&dates, dates_w)),
-                Cell::from(kind),
-                Cell::from(truncate_with_ellipsis(
-                    ev.status.as_deref().unwrap_or("-"),
-                    status_w,
-                )),
-            ])
-        })
+        .map(|ev| build_calendar_list_row(app, ev, &col_widths))
         .collect();
 
+    let total_rows = rows.len();
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -130,10 +96,57 @@ fn render_calendar_list(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
         .style(theme.base());
     frame.render_stateful_widget(table, main_area, &mut app.calendar_table);
+    render_table_scrollbar(
+        frame,
+        main_area,
+        total_rows,
+        app.calendar_table.offset(),
+        app,
+    );
 
     if let Some(side) = side_area {
         render_calendar_side_panel(frame, side, app);
     }
+}
+
+fn build_calendar_list_row<'a>(
+    app: &TuiApp,
+    ev: &gpterm_core::domain::EventSummary,
+    col_widths: &[u16],
+) -> Row<'a> {
+    let event_w = col_widths.get(1).copied().unwrap_or(28);
+    let circuit_w = col_widths.get(2).copied().unwrap_or(20);
+    let dates_w = col_widths.get(3).copied().unwrap_or(23);
+    let status_w = col_widths.get(5).copied().unwrap_or(11);
+    let tag = format_country_prefix(
+        app.emoji_flags,
+        ev.flag_emoji.as_deref(),
+        ev.country_iso.as_deref(),
+    );
+    let dates = match (&ev.date_start, &ev.date_end) {
+        (Some(s), Some(e)) => format!("{s} → {e}"),
+        (Some(s), None) => s.clone(),
+        _ => "-".to_owned(),
+    };
+    let kind = if ev.is_test {
+        app.locale.t(TextKey::KindTest)
+    } else {
+        app.locale.t(TextKey::KindGrandPrix)
+    };
+    Row::new([
+        Cell::from(truncate_with_ellipsis(&ev.short_name, 6)),
+        Cell::from(truncate_with_ellipsis(
+            &format!("{tag}{}", ev.name),
+            event_w,
+        )),
+        Cell::from(truncate_with_ellipsis(&ev.circuit_name, circuit_w)),
+        Cell::from(truncate_with_ellipsis(&dates, dates_w)),
+        Cell::from(kind),
+        Cell::from(truncate_with_ellipsis(
+            ev.status.as_deref().unwrap_or("-"),
+            status_w,
+        )),
+    ])
 }
 
 fn render_empty_calendar_box(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, title: String) {
@@ -165,11 +178,7 @@ fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiAp
     let theme = app.theme;
     let idx = app.calendar_table.selected().unwrap_or(0);
     let lines = if let Some(ev) = app.calendar_events.get(idx) {
-        let tag = format_country_prefix(
-            app.emoji_flags,
-            ev.flag_emoji.as_deref(),
-            ev.country_iso.as_deref(),
-        );
+        let tag = format_country_prefix(false, ev.flag_emoji.as_deref(), ev.country_iso.as_deref());
         let mut detail_lines = vec![
             Line::from(Span::styled(
                 format!("{tag}{}", ev.name),
@@ -224,7 +233,7 @@ fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiAp
         ));
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
-    render_scrollable_details(frame, inner, app, lines);
+    render_scrollable_details(frame, area, inner, app, lines);
 }
 
 fn render_event_detail(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
@@ -271,12 +280,65 @@ fn render_event_sessions(
         .constraints([Constraint::Length(4), Constraint::Min(6)])
         .split(area);
 
+    render_event_banner(frame, layout[0], app, detail);
+
+    let widths = [
+        Constraint::Length(8),
+        Constraint::Length(11),
+        Constraint::Min(28),
+        Constraint::Min(18),
+    ];
+    let col_widths = resolve_table_col_widths(layout[1], &widths);
+
+    let header = Row::new([
+        Cell::from(locale.t(TextKey::ColSession)),
+        Cell::from(locale.t(TextKey::ColStatus)),
+        Cell::from(locale.t(TextKey::ColConditions)),
+        Cell::from("NOTES"),
+    ])
+    .style(theme.table_header());
+
+    let rows: Vec<Row<'_>> = detail
+        .sessions
+        .iter()
+        .map(|s| build_event_session_row(app, s, &col_widths))
+        .collect();
+
+    let total_rows = rows.len();
+    let table = Table::new(rows, widths)
+        .header(header)
+        .column_spacing(TABLE_COL_SPACING)
+        .row_highlight_style(theme.selected_row())
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(theme.border())
+                .style(theme.base())
+                .title(Span::styled(
+                    format!(" {} ", locale.t(TextKey::TitleEventDetail)),
+                    theme.brand_title(),
+                )),
+        )
+        .style(theme.base());
+    frame.render_stateful_widget(table, layout[1], &mut app.event_sessions_table);
+    render_table_scrollbar(
+        frame,
+        layout[1],
+        total_rows,
+        app.event_sessions_table.offset(),
+        app,
+    );
+}
+
+fn render_event_banner(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, detail: &EventDetail) {
+    let locale = app.locale;
+    let theme = app.theme;
     let tag = format_country_prefix(
         app.emoji_flags,
         detail.event.flag_emoji.as_deref(),
         detail.event.country_iso.as_deref(),
     );
-    let header_w = layout[0].width.saturating_sub(4);
+    let header_w = area.width.saturating_sub(4);
     let cat_suffix = if detail.event.is_test && !detail.event.categories.is_empty() {
         format!(
             " • {}: {}",
@@ -326,46 +388,7 @@ fn render_event_sessions(
                 .style(theme.base()),
         )
         .style(theme.base());
-    frame.render_widget(banner, layout[0]);
-
-    let widths = [
-        Constraint::Length(8),
-        Constraint::Length(11),
-        Constraint::Min(28),
-        Constraint::Min(18),
-    ];
-    let col_widths = resolve_table_col_widths(layout[1], &widths);
-
-    let header = Row::new([
-        Cell::from(locale.t(TextKey::ColSession)),
-        Cell::from(locale.t(TextKey::ColStatus)),
-        Cell::from(locale.t(TextKey::ColConditions)),
-        Cell::from("NOTES"),
-    ])
-    .style(theme.table_header());
-
-    let rows: Vec<Row<'_>> = detail
-        .sessions
-        .iter()
-        .map(|s| build_event_session_row(app, s, &col_widths))
-        .collect();
-
-    let table = Table::new(rows, widths)
-        .header(header)
-        .column_spacing(TABLE_COL_SPACING)
-        .row_highlight_style(theme.selected_row())
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(theme.border())
-                .style(theme.base())
-                .title(Span::styled(
-                    format!(" {} ", locale.t(TextKey::TitleEventDetail)),
-                    theme.brand_title(),
-                )),
-        )
-        .style(theme.base());
-    frame.render_stateful_widget(table, layout[1], &mut app.event_sessions_table);
+    frame.render_widget(banner, area);
 }
 
 fn build_event_session_row(app: &TuiApp, s: &SessionSummary, col_widths: &[u16]) -> Row<'static> {
@@ -513,7 +536,7 @@ fn render_event_side_panel(
         }
     }
 
-    render_scrollable_details(frame, sections[1], app, lines);
+    render_scrollable_details(frame, area, sections[1], app, lines);
 }
 
 fn append_full_starting_grid(
@@ -535,14 +558,9 @@ fn append_full_starting_grid(
     );
     lines.push(Line::from(Span::styled(grid_title, theme.table_header())));
 
-    // Reserve 1 column for scrollbar when starting grid overflows.
-    let name_max_w = panel_area.width.saturating_sub(7);
+    let name_max_w = panel_area.width.saturating_sub(6);
     for g in &detail.starting_grid {
-        let tag = format_country_prefix(
-            app.emoji_flags,
-            g.flag_emoji.as_deref(),
-            g.country_iso.as_deref(),
-        );
+        let tag = format_country_prefix(false, g.flag_emoji.as_deref(), g.country_iso.as_deref());
         let label = truncate_with_ellipsis(&format!("{tag}{}", g.rider_name), name_max_w);
         lines.push(Line::from(vec![
             Span::styled(format!(" {:>2}. ", g.position), theme.muted()),
@@ -647,6 +665,7 @@ fn render_session_table(
         visual_state.select(Some(visual_idx));
     }
 
+    let total_visual_rows = rows.len();
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -664,6 +683,13 @@ fn render_session_table(
         layout[1],
         visual_state.offset(),
         &section_headers,
+        app,
+    );
+    render_table_scrollbar(
+        frame,
+        layout[1],
+        total_visual_rows,
+        visual_state.offset(),
         app,
     );
 }
@@ -921,11 +947,7 @@ fn render_session_side_panel(
             format!(" #{} ", r.rider_number.unwrap_or(0)),
             theme.official_badge(r.color),
         );
-        let tag = format_country_prefix(
-            app.emoji_flags,
-            r.flag_emoji.as_deref(),
-            r.country_iso.as_deref(),
-        );
+        let tag = format_country_prefix(false, r.flag_emoji.as_deref(), r.country_iso.as_deref());
         lines.push(Line::from(vec![
             badge,
             Span::raw(format!(" {tag}{}", r.rider_name)),
@@ -951,5 +973,5 @@ fn render_session_side_panel(
         }
     }
 
-    render_scrollable_details(frame, sections[1], app, lines);
+    render_scrollable_details(frame, area, sections[1], app, lines);
 }

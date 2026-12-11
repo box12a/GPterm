@@ -66,6 +66,11 @@ const HELP_ENTRIES_EN: &[(&str, &str)] = &[
     ("r", "Force immediate refresh"),
     ("Space", "Pause / resume Live Timing auto-refresh"),
     ("z", "Zoom circuit map fullscreen with full marker legend"),
+    (
+        "D",
+        "Toggle Developer Mode (live API & cache request console)",
+    ),
+    ("Ctrl+L", "Force full screen redraw"),
     ("L", "Switch interface language (English / Français)"),
     ("?", "Toggle this help overlay"),
     ("q / Ctrl+C", "Quit GPterm"),
@@ -114,6 +119,11 @@ const HELP_ENTRIES_FR: &[(&str, &str)] = &[
         "z",
         "Agrandir le plan du circuit en plein écran avec sa légende",
     ),
+    (
+        "D",
+        "Activer / masquer le Mode Développeur (requêtes API & cache)",
+    ),
+    ("Ctrl+L", "Forcer un rafraîchissement complet de l'écran"),
     ("L", "Changer la langue de l'interface (English / Français)"),
     ("?", "Afficher / masquer cette aide"),
     ("q / Ctrl+C", "Quitter GPterm"),

@@ -14,6 +14,7 @@ pub mod domain;
 pub mod error;
 pub mod i18n;
 pub mod service;
+pub mod trace;
 
 pub use app::{Action, AppEvent, OutputFormat, Route, StandingsKind};
 pub use assets::{OfficialColorPair, RgbColor, country_iso2, flag_emoji_from_iso};
@@ -32,6 +33,7 @@ pub use service::{
     MotoGpService, extract_circuit_specs, select_latest_event,
     select_next_upcoming_from_broadcast_events,
 };
+pub use trace::{RequestSource, RequestTrace, RequestTracer};
 
 /// Returns the default MotoGP Pulselive API base URL configured in `gpterm-api`.
 pub fn default_api_base_url() -> &'static str {

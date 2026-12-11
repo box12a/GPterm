@@ -10,7 +10,7 @@ use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 use crate::app::TuiApp;
 use crate::views::{
     TABLE_COL_SPACING, format_country_prefix, render_image_box, render_scrollable_details,
-    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
+    render_table_scrollbar, resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
 };
 
 /// Renders the Official Riders Roster tab.
@@ -79,6 +79,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         })
         .collect();
 
+    let total_rows = rows.len();
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -92,6 +93,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
         .style(theme.base());
     frame.render_stateful_widget(table, main_area, &mut app.riders_table);
+    render_table_scrollbar(frame, main_area, total_rows, app.riders_table.offset(), app);
 
     if let Some(side) = side_area {
         render_side_panel(frame, side, app);
@@ -125,7 +127,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             theme.official_badge(rider.color),
         );
         let tag = format_country_prefix(
-            app.emoji_flags,
+            false,
             rider.flag_emoji.as_deref(),
             rider.country_iso.as_deref(),
         );
@@ -177,5 +179,5 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     };
 
     render_image_box(frame, sections[0], app, img_url.as_deref(), &caption);
-    render_scrollable_details(frame, sections[1], app, lines);
+    render_scrollable_details(frame, area, sections[1], app, lines);
 }

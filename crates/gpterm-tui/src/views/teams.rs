@@ -9,8 +9,8 @@ use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 
 use crate::app::TuiApp;
 use crate::views::{
-    TABLE_COL_SPACING, render_image_box, render_scrollable_details, resolve_table_col_widths,
-    split_main_and_side, truncate_with_ellipsis,
+    TABLE_COL_SPACING, render_image_box, render_scrollable_details, render_table_scrollbar,
+    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
 };
 
 /// Renders the Official Teams Roster tab.
@@ -70,6 +70,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         })
         .collect();
 
+    let total_rows = rows.len();
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -83,6 +84,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
         .style(theme.base());
     frame.render_stateful_widget(table, main_area, &mut app.teams_table);
+    render_table_scrollbar(frame, main_area, total_rows, app.teams_table.offset(), app);
 
     if let Some(side) = side_area {
         render_side_panel(frame, side, app);
@@ -150,5 +152,5 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     };
 
     render_image_box(frame, sections[0], app, img_url.as_deref(), &caption);
-    render_scrollable_details(frame, sections[1], app, lines);
+    render_scrollable_details(frame, area, sections[1], app, lines);
 }

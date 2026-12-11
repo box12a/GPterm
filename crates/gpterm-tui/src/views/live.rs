@@ -16,8 +16,9 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 use crate::app::TuiApp;
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    render_circuit_with_legend, render_scrollable_details, render_table_section_headers,
-    resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis, weather_detail_lines,
+    render_circuit_with_legend, render_scrollable_details, render_table_scrollbar,
+    render_table_section_headers, resolve_table_col_widths, split_main_and_side,
+    truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -95,13 +96,7 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         visual_state.select(Some(visual_idx));
     }
 
-    let table_title_key = match snapshot.session_state() {
-        LiveSessionState::Live => TextKey::TitleLiveTiming,
-        LiveSessionState::Finished => TextKey::TitleLastSessionFinished,
-        LiveSessionState::RedFlag => TextKey::TitleLiveRedFlag,
-        LiveSessionState::Interrupted => TextKey::TitleLiveInterrupted,
-        LiveSessionState::Delayed => TextKey::TitleLiveDelayed,
-    };
+    let table_title_key = live_table_title_key(snapshot.session_state());
     let auto_badge = format_live_refresh_badge(app, &snapshot);
     let auto_style = if app.is_live_polling_active() {
         theme.cutoff_line()
@@ -109,6 +104,7 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         theme.muted()
     };
 
+    let total_visual_rows = rows.len();
     let table = Table::new(rows, widths)
         .header(header)
         .column_spacing(TABLE_COL_SPACING)
@@ -136,6 +132,23 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         &section_headers,
         app,
     );
+    render_table_scrollbar(
+        frame,
+        layout[1],
+        total_visual_rows,
+        visual_state.offset(),
+        app,
+    );
+}
+
+const fn live_table_title_key(state: LiveSessionState) -> TextKey {
+    match state {
+        LiveSessionState::Live => TextKey::TitleLiveTiming,
+        LiveSessionState::Finished => TextKey::TitleLastSessionFinished,
+        LiveSessionState::RedFlag => TextKey::TitleLiveRedFlag,
+        LiveSessionState::Interrupted => TextKey::TitleLiveInterrupted,
+        LiveSessionState::Delayed => TextKey::TitleLiveDelayed,
+    }
 }
 
 fn render_live_banner(
@@ -429,7 +442,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         &circuit_caption,
     );
 
-    render_scrollable_details(frame, sections[1], app, info_lines);
+    render_scrollable_details(frame, area, sections[1], app, info_lines);
 }
 
 fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'static>>) {
@@ -474,11 +487,9 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
             format!(" #{} ", rider.rider_number),
             theme.official_badge(rider.color),
         );
-        let flag = format_country_prefix(
-            app.emoji_flags,
-            rider.flag_emoji.as_deref(),
-            rider.nation.as_deref(),
-        );
+        // Use fixed-width ISO tags in Details & Visuals so smooth incremental scrolling never leaves ghost letters.
+        let flag =
+            format_country_prefix(false, rider.flag_emoji.as_deref(), rider.nation.as_deref());
         lines.push(Line::from(vec![
             badge,
             Span::raw(format!(" {flag}{}", rider.rider_name)),
@@ -514,7 +525,7 @@ fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &U
     lines.push(Line::from(Span::styled(heading, theme.table_header())));
     if next.is_next_event && !next.event_name.is_empty() {
         let flag = format_country_prefix(
-            app.emoji_flags,
+            false,
             next.flag_emoji.as_deref(),
             next.country_iso.as_deref(),
         );

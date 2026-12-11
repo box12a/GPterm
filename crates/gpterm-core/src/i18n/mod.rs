@@ -304,6 +304,10 @@ pub enum TextKey {
     GroupDnsHeader,
     /// Non-classified section header for DSQ riders (`DSQ — Disqualified` / `DSQ — Disqualifié`).
     GroupDsqHeader,
+    /// Developer Mode request console title.
+    TitleDevConsole,
+    /// Developer Mode empty state when no requests have been recorded yet.
+    MsgNoRequestsYet,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -576,5 +580,13 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::GroupDnsHeader) => "DNS — Non partant",
         (Locale::En, TextKey::GroupDsqHeader) => "DSQ — Disqualified",
         (Locale::Fr, TextKey::GroupDsqHeader) => "DSQ — Disqualifié",
+        (Locale::En, TextKey::TitleDevConsole) => {
+            "Developer Mode — API & Cache Requests (D to close)"
+        }
+        (Locale::Fr, TextKey::TitleDevConsole) => {
+            "Mode Développeur — Requêtes API & Cache (D pour fermer)"
+        }
+        (Locale::En, TextKey::MsgNoRequestsYet) => "No requests recorded yet.",
+        (Locale::Fr, TextKey::MsgNoRequestsYet) => "Aucune requête enregistrée pour le moment.",
     }
 }

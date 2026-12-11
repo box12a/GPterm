@@ -50,6 +50,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub ascii_flags: bool,
 
+    /// Enable Developer Mode: show live API & cache requests in the TUI drawer (or on `stderr` in `--cli` mode).
+    #[arg(long = "dev", global = true)]
+    pub dev_mode: bool,
+
     /// Target subcommand (omitting launches the default dashboard/live view).
     #[command(subcommand)]
     pub command: Option<Command>,

@@ -1243,7 +1243,23 @@ fn stepping_season_clears_stale_single_category_list_so_calendar_event_can_cycle
 }
 
 #[test]
-fn requests_synchronized_clear_when_moving_selection_with_emoji_flags_enabled() {
+fn scrolls_smoothly_without_full_screen_clear_and_supports_ctrl_l_manual_redraw() {
+    let ctrl_l = KeyEvent::new_with_kind(
+        KeyCode::Char('l'),
+        KeyModifiers::CONTROL,
+        KeyEventKind::Press,
+    );
+    let dev_key =
+        KeyEvent::new_with_kind(KeyCode::Char('D'), KeyModifiers::SHIFT, KeyEventKind::Press);
+    assert_eq!(
+        map_key_event(ctrl_l, false, false),
+        Some(TuiCommand::ForceRedraw)
+    );
+    assert_eq!(
+        map_key_event(dev_key, false, false),
+        Some(TuiCommand::ToggleDevMode)
+    );
+
     let mut app = TuiApp::new(TuiOptions {
         locale: Locale::En,
         emoji_flags: true,
@@ -1254,20 +1270,134 @@ fn requests_synchronized_clear_when_moving_selection_with_emoji_flags_enabled() 
     app.live_table.select(Some(0));
     let _ = app.take_needs_clear();
 
-    // Moving down to a new rider with emoji flags enabled triggers a synchronized clear
+    // Moving rows and scrolling Details & Visuals stay incremental (zero screen flash)
     assert!(!app.apply_command(TuiCommand::MoveDown));
     assert_eq!(app.live_table.selected(), Some(1));
+    assert!(!app.take_needs_clear());
+
+    // After render populates `details_max_scroll`, scrolling Details & Visuals also avoids clears
+    app.details_max_scroll = 10;
+    assert!(!app.apply_command(TuiCommand::ScrollDetailsDown));
+    assert!(app.details_scroll > 0);
+    assert!(!app.take_needs_clear());
+
+    // Explicit `Ctrl+L` forces a full synchronized terminal clear
+    assert!(!app.apply_command(TuiCommand::ForceRedraw));
     assert!(app.take_needs_clear());
 
-    // Pressing down at the last row does not change selection -> no unnecessary clear
-    assert!(!app.apply_command(TuiCommand::MoveDown));
-    assert!(!app.take_needs_clear());
+    // Toggling Developer Mode (`D`) also requests a clean layout redraw
+    assert!(!app.apply_command(TuiCommand::ToggleDevMode));
+    assert!(app.dev_mode);
+    assert!(app.take_needs_clear());
+}
 
-    // With `--ascii-flags`, selection movement stays purely incremental (no clear needed)
-    app.emoji_flags = false;
-    assert!(!app.apply_command(TuiCommand::MoveUp));
-    assert_eq!(app.live_table.selected(), Some(0));
-    assert!(!app.take_needs_clear());
+#[test]
+fn renders_dev_console_slim_left_right_scrollbars_and_ascii_details_tags() {
+    use gpterm_core::{RequestSource, RequestTrace};
+
+    let mut detail = sample_event_detail_2027();
+    detail.sessions.push(SessionSummary {
+        id: SessionUuid::new("rac-2027"),
+        short_label: "RAC".to_owned(),
+        raw_type: "RAC".to_owned(),
+        number: None,
+        kind: SessionKind::Race,
+        status: Some("FINISHED".to_owned()),
+        date: None,
+        broadcast_start_iso: Some("2027-02-28T15:00:00+0700".to_owned()),
+        conditions: None,
+        weather: Some(sample_weather()),
+        qualifying_cutoff: None,
+        grid_target: None,
+    });
+    // Add enough sessions so the left table overflows at height 26
+    for idx in 1..=20_u32 {
+        detail.sessions.push(SessionSummary {
+            id: SessionUuid::new(format!("fp-{idx}")),
+            short_label: format!("FP{idx}"),
+            raw_type: "FP".to_owned(),
+            number: Some(idx),
+            kind: SessionKind::FreePractice,
+            status: Some("FINISHED".to_owned()),
+            date: None,
+            broadcast_start_iso: None,
+            conditions: None,
+            weather: None,
+            qualifying_cutoff: None,
+            grid_target: None,
+        });
+    }
+    detail.starting_grid = (1..=18_u32)
+        .map(|pos| GridEntry {
+            position: pos,
+            rider_name: format!("Grid Rider {pos:02}"),
+            country_iso: Some("ES".to_owned()),
+            flag_emoji: Some("🇪🇸".to_owned()),
+            team_name: Some("MotoGP Team".to_owned()),
+            qualifying_time: None,
+            color: None,
+        })
+        .collect();
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        emoji_flags: true,
+        show_images: false,
+        dev_mode: true,
+        initial_route: Route::EventDetail {
+            event_query: Some("THA".to_owned()),
+            season: Some(SeasonYear::new(2027)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.event_detail = Some(detail);
+    app.event_sessions_table.select(Some(2));
+    app.request_traces = vec![
+        RequestTrace {
+            timestamp: "14:22:01".to_owned(),
+            method: "GET".to_owned(),
+            endpoint: "/motogp/v1/results/seasons".to_owned(),
+            source: RequestSource::CacheHit,
+            status_label: "CACHE".to_owned(),
+            duration_ms: 1,
+            detail: None,
+        },
+        RequestTrace {
+            timestamp: "14:22:02".to_owned(),
+            method: "GET".to_owned(),
+            endpoint: "/motogp/v1/results/sessions?eventUuid=ev-2027".to_owned(),
+            source: RequestSource::HttpOk,
+            status_label: "HTTP 200".to_owned(),
+            duration_ms: 84,
+            detail: None,
+        },
+    ];
+
+    let screen = render_to_string(&mut app, 128, 34);
+    // Developer Mode header badge and bottom drawer
+    assert!(screen.contains("• DEV"));
+    assert!(screen.contains("Developer Mode"));
+    assert!(screen.contains("[CACHE]"));
+    assert!(screen.contains("[HTTP 200]"));
+    assert!(screen.contains("/motogp/v1/results/seasons"));
+    assert!(screen.contains("/motogp/v1/results/sessions?eventUuid=ev-2027"));
+    // Slim border scrollbars (`┃`) appear on BOTH left table and right Details panel without arrows
+    let lines: Vec<&str> = screen.lines().collect();
+    let has_left_and_right_thumbs = lines.iter().any(|line| line.matches('┃').count() >= 2);
+    assert!(
+        has_left_and_right_thumbs,
+        "expected slim `┃` scrollbar thumbs on both left and right panel borders"
+    );
+    assert!(!screen.contains('▲'));
+    assert!(!screen.contains('▼'));
+
+    // Scroll Details & Visuals to reveal starting grid and verify fixed-width `[ES]` ASCII tags
+    for _ in 0..4 {
+        let _ = app.apply_command(TuiCommand::ScrollDetailsDown);
+    }
+    let scrolled = render_to_string(&mut app, 128, 34);
+    assert!(scrolled.contains("[ES] Grid Rider 01"));
 }
 
 #[test]

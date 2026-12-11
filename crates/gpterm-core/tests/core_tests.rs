@@ -982,3 +982,53 @@ fn selects_current_status_event_and_extracts_circuit_specs() {
     assert_eq!(specs.total_corners(), Some(14));
     assert_eq!(specs.constructed, Some(1991));
 }
+
+#[tokio::test]
+async fn records_api_and_cache_request_traces_in_developer_mode_tracer() {
+    use gpterm_core::RequestSource;
+
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let service = MotoGpService::new(FakeMotoGpClient::default(), cache, CachePolicy::default());
+
+    // 1. First seasons call hits HTTP 200
+    let _ = service.seasons().await.expect("seasons fresh");
+    // 2. Second seasons call hits local disk cache
+    let _ = service.seasons().await.expect("seasons cached");
+    // 3. Live timing hits timing-gateway directly
+    let _ = service.live_timing().await.expect("live timing");
+    // 4. Asset download: first 200, second 304 Not Modified, third 404 error
+    let _ = service
+        .fetch_asset_cached("https://resources.motogp.pulselive.com/flags/ES.svg")
+        .await
+        .expect("es flag fresh");
+    let _ = service
+        .fetch_asset_cached("https://resources.motogp.pulselive.com/flags/ES.svg")
+        .await
+        .expect("es flag cached or 304");
+    let _ = service
+        .fetch_asset_cached("https://resources.motogp.pulselive.com/flags/ZZ.svg")
+        .await;
+
+    let traces = service.tracer().snapshot();
+    assert!(traces.len() >= 5);
+    assert!(traces.iter().any(|t| {
+        t.endpoint == "/motogp/v1/results/seasons"
+            && t.source == RequestSource::HttpOk
+            && t.status_label == "HTTP 200"
+    }));
+    assert!(traces.iter().any(|t| {
+        t.endpoint == "/motogp/v1/results/seasons"
+            && t.source == RequestSource::CacheHit
+            && t.status_label == "CACHE"
+    }));
+    assert!(traces.iter().any(|t| {
+        t.endpoint == "/motogp/v1/timing-gateway/livetiming-lite"
+            && t.source == RequestSource::HttpOk
+    }));
+    assert!(traces.iter().any(|t| {
+        t.endpoint.ends_with("/flags/ZZ.svg")
+            && t.source == RequestSource::Error
+            && t.status_label == "HTTP 404"
+    }));
+}
