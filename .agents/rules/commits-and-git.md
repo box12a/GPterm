@@ -109,9 +109,10 @@ Agent: <agent-identifier>
 | `ci` | Continuous integration and release automation |
 | `workspace` | Root `Cargo.toml`, shared lints, cross-crate changes |
 
-### Mandatory Trailers
+### Mandatory Trailers & Author Identity
+- **Git Author / Committer**: Always commit using the repository's default local Git identity (`git config user.name` / `git config user.email`). **NEVER** override the author/committer with `git -c user.name=... -c user.email=...` or `GIT_AUTHOR_*` / `GIT_COMMITTER_*` environment variables.
 - `Journal-Ref: YYYY-MM#NNN` — Links the commit directly to the matching entry in `.agents/journal/YYYY-MM.md`.
-- `Agent: <agent-identifier>` — Identifies the agent/tool that produced the commit (e.g., `Antigravity`, `Claude Code`, `Cursor`).
+- `Agent: <agent-identifier>` — Identifies the agent/tool that produced the commit (e.g., `Antigravity`, `Claude Code`, `Cursor`) while keeping the Git commit author consistent with the repository owner.
 
 ---
 

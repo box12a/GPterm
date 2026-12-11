@@ -1684,38 +1684,37 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
     app.riders_table.select(Some(0));
 
     // 1. On text-only terminals (`use_braille_circuits = true`, e.g., COSMIC Terminal):
-    // Riders & Teams display a clean official-color card with `[o]` HD viewer hint,
-    // no degraded inline Braille photo, and `z` zoom disabled for photos.
+    // Riders & Teams keep dual-color 2×4 Braille photo rendering, `(z) Zoom  (o) Open HD`,
+    // `z` fullscreen zoom, `o` OS HD viewer, and Dev Mode protocol display.
     app.use_braille_circuits = true;
     app.graphics_protocol = "Text (Braille circuits)";
     let text_riders_screen = render_to_string(&mut app, 128, 30);
-    assert!(text_riders_screen.contains("[o]"));
-    assert!(text_riders_screen.contains("open HD photo"));
+    assert!(text_riders_screen.contains("(z) Zoom"));
+    assert!(text_riders_screen.contains("(o) Open HD"));
     assert!(text_riders_screen.contains("Graphics: Text (Braille circuits)"));
-    assert!(text_riders_screen.contains("o Photo"));
-    assert!(!text_riders_screen.contains("z Zoom"));
-    assert!(!app.has_zoomable_circuit());
-    assert_eq!(app.openable_visual_url(), Some(rider_url.as_str()));
-
-    // 2. On graphics-capable terminals (`use_braille_circuits = false`, Kitty/Sixel/iTerm2):
-    // Riders & Teams render inline HD photos, show `(z) Zoom  (o) Open HD`, and support `z` zoom.
-    app.use_braille_circuits = false;
-    app.graphics_protocol = "Kitty HD";
-    let riders_screen = render_to_string(&mut app, 128, 30);
-    assert!(riders_screen.contains("(z) Zoom"));
-    assert!(riders_screen.contains("(o) Open HD"));
-    assert!(riders_screen.contains("Graphics: Kitty HD"));
-    assert!(riders_screen.contains("z Zoom  o Photo"));
+    assert!(text_riders_screen.contains("z Zoom  o Photo"));
     assert!(app.has_zoomable_circuit());
+    assert_eq!(app.openable_visual_url(), Some(rider_url.as_str()));
 
     let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
     assert!(app.show_circuit_zoom);
     let zoom_screen = render_to_string(&mut app, 128, 30);
     assert!(zoom_screen.contains("Marc Marquez — Fullscreen View (z / Esc to close)"));
     assert!(zoom_screen.contains("Ducati Lenovo Team • Ducati"));
-
-    // Also verify Tab::Teams supports `z` fullscreen zoom on HD terminals and clean card on text terminals
     let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
+
+    // 2. On graphics-capable terminals (`use_braille_circuits = false`, Kitty/Sixel/iTerm2):
+    // Riders & Teams render inline HD photos with `Graphics: Kitty HD` in Dev Mode.
+    app.use_braille_circuits = false;
+    app.graphics_protocol = "Kitty HD";
+    let riders_screen = render_to_string(&mut app, 128, 30);
+    assert!(riders_screen.contains("(z) Zoom"));
+    assert!(riders_screen.contains("(o) Open HD"));
+    assert!(riders_screen.contains("Graphics: Kitty HD"));
+    assert!(app.has_zoomable_circuit());
+
+    // 3. Verify Tab::Teams supports Braille + `z` fullscreen zoom + `o` OS HD viewer
+    app.use_braille_circuits = true;
     app.active_tab = Tab::Teams;
     let team_url = "https://resources.motogp.pulselive.com/teams/ducati.png".to_owned();
     app.raw_images.insert(team_url.clone(), portrait_img);
@@ -1733,13 +1732,13 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
     let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
     let team_zoom_screen = render_to_string(&mut app, 128, 30);
     assert!(team_zoom_screen.contains("Ducati Lenovo Team — Fullscreen View (z / Esc to close)"));
-
     let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
-    app.use_braille_circuits = true;
-    let text_teams_screen = render_to_string(&mut app, 128, 30);
-    assert!(text_teams_screen.contains("[o]"));
+
+    // 4. With `--no-images` (`show_images = false`), Teams displays clean official-color card + `[o]` hint
+    app.show_images = false;
+    let no_img_teams_screen = render_to_string(&mut app, 128, 30);
+    assert!(no_img_teams_screen.contains("[o]"));
     assert_eq!(app.openable_visual_url(), Some(team_url.as_str()));
-    assert!(!app.has_zoomable_circuit());
 }
 
 #[test]

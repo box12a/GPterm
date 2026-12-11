@@ -226,7 +226,6 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 
 /// Returns the contextual bottom keybinding hint tailored strictly to the active tab and view.
 pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
-    let inline_hd = app.supports_native_hd_images();
     match (app.locale, app.active_tab, &app.calendar_drill) {
         (Locale::En, Tab::Live, _) => {
             "1-5/Tab Tabs  ↑↓/jk Nav  z Circuit  o HD  r Refresh  Space Auto  L Lang  ? Help  q Quit"
@@ -252,17 +251,11 @@ pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
         (Locale::Fr, Tab::Calendar, _) => {
             "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  Échap Retour  z Circuit  o HD  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
         }
-        (Locale::En, Tab::Riders | Tab::Teams, _) if inline_hd => {
+        (Locale::En, Tab::Riders | Tab::Teams, _) => {
             "1-5/Tab Tabs  ↑↓/jk Nav  z Zoom  o Photo  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
         }
-        (Locale::Fr, Tab::Riders | Tab::Teams, _) if inline_hd => {
-            "1-5/Tab Onglets  ↑↓/jk Nav  z Zoom  o Photo  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
-        }
-        (Locale::En, Tab::Riders | Tab::Teams, _) => {
-            "1-5/Tab Tabs  ↑↓/jk Nav  o Photo  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
-        }
         (Locale::Fr, Tab::Riders | Tab::Teams, _) => {
-            "1-5/Tab Onglets  ↑↓/jk Nav  o Photo  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+            "1-5/Tab Onglets  ↑↓/jk Nav  z Zoom  o Photo  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
         }
     }
 }

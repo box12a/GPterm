@@ -537,7 +537,7 @@ impl TuiApp {
         self.current_image_url()
     }
 
-    /// Returns the active zoomable visual target (circuit map, or native HD rider portrait / team photo)
+    /// Returns the active zoomable visual target (circuit map, rider portrait, or team photo)
     /// for the `z` fullscreen popup, or `None` when the current screen has no zoomable visual.
     pub fn active_zoom_target(&self) -> Option<ZoomTarget> {
         match self.active_tab {
@@ -563,7 +563,7 @@ impl TuiApp {
                     })
                 })
             }
-            Tab::Riders if self.supports_native_hd_images() => {
+            Tab::Riders => {
                 let idx = self.riders_table.selected().unwrap_or(0);
                 let rider = self.riders.get(idx)?;
                 let url = rider
@@ -582,7 +582,7 @@ impl TuiApp {
                     subtitle,
                 })
             }
-            Tab::Teams if self.supports_native_hd_images() => {
+            Tab::Teams => {
                 let idx = self.teams_table.selected().unwrap_or(0);
                 let team = self.teams.get(idx)?;
                 let url = team.picture_url.clone()?;
@@ -1317,11 +1317,6 @@ fn maybe_spawn_image_fetch<C>(
     C: MotoGpClient + Clone + 'static,
 {
     if !app.show_images {
-        return;
-    }
-    // On text-only terminals (no Kitty/Sixel/iTerm2), only circuits are rendered inline
-    // (in crisp Braille); rider and team HD photos are fetched on demand when pressing `o`.
-    if app.use_braille_circuits && matches!(app.active_tab, Tab::Riders | Tab::Teams) {
         return;
     }
     let Some(url) = app.current_image_url().map(str::to_owned) else {

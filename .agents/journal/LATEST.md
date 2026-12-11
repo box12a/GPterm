@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#027] Keep dual-color 2×4 Braille rider/team photos alongside `o` OS HD viewer, enforce default local Git author identity, and transfer commit history to `box12a`
+
+- **Timestamp (UTC)**: 2026-12-11T19:24:12Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-keep-braille-photos-with-os-viewer`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#027`
+
+### Summary
+Restored inline dual-color 2×4 Braille rider/team photos and `z` fullscreen zoom on text-only terminals alongside the `o` OS HD viewer, Developer Mode graphics protocol display, `FlagSafeBackend` HD guard, and `--no-images` clean profile cards; documented using the default local Git identity (no `-c user.*` overrides) in `.agents/rules/commits-and-git.md` and rewrote `main` + `develop` commit author/committer history to `box12a`.
+
+### Files Changed
+- `[MOD]` `.agents/rules/commits-and-git.md`, `crates/gpterm-tui/src/app.rs`, `crates/gpterm-tui/src/views/{circuit_zoom,help,mod,riders,teams}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (66 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#026] Replace degraded text-mode rider/team photos with clean official-color cards, add `o` OS HD viewer launcher, show graphics protocol in Dev Mode, and safeguard `FlagSafeBackend` for native HD pixel protocols
 
 - **Timestamp (UTC)**: 2026-12-11T19:11:26Z
@@ -204,28 +226,6 @@ Added `NonClassifiedGroup` (`DNF`, `NC`, `DNS`, `DSQ`) + `GroupedRiderIndices` s
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (51 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#017] Display both client local time and circuit local time in Live Next Event and Calendar Event Details
-
-- **Timestamp (UTC)**: 2026-12-02T13:32:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-client-and-track-local-time`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#017`
-
-### Summary
-Added `DualTimeDisplay` + `parse_iso_fixed_offset` (handling both RFC 3339 and colonless Pulselive `+0700` Broadcast offsets), enriched `EventDetail` sessions with true Broadcast `date_start` timestamps (zero extra network calls), and displayed both client time (`Your time` / `Votre heure` with `UTC±X`) and circuit local time (`Track time` / `Heure circuit`) in Live `Next Event` (compact banner + `Details & Visuals`) and Calendar → Event `Details & Visuals`, automatically omitting duplicate output when client and circuit share the same UTC offset.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-tui/src/views/{mod,live,calendar}.rs`, tests
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (48 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
