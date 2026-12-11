@@ -295,3 +295,56 @@ fn handles_degraded_and_minimal_payloads_defensively() {
     assert_eq!(test_cls.classification[0].primary_time(), Some("01:29.834"));
     assert_eq!(test_cls.classification[1].primary_time(), None);
 }
+
+#[test]
+fn deserializes_v2_world_standings_riders_constructors_and_teams() {
+    use gpterm_api::models::results::WorldStandingsResponseDto;
+
+    let riders: WorldStandingsResponseDto = serde_json::from_str(include_str!(
+        "fixtures/results_v2_world_standings_riders_2026.json"
+    ))
+    .expect("valid v2 riders fixture");
+    assert_eq!(riders.official, Some(true));
+    assert!(
+        riders
+            .files
+            .as_ref()
+            .and_then(|f| f.pdf.as_deref())
+            .is_some()
+    );
+    assert_eq!(riders.classification.rider.len(), 6);
+    assert_eq!(
+        riders.classification.rider[0].rider.full_name.as_deref(),
+        Some("Marc Marquez")
+    );
+    assert_eq!(
+        riders.classification.rider[0].team_name.as_deref(),
+        Some("Ducati Lenovo Team")
+    );
+    assert_eq!(riders.classification.rider[0].points, Some(459.0));
+
+    let ctors: WorldStandingsResponseDto = serde_json::from_str(include_str!(
+        "fixtures/results_v2_world_standings_constructors_2026.json"
+    ))
+    .expect("valid v2 constructors fixture");
+    assert_eq!(ctors.classification.constructor.len(), 5);
+    assert_eq!(
+        ctors.classification.constructor[0]
+            .constructor
+            .as_ref()
+            .and_then(|c| c.name.as_deref()),
+        Some("Aprilia")
+    );
+    assert_eq!(ctors.classification.constructor[0].points, Some(635.0));
+
+    let teams: WorldStandingsResponseDto = serde_json::from_str(include_str!(
+        "fixtures/results_v2_world_standings_teams_2026.json"
+    ))
+    .expect("valid v2 teams fixture");
+    assert_eq!(teams.classification.team.len(), 11);
+    assert_eq!(
+        teams.classification.team[0].team.as_deref(),
+        Some("Aprilia Racing")
+    );
+    assert_eq!(teams.classification.team[0].points, Some(835.0));
+}

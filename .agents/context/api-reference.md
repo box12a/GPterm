@@ -46,7 +46,11 @@
 | `GET /results/sessions` | `eventUuid={eventUuid}`, `categoryUuid={categoryUuid}` | List sessions (`id`, `type` e.g. `"FP"`, `"PR"`, `"Q"`, `"SPR"`, `"WUP"`, `"RAC"`, `number`, `status`, `date`, `condition`) | `implemented` |
 | `GET /results/session/{sessionUuid}/classification` | `test={bool}` | Full classification + `records` + `file` + `files` (PDF reports: analysis, lap chart, max speed, etc.) | `implemented` |
 | `GET /results/event/{eventUuid}/category/{categoryUuid}/grid` | *(none)* | Starting grid (`qualifying_position`, `qualifying_time`, `team_name`, `rider`) | `implemented` |
-| `GET /results/standings` | `seasonUuid={seasonUuid}`, `categoryUuid={categoryUuid}` | World Championship Rider Standings (`file`, `xmlFile`, `classification` with race/sprint wins, podiums, `last_positions`) | `implemented` |
+| `GET /results/standings` | `seasonUuid={seasonUuid}`, `categoryUuid={categoryUuid}` | **[DEPRECATED — HTTP `410 Gone`]** Retired by Pulselive in favor of `GET /motogp/v2/results/world-standings` | `deprecated` |
+| `GET /v2/results/world-standings` | `category={catUuid}`, `type={rider\|constructor\|team}`, `season={seasonUuid}` *(opt.)*, `event={eventUuid}` *(opt.)* | **Official FIM World Standings** (native Riders, Constructors, and Teams standings, PDF/XML links, fractional points) | `implemented` |
+| `GET /v2/results/classifications` | `session={sessionUuid}`, `seasonYear={year}` *(opt.)*, `test={bool}` *(opt.)* | v2 session classification (flat `team_name`, top-level `constructor`) | `verified` |
+| `GET /v2/results/bmw-award` | `season_year={year}` | v2 BMW M Award qualifying standings (takes integer year directly) | `verified` |
+| `GET /v2/results/entries` | `eventId={eventUuid}`, `categoryId={catUuid}` | Official per-event entry list (`wildcard`, `replacement`, `rookieOfTheYear`, `independentTeamRider`) | `verified` |
 | `GET /results/standings/bmwaward` | `seasonUuid={seasonUuid}` | **BMW M Award** Rider Qualifying Standings (`file`, `classification`) | `implemented` |
 | `GET /results/standings/files` | `seasonUuid={seasonUuid}`, `categoryUuid={categoryUuid}` | Official championship PDF report URLs (podiums, pole positions, rookie, independent, team, constructor reports) | `verified` |
 
@@ -112,3 +116,7 @@
 14. **Mislabeled `+00:00` Offset on `/results/sessions` `date` Field (2026-12-02, `robschmitt/MotoGP-API#5`)**:
     - `GET /results/sessions` emits `date` formatted with `+00:00` even though the wall-clock time is actually the local circuit time (not UTC).
     - **Rule**: Never compute UTC countdowns or live wake-up windows from `/results/sessions` `date`. Always use Broadcast `GET /events` `broadcasts[].date_start` / `date_end`, which include accurate local timezone offsets (e.g., `+07:00`, `+01:00`).
+15. **Hard Deprecation (`410 Gone`) of `/v1/results/standings` & MotoGP API `v2` Cutover (2026-12-11)**:
+    - `GET /motogp/v1/results/standings` now returns `HTTP 410 Gone` (`{"error":"deprecated","message":"Use /motogp/v2/results/world-standings"}`) for all seasons.
+    - `GET /motogp/v2/results/world-standings?category={uuid}&season={uuid}&type={rider|constructor|team}` provides native official FIM standings for Riders, Constructors, and Teams (plus `independent-rider`, `independent-team`, `best-independent-rider`, and optional `event`/`session` snapshots). Unstarted seasons (e.g. `2027`) return `HTTP 404` (`session_not_found`).
+    - Full standalone community OpenAPI 3.1 + Markdown documentation (covering all 4 `v2` endpoints and 30+ `v1`/Sportsdata/Timing endpoints extracted from `motogp.com`'s production bundle) is maintained in the sibling repository `/media/NVME-500Go/Programmation/motogp-api-docs`.

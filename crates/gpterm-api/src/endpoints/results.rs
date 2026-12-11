@@ -4,7 +4,8 @@ use crate::client::MotoGpHttpClient;
 use crate::error::ApiResult;
 use crate::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsCategoryDto, ResultsEventDto, ResultsSessionDto,
-    SeasonDto, SessionClassificationResponseDto, StandingsResponseDto,
+    SeasonDto, SessionClassificationResponseDto, StandingsResponseDto, WorldStandingKind,
+    WorldStandingsResponseDto,
 };
 use crate::types::{CategoryUuid, ConditionalResponse, Etag, EventUuid, SeasonUuid, SessionUuid};
 
@@ -90,21 +91,45 @@ impl MotoGpHttpClient {
         self.get_json(&path, &[]).await
     }
 
-    /// Fetches world championship rider standings
-    /// (`GET /results/standings?seasonUuid=...&categoryUuid=...`).
+    /// Fetches official `v2` World Championship standings
+    /// (`GET /motogp/v2/results/world-standings?category=...&season=...&type=...`)
+    /// for Riders, Constructors, or Teams.
+    pub async fn fetch_world_standings(
+        &self,
+        season_uuid: &SeasonUuid,
+        category_uuid: &CategoryUuid,
+        kind: WorldStandingKind,
+    ) -> ApiResult<WorldStandingsResponseDto> {
+        self.get_v2_json(
+            "results/world-standings",
+            &[
+                ("category", category_uuid.as_str().to_owned()),
+                ("season", season_uuid.as_str().to_owned()),
+                ("type", kind.as_query_str().to_owned()),
+            ],
+        )
+        .await
+    }
+
+    /// Fetches world championship rider standings via `GET /motogp/v2/results/world-standings?type=rider`
+    /// (replacing deprecated `v1/results/standings` which returns HTTP 410 Gone) and adapts it
+    /// into [`StandingsResponseDto`].
     pub async fn fetch_rider_standings(
         &self,
         season_uuid: &SeasonUuid,
         category_uuid: &CategoryUuid,
     ) -> ApiResult<StandingsResponseDto> {
-        self.get_json(
-            "results/standings",
-            &[
-                ("seasonUuid", season_uuid.as_str().to_owned()),
-                ("categoryUuid", category_uuid.as_str().to_owned()),
-            ],
-        )
-        .await
+        let v2 = self
+            .fetch_world_standings(season_uuid, category_uuid, WorldStandingKind::Rider)
+            .await?;
+        let (file, xml_file) = v2
+            .files
+            .map_or((None, None), |files| (files.pdf, files.xml));
+        Ok(StandingsResponseDto {
+            file,
+            xml_file,
+            classification: v2.classification.rider,
+        })
     }
 
     /// Fetches BMW M Award qualifying standings

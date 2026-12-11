@@ -161,12 +161,13 @@ async fn routes_results_classification_grid_and_standings_via_trait() {
     .await;
     mount_json(
         &server,
-        "/results/standings",
+        "/v2/results/world-standings",
         &[
-            ("seasonUuid", "season-2025"),
-            ("categoryUuid", "cat-motogp"),
+            ("category", "cat-motogp"),
+            ("season", "season-2025"),
+            ("type", "rider"),
         ],
-        include_str!("fixtures/results_standings_riders_2025.json"),
+        include_str!("fixtures/results_v2_world_standings_riders_2026.json"),
     )
     .await;
 
@@ -195,7 +196,67 @@ async fn routes_results_classification_grid_and_standings_via_trait() {
             .expect("standings")
             .classification
             .len(),
-        4
+        6
+    );
+}
+
+#[tokio::test]
+async fn routes_v2_world_standings_constructors_and_teams_via_trait() {
+    let server = MockServer::start().await;
+    let season = SeasonUuid::new("season-2026");
+    let category = CategoryUuid::new("cat-motogp");
+
+    mount_json(
+        &server,
+        "/v2/results/world-standings",
+        &[
+            ("category", "cat-motogp"),
+            ("season", "season-2026"),
+            ("type", "constructor"),
+        ],
+        include_str!("fixtures/results_v2_world_standings_constructors_2026.json"),
+    )
+    .await;
+    mount_json(
+        &server,
+        "/v2/results/world-standings",
+        &[
+            ("category", "cat-motogp"),
+            ("season", "season-2026"),
+            ("type", "team"),
+        ],
+        include_str!("fixtures/results_v2_world_standings_teams_2026.json"),
+    )
+    .await;
+
+    let client = fast_client(&server).expect("valid mock client");
+    assert_eq!(
+        client
+            .world_standings(
+                &season,
+                &category,
+                gpterm_api::models::results::WorldStandingKind::Constructor
+            )
+            .await
+            .expect("v2 constructors")
+            .classification
+            .constructor
+            .len(),
+        5
+    );
+    assert_eq!(
+        client
+            .world_standings(
+                &season,
+                &category,
+                gpterm_api::models::results::WorldStandingKind::Team
+            )
+            .await
+            .expect("v2 teams")
+            .classification
+            .team
+            .len(),
+        11
     );
 }
 

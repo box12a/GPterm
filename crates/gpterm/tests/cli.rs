@@ -10,7 +10,7 @@ use gpterm_core::{
     AppConfig, DiskCache, Locale, MotoGpService, OutputFormat, Route, StandingsKind,
 };
 use tempfile::TempDir;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 async fn mount_fixture(server: &MockServer, route: &str, body: &str) {
@@ -59,12 +59,39 @@ async fn setup_mock_server() -> MockServer {
         include_str!("../../gpterm-api/tests/fixtures/results_event_grid_2025.json"),
     )
     .await;
-    mount_fixture(
-        &server,
-        "/results/standings",
-        include_str!("../../gpterm-api/tests/fixtures/results_standings_riders_2025.json"),
-    )
-    .await;
+    Mock::given(method("GET"))
+        .and(path("/v2/results/world-standings"))
+        .and(query_param("type", "rider"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            include_str!(
+                "../../gpterm-api/tests/fixtures/results_v2_world_standings_riders_2026.json"
+            ),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v2/results/world-standings"))
+        .and(query_param("type", "constructor"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            include_str!(
+                "../../gpterm-api/tests/fixtures/results_v2_world_standings_constructors_2026.json"
+            ),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v2/results/world-standings"))
+        .and(query_param("type", "team"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            include_str!(
+                "../../gpterm-api/tests/fixtures/results_v2_world_standings_teams_2026.json"
+            ),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
     mount_fixture(
         &server,
         "/results/standings/bmwaward",
@@ -350,41 +377,18 @@ async fn renders_event_weekend_format_teams_standings_and_cache_commands() {
         "en",
     ]);
     let mut out_ev = Vec::new();
-    let mut err_ev = Vec::new();
-    run_cli(&cli_ev, &config, &service, true, &mut out_ev, &mut err_ev)
-        .await
-        .expect("event detail");
-    let ev_str = String::from_utf8(out_ev).expect("utf8");
-    assert!(ev_str.contains("2023–2026 Sprint Format"));
-    assert!(ev_str.contains("Starting Grid"));
-
-    // Derived Teams standings includes note
-    let cli_teams = Cli::parse_from([
-        "gpterm",
-        "standings",
-        "teams",
-        "--season",
-        "2025",
-        "--cli",
-        "--no-color",
-        "--lang",
-        "fr",
-    ]);
-    let mut out_teams = Vec::new();
-    let mut err_teams = Vec::new();
     run_cli(
-        &cli_teams,
+        &cli_ev,
         &config,
         &service,
         true,
-        &mut out_teams,
-        &mut err_teams,
+        &mut out_ev,
+        &mut Vec::new(),
     )
     .await
-    .expect("teams standings");
-    let teams_str = String::from_utf8(out_teams).expect("utf8");
-    assert!(teams_str.contains("Classement Équipes"));
-    assert!(teams_str.contains("Calculé à partir des points pilotes"));
+    .expect("event detail");
+    let ev_str = String::from_utf8(out_ev).expect("utf8");
+    assert!(ev_str.contains("2023–2026 Sprint Format") && ev_str.contains("Starting Grid"));
 
     // Cache info & clear
     let cli_info = Cli::parse_from(["gpterm", "cache", "info", "--json"]);
@@ -513,4 +517,66 @@ async fn emits_dev_request_traces_to_stderr_while_keeping_json_stdout_clean() {
     let err_second_str = String::from_utf8(err_second).expect("utf8 stderr");
     assert!(err_second_str.contains("[dev]"));
     assert!(err_second_str.contains("CACHE"));
+}
+
+#[tokio::test]
+async fn renders_native_v2_teams_and_constructors_standings() {
+    let server = setup_mock_server().await;
+    let temp = TempDir::new().expect("tempdir");
+    let config = AppConfig::default();
+
+    let cli_teams = Cli::parse_from([
+        "gpterm",
+        "standings",
+        "teams",
+        "--season",
+        "2025",
+        "--cli",
+        "--no-color",
+        "--lang",
+        "fr",
+    ]);
+    let service = mock_service(&server, &temp, &cli_teams).expect("mock service");
+    let mut out_teams = Vec::new();
+    run_cli(
+        &cli_teams,
+        &config,
+        &service,
+        true,
+        &mut out_teams,
+        &mut Vec::new(),
+    )
+    .await
+    .expect("teams standings");
+    let teams_str = String::from_utf8(out_teams).expect("utf8");
+    assert!(teams_str.contains("Classement Équipes"));
+    assert!(teams_str.contains("Aprilia Racing"));
+    assert!(teams_str.contains("835"));
+    assert!(!teams_str.contains("Calculé à partir des points pilotes"));
+
+    let cli_ctors = Cli::parse_from([
+        "gpterm",
+        "standings",
+        "constructors",
+        "--season",
+        "2025",
+        "--cli",
+        "--no-color",
+        "--lang",
+        "en",
+    ]);
+    let mut out_ctors = Vec::new();
+    run_cli(
+        &cli_ctors,
+        &config,
+        &service,
+        true,
+        &mut out_ctors,
+        &mut Vec::new(),
+    )
+    .await
+    .expect("constructors standings");
+    let ctors_str = String::from_utf8(out_ctors).expect("utf8");
+    assert!(ctors_str.contains("Aprilia"));
+    assert!(ctors_str.contains("635"));
 }

@@ -12,7 +12,7 @@ use gpterm_api::models::broadcast::{
 };
 use gpterm_api::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsEventDto, ResultsSessionDto,
-    SessionClassificationResponseDto, StandingsResponseDto,
+    SessionClassificationResponseDto, WorldStandingKind, WorldStandingsResponseDto,
 };
 use gpterm_api::{ApiError, CategoryUuid, ConditionalResponse, MotoGpClient, SeasonYear};
 use serde::Serialize;
@@ -580,7 +580,8 @@ impl<C: MotoGpClient> MotoGpService<C> {
         })
     }
 
-    /// Fetches World Championship Rider Standings enriched with official MotoGP team colors.
+    /// Fetches World Championship Rider Standings via MotoGP API `v2/results/world-standings`,
+    /// enriched with official MotoGP team colors.
     pub async fn rider_standings(
         &self,
         season_year: Option<SeasonYear>,
@@ -588,17 +589,23 @@ impl<C: MotoGpClient> MotoGpService<C> {
     ) -> CoreResult<RiderStandings> {
         let season = self.resolve_season(season_year).await?;
         let category = self.resolve_category(&season, category_query).await?;
-        let (dto, api_blocked) = self.fetch_standings_dto(&season, &category).await?;
+        let (dto, api_blocked) = self
+            .fetch_world_standings_dto(&season, &category, WorldStandingKind::Rider)
+            .await?;
         let palette = self.load_color_palette(&season, &category).await;
 
         let rows = dto
             .classification
+            .rider
             .into_iter()
             .enumerate()
             .map(|(idx, entry)| {
                 let iso = entry.rider.country.as_ref().and_then(|c| c.iso.clone());
                 let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
-                let team_name = entry.team.as_ref().and_then(|t| t.name.clone());
+                let team_name = entry
+                    .team_name
+                    .clone()
+                    .or_else(|| entry.team.as_ref().and_then(|t| t.name.clone()));
                 let team_legacy = entry.team.as_ref().and_then(|t| t.legacy_id);
                 let constructor_name = entry.constructor.as_ref().and_then(|c| c.name.clone());
                 let color = palette.lookup_rider_or_team(
@@ -633,7 +640,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             season_year: season.year,
             category_name: category.name,
             rows,
-            pdf_url: dto.file,
+            pdf_url: dto.files.and_then(|f| f.pdf),
             api_blocked,
         })
     }
@@ -713,15 +720,67 @@ impl<C: MotoGpClient> MotoGpService<C> {
         })
     }
 
-    /// Computes Teams Championship Standings aggregated from rider standings (`is_derived: true`).
+    /// Fetches official FIM Teams Championship Standings via `v2/results/world-standings?type=team`
+    /// (`is_derived: false`), falling back to rider-based aggregation (`is_derived: true`) only when
+    /// native team standings are unavailable for older historical seasons.
     pub async fn team_standings(
         &self,
         season_year: Option<SeasonYear>,
         category_query: Option<&str>,
     ) -> CoreResult<GroupStandings> {
-        let riders = self.rider_standings(season_year, category_query).await?;
-        let mut by_team: HashMap<String, GroupStandingRow> = HashMap::new();
+        let season = self.resolve_season(season_year).await?;
+        let category = self.resolve_category(&season, category_query).await?;
+        let (dto, api_blocked) = self
+            .fetch_world_standings_dto(&season, &category, WorldStandingKind::Team)
+            .await?;
 
+        if !dto.classification.team.is_empty() {
+            let palette = self.load_color_palette(&season, &category).await;
+            let rows = dto
+                .classification
+                .team
+                .into_iter()
+                .enumerate()
+                .map(|(idx, entry)| {
+                    let name = entry.team.unwrap_or_default();
+                    let fallback_pos = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+                    GroupStandingRow {
+                        position: entry.position.or(entry.ordering).unwrap_or(fallback_pos),
+                        color: palette.lookup_rider_or_team(None, None, Some(&name), None),
+                        name,
+                        subtitle: None,
+                        points: entry.points.unwrap_or(0.0),
+                        race_wins: 0,
+                        sprint_wins: 0,
+                    }
+                })
+                .collect();
+            return Ok(GroupStandings {
+                season_year: season.year,
+                category_name: category.name,
+                is_derived: false,
+                rows,
+                pdf_url: dto.files.and_then(|f| f.pdf),
+                api_blocked,
+            });
+        }
+
+        if api_blocked {
+            return Ok(GroupStandings {
+                season_year: season.year,
+                category_name: category.name,
+                is_derived: false,
+                rows: Vec::new(),
+                pdf_url: None,
+                api_blocked: true,
+            });
+        }
+
+        // Graceful fallback for historical seasons lacking native v2 team standings.
+        let riders = self
+            .rider_standings(Some(season.year), Some(&category.name))
+            .await?;
+        let mut by_team: HashMap<String, GroupStandingRow> = HashMap::new();
         for row in riders.rows {
             let Some(team_name) = row.team_name.filter(|t| !t.trim().is_empty()) else {
                 continue;
@@ -756,7 +815,9 @@ impl<C: MotoGpClient> MotoGpService<C> {
         })
     }
 
-    /// Computes Constructors Championship Standings aggregated from rider standings (`is_derived: true`).
+    /// Fetches official FIM Constructors Championship Standings via
+    /// `v2/results/world-standings?type=constructor` (`is_derived: false`), falling back to
+    /// rider-based aggregation (`is_derived: true`) only when native standings are unavailable.
     pub async fn constructor_standings(
         &self,
         season_year: Option<SeasonYear>,
@@ -764,11 +825,55 @@ impl<C: MotoGpClient> MotoGpService<C> {
     ) -> CoreResult<GroupStandings> {
         let season = self.resolve_season(season_year).await?;
         let category = self.resolve_category(&season, category_query).await?;
-        let riders = self
-            .rider_standings(Some(season.year), Some(&category.name))
+        let (dto, api_blocked) = self
+            .fetch_world_standings_dto(&season, &category, WorldStandingKind::Constructor)
             .await?;
         let palette = self.load_color_palette(&season, &category).await;
 
+        if !dto.classification.constructor.is_empty() {
+            let rows = dto
+                .classification
+                .constructor
+                .into_iter()
+                .enumerate()
+                .map(|(idx, entry)| {
+                    let name = entry.constructor.and_then(|c| c.name).unwrap_or_default();
+                    let fallback_pos = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+                    GroupStandingRow {
+                        position: entry.position.or(entry.ordering).unwrap_or(fallback_pos),
+                        color: palette.lookup_constructor(&name),
+                        name,
+                        subtitle: None,
+                        points: entry.points.unwrap_or(0.0),
+                        race_wins: 0,
+                        sprint_wins: 0,
+                    }
+                })
+                .collect();
+            return Ok(GroupStandings {
+                season_year: season.year,
+                category_name: category.name,
+                is_derived: false,
+                rows,
+                pdf_url: dto.files.and_then(|f| f.pdf),
+                api_blocked,
+            });
+        }
+
+        if api_blocked {
+            return Ok(GroupStandings {
+                season_year: season.year,
+                category_name: category.name,
+                is_derived: false,
+                rows: Vec::new(),
+                pdf_url: None,
+                api_blocked: true,
+            });
+        }
+
+        let riders = self
+            .rider_standings(Some(season.year), Some(&category.name))
+            .await?;
         let mut by_ctor: HashMap<String, GroupStandingRow> = HashMap::new();
         for row in riders.rows {
             let Some(ctor_name) = row.constructor_name.filter(|c| !c.trim().is_empty()) else {
@@ -1130,25 +1235,31 @@ impl<C: MotoGpClient> MotoGpService<C> {
         (None, circuit_specs)
     }
 
-    async fn fetch_standings_dto(
+    async fn fetch_world_standings_dto(
         &self,
         season: &Season,
         category: &Category,
-    ) -> CoreResult<(StandingsResponseDto, bool)> {
-        let key = format!("results:standings:{}:{}", season.id, category.id);
+        kind: WorldStandingKind,
+    ) -> CoreResult<(WorldStandingsResponseDto, bool)> {
+        let key = format!(
+            "results:v2:world-standings:{}:{}:{}",
+            season.id,
+            category.id,
+            kind.as_query_str()
+        );
         let ttl = season_ttl(season);
         match self
             .cached_fetch(&key, ttl, || {
-                self.client.rider_standings(&season.id, &category.id)
+                self.client.world_standings(&season.id, &category.id, kind)
             })
             .await
         {
             Ok(dto) => Ok((dto, false)),
             Err(CoreError::Api(ApiError::NotFound { .. })) => {
-                Ok((StandingsResponseDto::default(), false))
+                Ok((WorldStandingsResponseDto::default(), false))
             }
             Err(CoreError::Api(ApiError::UnexpectedStatus { status: 424, .. })) => {
-                Ok((StandingsResponseDto::default(), true))
+                Ok((WorldStandingsResponseDto::default(), true))
             }
             Err(err) => Err(err),
         }
@@ -1320,6 +1431,9 @@ fn endpoint_for_cache_key(key: &str) -> String {
         }
         ["results", "classification", sess, is_test] => {
             format!("/motogp/v1/results/session/{sess}/classification?test={is_test}")
+        }
+        ["results", "v2", "world-standings", season, cat, kind] => {
+            format!("/motogp/v2/results/world-standings?category={cat}&season={season}&type={kind}")
         }
         ["results", "standings", "bmwaward", season] => {
             format!("/motogp/v1/results/standings/bmwaward?seasonUuid={season}")

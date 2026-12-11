@@ -4,9 +4,32 @@
 
 ## Active Issues & Known Gotchas
 
-- **Constructors/Teams Standings Aggregation**: Direct `/results/standings/constructors` and `/results/standings/teams` return HTTP `400` on Pulselive v1 (`standings/files` returns PDF links); `gpterm-core` provides transparent `is_derived: true` aggregation with official PDF links.
+- **API v1 → v2 Cutover**: `GET /motogp/v1/results/standings` now returns `HTTP 410 Gone`; GPterm uses `GET /motogp/v2/results/world-standings` natively for Riders, Constructors, and Teams (`is_derived: false`, keeping derived aggregation only as a fallback for historical seasons lacking native rows). Full v1+v2 OpenAPI 3.1 docs live in sibling repo `/media/NVME-500Go/Programmation/motogp-api-docs`.
 - **Distinct Category UUIDs Across APIs**: Results API, Broadcast `/teams`, and Broadcast `/events` use different category UUIDs — always bridge them via numeric `legacy_id` / `timing_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3).
 - **Host System Skill Directory**: `/skills/system/` is intentionally ignored in `.gitignore` and must not be deleted or modified.
+
+---
+
+## [2026-12#024] Migrate GPterm standings to MotoGP API v2 `/motogp/v2/results/world-standings` (native Riders, Constructors, and Teams)
+
+- **Timestamp (UTC)**: 2026-12-11T14:16:16Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/api-v2-world-standings`
+- **Scope**: `api`
+- **Commit**: Linked via `Journal-Ref: 2026-12#024`
+
+### Summary
+Migrated GPterm from retired `HTTP 410 Gone` `/v1/results/standings` to `GET /motogp/v2/results/world-standings` (`type=rider|constructor|team`) in `gpterm-api` and `gpterm-core`, unlocking live 2026 standings and native official FIM Constructors & Teams standings (`is_derived: false`, with automatic fallback to rider aggregation for historical seasons lacking native rows), captured 3 real 2026 fixtures, updated `.agents/context/api-reference.md`, and created the standalone `/media/NVME-500Go/Programmation/motogp-api-docs` repository (OpenAPI 3.1 + Markdown + examples + drift-check).
+
+### Files Changed
+- `[NEW]` `crates/gpterm-api/tests/fixtures/results_v2_world_standings_{riders,constructors,teams}_2026.json`
+- `[MOD]` `crates/gpterm-api/src/{models/results.rs,client.rs,endpoints/results.rs}`, `crates/gpterm-core/src/service.rs`, tests, `.agents/context/api-reference.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (63 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
 
 ---
 
@@ -203,29 +226,6 @@ Filtered out `#444444` turn-number circles and interior `#c6c6c6` numerals in `r
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (46 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#014] Add colored 2x4 Braille circuits, `z` zoom popup with legends, Next Event flag/circuit/categories, aligned Live banner, and distinct HTTP 424 notice
-
-- **Timestamp (UTC)**: 2026-12-02T12:29:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-circuit-braille-zoom-and-polish`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#014`
-
-### Summary
-Aligned `Next Event:` with `FINISHED` in Live banner; added country flag, circuit name, and test categories to `Next Event` and Calendar/Event details; implemented 2×4 colored Unicode Braille circuit rendering in Halfblocks mode + `z` fullscreen circuit zoom popup with compact/full official marker legends (`FL/I1-I3`, `Speed Trap`, corners); distinguished upstream `HTTP 424` API blocks (`api_blocked: true`) from empty unpublished standings.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,service.rs}`, `crates/gpterm-tui/src/{app,images,input,lib}.rs`, `crates/gpterm-tui/src/views/{mod,live,calendar,standings,help}.rs`, tests, `docs/tui-guide.md`, `.agents/context/api-reference.md`
-- `[NEW]` `crates/gpterm-tui/src/views/circuit_zoom.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (44 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
