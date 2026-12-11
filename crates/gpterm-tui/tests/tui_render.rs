@@ -2178,3 +2178,83 @@ fn mouse_clicks_switch_tabs_subtabs_and_double_click_calendar_drill() {
     let _ = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Right), 15, 6));
     assert_eq!(app.calendar_drill, CalendarDrill::List);
 }
+
+#[test]
+fn updates_osc22_pointer_shape_and_hover_highlights_only_on_target_change() {
+    use crossterm::event::{MouseEvent, MouseEventKind};
+    use gpterm_tui::{HitAction, PointerShape};
+
+    assert_eq!(
+        PointerShape::Default.osc22_bytes(),
+        b"\x1b]22;default\x1b\\"
+    );
+    assert_eq!(
+        PointerShape::Pointer.osc22_bytes(),
+        b"\x1b]22;pointer\x1b\\"
+    );
+
+    let move_to = |column: u16, row: u16| MouseEvent {
+        kind: MouseEventKind::Moved,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.live = Some(sample_live_snapshot());
+    app.live_table.select(Some(0));
+
+    let screen = render_to_string(&mut app, 128, 32);
+    let _ = app.take_needs_redraw();
+    let header_line = screen.lines().nth(1).expect("header row");
+    let standings_byte = header_line.find("2 Standings").expect("Standings tab");
+    let standings_col =
+        u16::try_from(ratatui::text::Span::raw(&header_line[..standings_byte]).width())
+            .expect("u16");
+
+    // 1. Hovering "2 Standings" sets PointerShape::Pointer, highlights the tab, and marks dirty once
+    let _ = app.apply_mouse_event(move_to(standings_col, 1));
+    assert_eq!(app.pointer_shape, PointerShape::Pointer);
+    assert_eq!(
+        app.hovered_action,
+        Some(HitAction::Command(TuiCommand::SelectTab(Tab::Standings)))
+    );
+    assert!(app.take_needs_redraw());
+
+    // Moving within the same tab must NOT re-trigger redraw
+    let _ = app.apply_mouse_event(move_to(standings_col + 2, 1));
+    assert_eq!(app.pointer_shape, PointerShape::Pointer);
+    assert!(!app.take_needs_redraw());
+
+    // Rendered tab cell actually receives hover background pill styling
+    let backend = TestBackend::new(128, 32);
+    let mut terminal = Terminal::new(backend).expect("terminal");
+    terminal
+        .draw(|frame| render(frame, &mut app))
+        .expect("render");
+    let cell = terminal
+        .backend()
+        .buffer()
+        .cell((standings_col, 1))
+        .expect("tab cell");
+    assert_eq!(Some(cell.bg), app.theme.hover_item().bg);
+
+    // 2. Moving over a clickable Live table row switches OS cursor to hand without dirtying redraw
+    let _ = app.apply_mouse_event(move_to(10, 9));
+    assert_eq!(app.pointer_shape, PointerShape::Pointer);
+    assert_eq!(app.hovered_action, None);
+    assert!(app.take_needs_redraw()); // clearing previous tab hover
+    let _ = app.apply_mouse_event(move_to(14, 9));
+    assert_eq!(app.pointer_shape, PointerShape::Pointer);
+    assert!(!app.take_needs_redraw());
+
+    // 3. Moving onto empty border/non-clickable area resets OS pointer to Default
+    let _ = app.apply_mouse_event(move_to(0, 0));
+    assert_eq!(app.pointer_shape, PointerShape::Default);
+    assert_eq!(app.hovered_action, None);
+    assert!(!app.take_needs_redraw());
+}

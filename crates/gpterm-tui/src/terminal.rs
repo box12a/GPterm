@@ -31,6 +31,34 @@ static TERMINAL_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Global guard tracking whether mouse capture was enabled on the terminal.
 static MOUSE_CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// OS mouse pointer shape requested via the standard OSC 22 escape sequence
+/// (`\x1b]22;<shape>\x1b\\`).
+///
+/// Supported natively by Kitty, Ghostty, Foot, and `XTerm`; safely ignored without artifacts by
+/// terminals that do not yet implement OSC 22 (such as COSMIC Terminal).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PointerShape {
+    /// Standard arrow cursor (`default`).
+    #[default]
+    Default,
+    /// Pointing hand cursor (`pointer`) over clickable controls and rows.
+    Pointer,
+}
+
+impl PointerShape {
+    /// Returns the OSC 22 escape sequence bytes for this pointer shape.
+    #[must_use]
+    pub const fn osc22_bytes(self) -> &'static [u8] {
+        match self {
+            Self::Default => b"\x1b]22;default\x1b\\",
+            Self::Pointer => b"\x1b]22;pointer\x1b\\",
+        }
+    }
+}
+
+/// OSC 22 sequence restoring the terminal emulator's native default mouse cursor on exit.
+const OSC22_RESET: &[u8] = b"\x1b]22;\x1b\\";
+
 #[derive(Clone, Default)]
 struct ShadowCell {
     cell: Cell,
@@ -320,6 +348,7 @@ impl<W: Write> Backend for FlagSafeBackend<W> {
 /// Owns the configured Ratatui terminal and restores normal terminal state on [`Drop`].
 pub struct TerminalGuard {
     terminal: Terminal<FlagSafeBackend<Stdout>>,
+    last_pointer_shape: Option<PointerShape>,
 }
 
 impl TerminalGuard {
@@ -330,13 +359,16 @@ impl TerminalGuard {
     }
 
     /// Installs a panic hook, enters Crossterm raw mode and alternate screen (optionally
-    /// enabling Crossterm mouse click/scroll capture), and returns an initialized [`Terminal`].
+    /// enabling Crossterm mouse click/scroll capture and OSC 22 pointer shape updates),
+    /// and returns an initialized [`Terminal`].
     pub fn enter_with_mouse(enable_mouse: bool) -> TuiResult<Self> {
         install_panic_hook();
         enable_raw_mode()?;
         let mut stdout = io::stdout();
         let enter_res = if enable_mouse {
             execute!(stdout, EnterAlternateScreen, EnableMouseCapture)
+                .and_then(|()| stdout.write_all(PointerShape::Default.osc22_bytes()))
+                .and_then(|()| stdout.flush())
         } else {
             execute!(stdout, EnterAlternateScreen)
         };
@@ -364,7 +396,22 @@ impl TerminalGuard {
             return Err(err.into());
         }
 
-        Ok(Self { terminal })
+        Ok(Self {
+            terminal,
+            last_pointer_shape: enable_mouse.then_some(PointerShape::Default),
+        })
+    }
+
+    /// Updates the OS mouse pointer shape via OSC 22 only when `shape` actually changed.
+    pub fn set_pointer_shape(&mut self, shape: PointerShape) -> TuiResult<()> {
+        if self.last_pointer_shape == Some(shape) {
+            return Ok(());
+        }
+        let backend = self.terminal.backend_mut();
+        backend.write_all(shape.osc22_bytes())?;
+        Write::flush(backend)?;
+        self.last_pointer_shape = Some(shape);
+        Ok(())
     }
 
     /// Returns a mutable reference to the underlying Ratatui [`Terminal`].
@@ -406,6 +453,7 @@ pub fn restore_terminal_best_effort() {
         let _ = disable_raw_mode();
         let mut stdout = io::stdout();
         if disable_mouse {
+            let _ = stdout.write_all(OSC22_RESET);
             let _ = execute!(
                 stdout,
                 DisableMouseCapture,

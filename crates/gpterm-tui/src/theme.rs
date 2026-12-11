@@ -134,6 +134,19 @@ impl TuiTheme {
         Style::new().fg(Color::Gray)
     }
 
+    /// Style for mouse-hovered clickable items (tabs, sub-tabs, visual controls, footer buttons).
+    pub fn hover_item(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new()
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::REVERSED),
+            _ => Style::new()
+                .bg(self.rgb(RgbColor::new(52, 58, 72)))
+                .fg(self.rgb(RgbColor::WHITE))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
+
     /// Style for active sub-tabs (e.g., Standings sub-tabs).
     pub fn active_sub_tab(self) -> Style {
         match self.mode {
