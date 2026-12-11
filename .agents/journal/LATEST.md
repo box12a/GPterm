@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#028] Eliminate full-screen clears via pure incremental dirty-flag rendering, DEC Mode 2026 atomic diffs, and cache-coalesced transitions
+
+- **Timestamp (UTC)**: 2026-12-11T19:42:23Z
+- **Agent**: `Antigravity`
+- **Branch**: `perf/tui-incremental-dirty-redraw`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#028`
+
+### Summary
+Removed legacy full-screen `\x1b[2J` clears across tabs, sub-tabs, seasons, categories, popups (`?`, `z`, `D`), locale switches, async fetches, Live auto-refresh, and image decoding (reserving clears strictly for `Ctrl+L` and native Kitty/Sixel/iTerm2 overlays); kept previous rows visible during season fetches (clearing only on errors); converted `run_tui` to an event-driven dirty-flag loop with `Event::Resize` support, 1 Hz Live countdown ticks, and 12ms disk-cache coalescing; wrapped all `FlagSafeBackend::draw` diffs in DEC Mode 2026.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{app.rs,terminal.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (67 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#027] Keep dual-color 2×4 Braille rider/team photos alongside `o` OS HD viewer, enforce default local Git author identity, and transfer commit history to `box12a`
 
 - **Timestamp (UTC)**: 2026-12-11T19:24:12Z
@@ -204,28 +226,6 @@ Fixed Calendar/tab category cycling staying stuck on `MotoGP™` after switching
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (52 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#018] Group non-classified riders (DNF/NC/DNS/DSQ) with dimmed rows and headers, and align Live banner in two exact columns
-
-- **Timestamp (UTC)**: 2026-12-02T16:24:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-nonclassified-groups-and-banner-align`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#018`
-
-### Summary
-Added `NonClassifiedGroup` (`DNF`, `NC`, `DNS`, `DSQ`) + `GroupedRiderIndices` separating non-classified riders in both Session Classifications and Live Timing with a blank spacer row, localized EN/FR section headers, `Modifier::DIM` styling (keeping official racing number badges), and exact logical-to-visual `TableState` selection mapping; aligned the Live banner into two exact columns (`FINISHED`/`LIVE` with `Next Event`/`Next Session`, and both event descriptions starting at the exact same column).
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,lib.rs}`, `crates/gpterm-tui/src/{theme.rs,views/{mod,calendar,live}.rs}`, tests
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (51 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

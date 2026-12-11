@@ -525,8 +525,9 @@ fn uses_ascii_iso_tags_sets_needs_clear_and_renders_empty_calendar_hint() {
             .any(|c| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c))
     );
 
+    let _ = app.take_needs_redraw();
     app.apply_command(TuiCommand::ToggleLocale);
-    assert!(app.take_needs_clear());
+    assert!(app.take_needs_redraw());
     assert!(!app.take_needs_clear());
     let empty_fr = render_to_string(&mut app, 120, 28);
     assert!(empty_fr.contains("Aucun Grand Prix publié"));
@@ -1285,9 +1286,93 @@ fn scrolls_smoothly_without_full_screen_clear_and_supports_ctrl_l_manual_redraw(
     assert!(!app.apply_command(TuiCommand::ForceRedraw));
     assert!(app.take_needs_clear());
 
-    // Toggling Developer Mode (`D`) also requests a clean layout redraw
+    // Toggling Developer Mode (`D`) on text terminals stays incremental (no full-screen clear)
+    // while marking the UI dirty for redraw
+    let _ = app.take_needs_redraw();
     assert!(!app.apply_command(TuiCommand::ToggleDevMode));
     assert!(app.dev_mode);
+    assert!(app.take_needs_redraw());
+    assert!(!app.take_needs_clear());
+}
+
+#[test]
+fn updates_incrementally_without_full_clear_across_tabs_popups_seasons_and_dirty_flag() {
+    use chrono::TimeZone;
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.live = Some(sample_live_snapshot());
+    app.live_table.select(Some(0));
+    app.seasons = vec![
+        Season {
+            id: gpterm_api::SeasonUuid::new("s-2026"),
+            year: SeasonYear::new(2026),
+            is_current: true,
+        },
+        Season {
+            id: gpterm_api::SeasonUuid::new("s-2025"),
+            year: SeasonYear::new(2025),
+            is_current: false,
+        },
+    ];
+    app.calendar_events = vec![sample_event_detail_2027().event];
+    app.calendar_table.select(Some(0));
+
+    // First frame starts dirty, then clears cleanly
+    assert!(app.take_needs_redraw());
+    assert!(!app.take_needs_redraw());
+
+    // No-op navigation at row 0 must NOT mark the frame dirty
+    assert!(!app.apply_command(TuiCommand::MoveUp));
+    assert!(!app.take_needs_redraw());
+
+    // All normal UI transitions on text-only terminals stay strictly incremental (zero `\x1b[2J`)
+    for cmd in [
+        TuiCommand::ToggleHelp,
+        TuiCommand::ToggleHelp,
+        TuiCommand::ToggleDevMode,
+        TuiCommand::ToggleDevMode,
+        TuiCommand::ToggleLocale,
+        TuiCommand::SelectTab(Tab::Calendar),
+        TuiCommand::PrevSeason,
+        TuiCommand::ToggleTests,
+        TuiCommand::SelectTab(Tab::Standings),
+        TuiCommand::NextSubTab,
+    ] {
+        let _ = app.apply_command(cmd);
+        assert!(
+            app.take_needs_redraw(),
+            "expected dirty flag on command {cmd:?}"
+        );
+        assert!(
+            !app.take_needs_clear(),
+            "unexpected full-screen clear on text terminal for {cmd:?}"
+        );
+    }
+
+    // Previous calendar rows stay visible while fetching the next season (no blank flash)
+    assert!(!app.calendar_events.is_empty());
+
+    // Countdown ticks strictly once per second on Live, never on non-Live tabs
+    app.now_override = Some(
+        Utc.with_ymd_and_hms(2026, 12, 2, 10, 0, 5)
+            .single()
+            .expect("utc"),
+    );
+    assert_eq!(app.next_countdown_second(0), None);
+    let _ = app.apply_command(TuiCommand::SelectTab(Tab::Live));
+    let t1 = app.next_countdown_second(0).expect("live countdown tick");
+    assert_eq!(app.next_countdown_second(t1), None);
+
+    // Native HD graphics terminals (`use_braille_circuits = false`) still clear overlays cleanly
+    // when toggling popups or switching tabs so Sixel/Kitty/iTerm2 bitmaps never linger
+    app.use_braille_circuits = false;
+    let _ = app.apply_command(TuiCommand::ToggleHelp);
+    assert!(app.take_needs_clear());
+    let _ = app.apply_command(TuiCommand::ToggleHelp);
     assert!(app.take_needs_clear());
 }
 

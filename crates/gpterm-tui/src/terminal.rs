@@ -227,11 +227,13 @@ impl<W: Write> Backend for FlagSafeBackend<W> {
             self.apply_update(usize::from(x), usize::from(y), cell.clone());
         }
 
+        queue!(self.inner, BeginSynchronizedUpdate)?;
         if dirty_flag_rows.is_empty() {
-            return self.inner.draw(updates.iter().map(|(x, y, c)| (*x, *y, c)));
+            let res = self.inner.draw(updates.iter().map(|(x, y, c)| (*x, *y, c)));
+            let _ = queue!(self.inner, EndSynchronizedUpdate);
+            return res;
         }
 
-        queue!(self.inner, BeginSynchronizedUpdate)?;
         for &y in &dirty_flag_rows {
             queue!(
                 self.inner,
@@ -254,9 +256,9 @@ impl<W: Write> Backend for FlagSafeBackend<W> {
             .iter()
             .filter(|(_, y, _)| !dirty_flag_rows.contains(y))
             .map(|(x, y, c)| (*x, *y, c));
-        self.inner.draw(clean_updates)?;
-        queue!(self.inner, EndSynchronizedUpdate)?;
-        Ok(())
+        let res = self.inner.draw(clean_updates);
+        let _ = queue!(self.inner, EndSynchronizedUpdate);
+        res
     }
 
     fn append_lines(&mut self, n: u16) -> io::Result<()> {
