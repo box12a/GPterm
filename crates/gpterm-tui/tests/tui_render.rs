@@ -1392,12 +1392,234 @@ fn renders_dev_console_slim_left_right_scrollbars_and_ascii_details_tags() {
     assert!(!screen.contains('▲'));
     assert!(!screen.contains('▼'));
 
-    // Scroll Details & Visuals to reveal starting grid and verify fixed-width `[ES]` ASCII tags
+    // Scroll Details & Visuals to reveal starting grid and verify emoji flags are restored
+    // (protected against ghost letters by FlagSafeBackend) while `--ascii-flags` uses `[ES]`.
     for _ in 0..4 {
         let _ = app.apply_command(TuiCommand::ScrollDetailsDown);
     }
     let scrolled = render_to_string(&mut app, 128, 34);
-    assert!(scrolled.contains("[ES] Grid Rider 01"));
+    assert!(scrolled.contains("🇪🇸") && scrolled.contains("Grid Rider 01"));
+    app.emoji_flags = false;
+    let scrolled_ascii = render_to_string(&mut app, 128, 34);
+    assert!(scrolled_ascii.contains("[ES] Grid Rider 01"));
+}
+
+#[test]
+fn flag_safe_backend_wipes_only_dirty_flag_rows_without_full_screen_clear() {
+    use std::io::{self, Write};
+    use std::sync::{Arc, Mutex};
+
+    use gpterm_tui::FlagSafeBackend;
+    use ratatui::layout::Size;
+    use ratatui::text::Line;
+    use ratatui::widgets::Paragraph;
+
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("buf lock").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let sink = SharedBuf::default();
+    let backend = FlagSafeBackend::with_fixed_size(sink.clone(), Size::new(40, 4));
+    let mut terminal = Terminal::new(backend).expect("terminal");
+
+    // Frame 1: draw a table with flag emojis on rows 1 and 2
+    terminal
+        .draw(|f| {
+            let lines = vec![
+                Line::from("HEADER"),
+                Line::from("│ 🇪🇸 Rider One          │"),
+                Line::from("│ 🇫🇷 Rider Two          │"),
+                Line::from("FOOTER"),
+            ];
+            f.render_widget(Paragraph::new(lines), f.area());
+        })
+        .expect("frame 1");
+    sink.0.lock().expect("buf").clear();
+
+    // Frame 2: blank separator row moves onto row 1 (which previously held `🇪🇸`)
+    terminal
+        .draw(|f| {
+            let lines = vec![
+                Line::from("HEADER"),
+                Line::from("│                       │"),
+                Line::from("│ 🇫🇷 Rider Two          │"),
+                Line::from("FOOTER"),
+            ];
+            f.render_widget(Paragraph::new(lines), f.area());
+        })
+        .expect("frame 2");
+    let frame2 = String::from_utf8(sink.0.lock().expect("buf").clone()).expect("utf8 ansi");
+    // Must wipe ONLY the dirty flag row with `\x1b[2K` inside DEC Mode 2026, NEVER full `\x1b[2J`
+    assert!(
+        frame2.contains("\x1b[2K"),
+        "expected line clear on dirty flag row"
+    );
+    assert!(frame2.contains("\x1b[?2026h"));
+    assert!(frame2.contains("\x1b[?2026l"));
+    assert!(
+        !frame2.contains("\x1b[2J"),
+        "scroll must never issue a full-screen clear"
+    );
+    // Preserved border on row 1 must be replayed intact
+    assert!(frame2.contains('│'));
+
+    sink.0.lock().expect("buf").clear();
+
+    // Frame 3: updating a non-flag row (`HEADER` -> `HDR-02`) stays pure incremental (no `\x1b[2K`)
+    terminal
+        .draw(|f| {
+            let lines = vec![
+                Line::from("HDR-02"),
+                Line::from("│                       │"),
+                Line::from("│ 🇫🇷 Rider Two          │"),
+                Line::from("FOOTER"),
+            ];
+            f.render_widget(Paragraph::new(lines), f.area());
+        })
+        .expect("frame 3");
+    let frame3 = String::from_utf8(sink.0.lock().expect("buf").clone()).expect("utf8 ansi");
+    assert!(
+        !frame3.contains("\x1b[2K"),
+        "non-flag row updates must not emit line clears"
+    );
+    assert!(!frame3.contains("\x1b[2J"));
+    assert!(frame3.contains("HDR-02"));
+}
+
+#[test]
+fn renders_quadrant_photos_with_head_crop_and_fullscreen_zoom_for_riders_and_teams() {
+    use gpterm_tui::{ColorMode, PhotoCrop, TuiTheme, render_quadrant_image};
+    use image::{DynamicImage, Rgb, RgbImage};
+    use ratatui::layout::Rect;
+    use ratatui::style::Color;
+
+    // Build a vertical portrait (80×140): dark matte margins, bright red upper head/helmet,
+    // vivid blue lower torso/suit.
+    let mut portrait = RgbImage::from_pixel(80, 140, Rgb([24, 26, 32]));
+    for y in 12..66 {
+        for x in 20..60 {
+            portrait.put_pixel(x, y, Rgb([225, 30, 30]));
+        }
+    }
+    for y in 90..136 {
+        for x in 14..66 {
+            portrait.put_pixel(x, y, Rgb([20, 70, 220]));
+        }
+    }
+    let portrait_img = DynamicImage::ImageRgb8(portrait);
+    let theme = TuiTheme::new(ColorMode::TrueColor);
+
+    let has_color = |lines: &[ratatui::text::Line<'_>], pred: fn(u8, u8, u8) -> bool| {
+        lines.iter().any(|l| {
+            l.spans.iter().any(|s| {
+                matches!(s.style.fg, Some(Color::Rgb(r, g, b)) if pred(r, g, b))
+                    || matches!(s.style.bg, Some(Color::Rgb(r, g, b)) if pred(r, g, b))
+            })
+        })
+    };
+    let is_red = |r: u8, g: u8, _: u8| r > 160 && g < 80;
+    let is_blue = |r: u8, _: u8, b: u8| b > 160 && r < 80;
+
+    // HeadAndShoulders crop must focus on the red upper region (excluding the lower blue suit)
+    let cropped = render_quadrant_image(
+        &portrait_img,
+        Rect::new(0, 0, 24, 10),
+        theme,
+        PhotoCrop::HeadAndShoulders,
+    );
+    assert!(
+        has_color(&cropped, is_red),
+        "head crop must show upper region"
+    );
+    assert!(!has_color(&cropped, is_blue), "head crop omits lower torso");
+
+    // Full crop includes both red top and blue bottom (used in `z` fullscreen zoom)
+    let full = render_quadrant_image(
+        &portrait_img,
+        Rect::new(0, 0, 24, 14),
+        theme,
+        PhotoCrop::Full,
+    );
+    assert!(
+        has_color(&full, is_blue),
+        "full crop preserves full portrait"
+    );
+}
+
+#[test]
+fn zooms_rider_portrait_and_team_photo_fullscreen() {
+    use gpterm_core::domain::{RiderProfile, TeamProfile};
+    use image::{DynamicImage, Rgb, RgbImage};
+
+    let portrait_img = DynamicImage::ImageRgb8(RgbImage::from_pixel(80, 120, Rgb([210, 40, 40])));
+
+    // Wire into Tab::Riders and verify `(z) Zoom` hint + fullscreen photo zoom popup
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        show_images: true,
+        initial_route: Route::Riders {
+            season: Some(SeasonYear::new(2025)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.use_braille_circuits = true;
+    let rider_url = "https://resources.motogp.pulselive.com/riders/93.png".to_owned();
+    app.raw_images
+        .insert(rider_url.clone(), portrait_img.clone());
+    app.riders = vec![RiderProfile {
+        id: Some(gpterm_api::RiderUuid::new("r-93")),
+        full_name: "Marc Marquez".to_owned(),
+        number: Some(93),
+        country_iso: Some("ES".to_owned()),
+        flag_emoji: Some("🇪🇸".to_owned()),
+        flag_url: None,
+        team_name: Some("Ducati Lenovo Team".to_owned()),
+        constructor_name: Some("Ducati".to_owned()),
+        category_name: Some("MotoGP™".to_owned()),
+        portrait_url: Some(rider_url),
+        color: None,
+    }];
+    app.riders_table.select(Some(0));
+
+    let riders_screen = render_to_string(&mut app, 128, 30);
+    assert!(riders_screen.contains("(z) Zoom"));
+    assert!(app.has_zoomable_circuit());
+
+    let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
+    assert!(app.show_circuit_zoom);
+    let zoom_screen = render_to_string(&mut app, 128, 30);
+    assert!(zoom_screen.contains("Marc Marquez — Fullscreen View (z / Esc to close)"));
+    assert!(zoom_screen.contains("Ducati Lenovo Team • Ducati"));
+
+    // Also verify Tab::Teams supports `z` fullscreen zoom
+    let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
+    app.active_tab = Tab::Teams;
+    let team_url = "https://resources.motogp.pulselive.com/teams/ducati.png".to_owned();
+    app.raw_images.insert(team_url.clone(), portrait_img);
+    app.teams = vec![TeamProfile {
+        id: Some(gpterm_api::TeamUuid::new("t-duc")),
+        name: "Ducati Lenovo Team".to_owned(),
+        constructor_name: Some("Ducati".to_owned()),
+        team_type: Some("Factory".to_owned()),
+        picture_url: Some(team_url),
+        color: None,
+        rider_names: vec!["Marc Marquez".to_owned()],
+    }];
+    app.teams_table.select(Some(0));
+    assert!(app.has_zoomable_circuit());
+    let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
+    let team_zoom_screen = render_to_string(&mut app, 128, 30);
+    assert!(team_zoom_screen.contains("Ducati Lenovo Team — Fullscreen View (z / Esc to close)"));
 }
 
 #[test]

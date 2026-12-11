@@ -240,6 +240,10 @@ pub enum TextKey {
     LabelCategories,
     /// Title for the zoomed circuit map popup (`z`).
     CircuitZoomTitle,
+    /// Title for the zoomed photo popup (`z`) on Riders / Teams tabs.
+    PhotoZoomTitle,
+    /// Compact hint below zoomable photos (`(z) Zoom`).
+    HintZoom,
     /// Compact circuit legend: Start/Finish & Sectors.
     LegendFinishSectors,
     /// Compact circuit legend: Speed Trap.
@@ -516,6 +520,10 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::LabelCategories) => "Catégories",
         (Locale::En, TextKey::CircuitZoomTitle) => "Circuit Map (z / Esc to close)",
         (Locale::Fr, TextKey::CircuitZoomTitle) => "Plan du Circuit (z / Échap pour fermer)",
+        (Locale::En, TextKey::PhotoZoomTitle) => "Fullscreen View (z / Esc to close)",
+        (Locale::Fr, TextKey::PhotoZoomTitle) => "Vue Agrandie (z / Échap pour fermer)",
+        (Locale::En, TextKey::HintZoom) => "(z) Zoom",
+        (Locale::Fr, TextKey::HintZoom) => "(z) Agrandir",
         (Locale::En, TextKey::LegendFinishSectors) => "FL/I1-I3",
         (Locale::Fr, TextKey::LegendFinishSectors) => "FL/I1-I3",
         (Locale::En, TextKey::LegendSpeedTrap) => "Speed Trap",

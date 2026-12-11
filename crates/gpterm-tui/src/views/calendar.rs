@@ -178,7 +178,11 @@ fn render_calendar_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiAp
     let theme = app.theme;
     let idx = app.calendar_table.selected().unwrap_or(0);
     let lines = if let Some(ev) = app.calendar_events.get(idx) {
-        let tag = format_country_prefix(false, ev.flag_emoji.as_deref(), ev.country_iso.as_deref());
+        let tag = format_country_prefix(
+            app.emoji_flags,
+            ev.flag_emoji.as_deref(),
+            ev.country_iso.as_deref(),
+        );
         let mut detail_lines = vec![
             Line::from(Span::styled(
                 format!("{tag}{}", ev.name),
@@ -560,7 +564,11 @@ fn append_full_starting_grid(
 
     let name_max_w = panel_area.width.saturating_sub(6);
     for g in &detail.starting_grid {
-        let tag = format_country_prefix(false, g.flag_emoji.as_deref(), g.country_iso.as_deref());
+        let tag = format_country_prefix(
+            app.emoji_flags,
+            g.flag_emoji.as_deref(),
+            g.country_iso.as_deref(),
+        );
         let label = truncate_with_ellipsis(&format!("{tag}{}", g.rider_name), name_max_w);
         lines.push(Line::from(vec![
             Span::styled(format!(" {:>2}. ", g.position), theme.muted()),
@@ -947,7 +955,11 @@ fn render_session_side_panel(
             format!(" #{} ", r.rider_number.unwrap_or(0)),
             theme.official_badge(r.color),
         );
-        let tag = format_country_prefix(false, r.flag_emoji.as_deref(), r.country_iso.as_deref());
+        let tag = format_country_prefix(
+            app.emoji_flags,
+            r.flag_emoji.as_deref(),
+            r.country_iso.as_deref(),
+        );
         lines.push(Line::from(vec![
             badge,
             Span::raw(format!(" {tag}{}", r.rider_name)),

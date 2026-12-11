@@ -607,3 +607,302 @@ fn sample_max_contrast_pixel(
 fn color_distance(a: [u8; 3], b: [u8; 3]) -> u32 {
     u32::from(a[0].abs_diff(b[0])) + u32::from(a[1].abs_diff(b[1])) + u32::from(a[2].abs_diff(b[2]))
 }
+
+/// Framing preset applied when rendering photographic terminal images (portraits vs team bikes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhotoCrop {
+    /// Render the full image preserving its natural aspect ratio.
+    Full,
+    /// Focus on the upper head-and-shoulders framing (~58% height) for vertical rider portraits.
+    HeadAndShoulders,
+}
+
+/// Renders a photographic image (rider portrait or team photo) into solid two-color Unicode
+/// Quadrant Blocks (`2×2` subpixels per terminal cell = 2× sharper horizontally than Halfblocks
+/// with zero dotted screen-door gaps), preserving true visual aspect ratio (`1:2` terminal cell
+/// geometry) and picking the minimum-L2-error 2-color partition for every cell.
+pub fn render_quadrant_image(
+    img: &DynamicImage,
+    area: Rect,
+    theme: TuiTheme,
+    crop: PhotoCrop,
+) -> Vec<Line<'static>> {
+    if area.width == 0 || area.height == 0 {
+        return Vec::new();
+    }
+
+    let rgb = img.to_rgb8();
+    let (src_w, src_h) = rgb.dimensions();
+    if src_w == 0 || src_h == 0 {
+        return Vec::new();
+    }
+
+    let matte = detect_corner_matte(&rgb);
+    let is_normalized_dark_matte = color_distance(matte, DARK_MATTE) <= 12;
+    let (roi_x, roi_y, roi_w, roi_h) = compute_photo_roi(&rgb, matte, crop);
+
+    let total_sub_w = u32::from(area.width) * 2;
+    let total_sub_h = u32::from(area.height) * 2;
+    // Account for terminal cell ~1:2 aspect ratio: 1 vertical quadrant subpixel is ~2× taller
+    // than 1 horizontal quadrant subpixel.
+    let scale = (f64::from(total_sub_w) / f64::from(roi_w))
+        .min((f64::from(total_sub_h) * 2.0) / f64::from(roi_h));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let draw_w = ((f64::from(roi_w) * scale).round() as u32).clamp(1, total_sub_w);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let draw_h = (((f64::from(roi_h) * scale) / 2.0).round() as u32).clamp(1, total_sub_h);
+    let off_x = (total_sub_w - draw_w) / 2;
+    let off_y = (total_sub_h - draw_h) / 2;
+
+    let fit = QuadrantFit {
+        roi_x,
+        roi_y,
+        roi_w,
+        roi_h,
+        draw_w,
+        draw_h,
+        off_x,
+        off_y,
+        matte,
+        is_normalized_dark_matte,
+    };
+
+    let mut lines = Vec::with_capacity(usize::from(area.height));
+    for cell_y in 0..u32::from(area.height) {
+        let mut spans = Vec::with_capacity(usize::from(area.width));
+        for cell_x in 0..u32::from(area.width) {
+            let (ch, style) = sample_quadrant_cell(&rgb, cell_x, cell_y, fit, theme);
+            spans.push(Span::styled(ch.to_string(), style));
+        }
+        lines.push(Line::from(spans));
+    }
+    lines
+}
+
+#[derive(Clone, Copy)]
+struct QuadrantFit {
+    roi_x: u32,
+    roi_y: u32,
+    roi_w: u32,
+    roi_h: u32,
+    draw_w: u32,
+    draw_h: u32,
+    off_x: u32,
+    off_y: u32,
+    matte: [u8; 3],
+    is_normalized_dark_matte: bool,
+}
+
+fn compute_photo_roi(rgb: &RgbImage, matte: [u8; 3], crop: PhotoCrop) -> (u32, u32, u32, u32) {
+    let (src_w, src_h) = rgb.dimensions();
+    if crop != PhotoCrop::HeadAndShoulders || src_h.saturating_mul(10) <= src_w.saturating_mul(9) {
+        return (0, 0, src_w, src_h);
+    }
+
+    let roi_h = (src_h.saturating_mul(58) / 100).max(1).min(src_h);
+    let mut min_x = src_w;
+    let mut max_x = 0_u32;
+    let step_x = (src_w / 160).max(1);
+    let step_y = (roi_h / 120).max(1);
+
+    let mut y = 0;
+    while y < roi_h {
+        let mut x = 0;
+        while x < src_w {
+            let p = rgb.get_pixel(x, y);
+            if color_distance([p[0], p[1], p[2]], matte) >= 20 {
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+            }
+            x += step_x;
+        }
+        y += step_y;
+    }
+
+    if min_x < max_x {
+        let span = max_x - min_x + 1;
+        let pad = (span / 14).max(2);
+        let x0 = min_x.saturating_sub(pad);
+        let x1 = max_x.saturating_add(pad).min(src_w.saturating_sub(1));
+        (x0, 0, (x1 - x0 + 1).max(1), roi_h)
+    } else {
+        (0, 0, src_w, roi_h)
+    }
+}
+
+fn sample_quadrant_cell(
+    rgb: &RgbImage,
+    cell_x: u32,
+    cell_y: u32,
+    fit: QuadrantFit,
+    theme: TuiTheme,
+) -> (char, Style) {
+    let coords = [(0_u32, 0_u32), (1, 0), (0, 1), (1, 1)];
+    let mut samples = [None; 4];
+    let mut any_in_bounds = false;
+    for (idx, (dx, dy)) in coords.into_iter().enumerate() {
+        let sx = cell_x * 2 + dx;
+        let sy = cell_y * 2 + dy;
+        if sx >= fit.off_x
+            && sx < fit.off_x + fit.draw_w
+            && sy >= fit.off_y
+            && sy < fit.off_y + fit.draw_h
+        {
+            any_in_bounds = true;
+            samples[idx] = Some(sample_average_rgb(rgb, sx - fit.off_x, sy - fit.off_y, fit));
+        }
+    }
+
+    if !any_in_bounds {
+        return (' ', Style::new().bg(Color::Reset));
+    }
+
+    let pixels = samples.map(|s| s.unwrap_or(fit.matte));
+    if fit.is_normalized_dark_matte && pixels.iter().all(|&px| color_distance(px, fit.matte) <= 10)
+    {
+        return (' ', Style::new().bg(Color::Reset));
+    }
+
+    let (ch, fg_rgb, bg_rgb) = best_quadrant_partition(pixels);
+    let fg = theme.rgb(gpterm_core::RgbColor::new(fg_rgb[0], fg_rgb[1], fg_rgb[2]));
+    let bg = theme.rgb(gpterm_core::RgbColor::new(bg_rgb[0], bg_rgb[1], bg_rgb[2]));
+    if fg == Color::Reset && bg == Color::Reset {
+        // Monochrome `--no-color` fallback: map luminance to Unicode shade characters.
+        let avg_lum: u32 = pixels
+            .iter()
+            .map(|p| (u32::from(p[0]) * 54 + u32::from(p[1]) * 183 + u32::from(p[2]) * 19) >> 8)
+            .sum::<u32>()
+            / 4;
+        let shade = match avg_lum {
+            0..=40 => ' ',
+            41..=95 => '░',
+            96..=155 => '▒',
+            156..=210 => '▓',
+            _ => '█',
+        };
+        return (shade, Style::new().bg(Color::Reset));
+    }
+    if ch == ' ' {
+        (' ', Style::new().bg(bg))
+    } else {
+        (ch, Style::new().fg(fg).bg(bg))
+    }
+}
+
+fn sample_average_rgb(rgb: &RgbImage, sub_x: u32, sub_y: u32, fit: QuadrantFit) -> [u8; 3] {
+    let x0 = fit.roi_x + (sub_x * fit.roi_w) / fit.draw_w;
+    let y0 = fit.roi_y + (sub_y * fit.roi_h) / fit.draw_h;
+    let x1 = (fit.roi_x + ((sub_x + 1) * fit.roi_w) / fit.draw_w)
+        .max(x0 + 1)
+        .min(fit.roi_x + fit.roi_w);
+    let y1 = (fit.roi_y + ((sub_y + 1) * fit.roi_h) / fit.draw_h)
+        .max(y0 + 1)
+        .min(fit.roi_y + fit.roi_h);
+
+    let step_x = ((x1 - x0) / 4).max(1);
+    let step_y = ((y1 - y0) / 4).max(1);
+    let mut sum_r = 0_u32;
+    let mut sum_g = 0_u32;
+    let mut sum_b = 0_u32;
+    let mut count = 0_u32;
+
+    let mut y = y0;
+    while y < y1 {
+        let mut x = x0;
+        while x < x1 {
+            let p = rgb.get_pixel(x, y);
+            sum_r += u32::from(p[0]);
+            sum_g += u32::from(p[1]);
+            sum_b += u32::from(p[2]);
+            count += 1;
+            x += step_x;
+        }
+        y += step_y;
+    }
+
+    let denom = count.max(1);
+    [
+        u8::try_from(sum_r / denom).unwrap_or(0),
+        u8::try_from(sum_g / denom).unwrap_or(0),
+        u8::try_from(sum_b / denom).unwrap_or(0),
+    ]
+}
+
+fn best_quadrant_partition(pixels: [[u8; 3]; 4]) -> (char, [u8; 3], [u8; 3]) {
+    // All 8 unique 2-color partitions of a 2×2 pixel block (bit 0=TL, 1=TR, 2=BL, 3=BR).
+    const PATTERNS: [(u8, char); 8] = [
+        (0b0000, ' '),
+        (0b0001, '▘'),
+        (0b0010, '▝'),
+        (0b0100, '▖'),
+        (0b1000, '▗'),
+        (0b0011, '▀'),
+        (0b0101, '▌'),
+        (0b1001, '▚'),
+    ];
+
+    let mut best_char = ' ';
+    let mut best_foreground = [0_u8; 3];
+    let mut best_background = [0_u8; 3];
+    let mut best_err = u64::MAX;
+
+    for (mask, ch) in PATTERNS {
+        let (fg_rgb, bg_rgb, err) = evaluate_quadrant_pattern(pixels, mask);
+        if err < best_err {
+            best_err = err;
+            best_char = ch;
+            best_foreground = fg_rgb;
+            best_background = bg_rgb;
+        }
+    }
+
+    (best_char, best_foreground, best_background)
+}
+
+fn evaluate_quadrant_pattern(pixels: [[u8; 3]; 4], mask: u8) -> ([u8; 3], [u8; 3], u64) {
+    let mut fg_sum = [0_u32; 3];
+    let mut bg_sum = [0_u32; 3];
+    let mut fg_n = 0_u32;
+    let mut bg_n = 0_u32;
+
+    for (i, px) in pixels.iter().enumerate() {
+        let in_fg = (mask & (1 << i)) != 0;
+        if in_fg {
+            fg_sum[0] += u32::from(px[0]);
+            fg_sum[1] += u32::from(px[1]);
+            fg_sum[2] += u32::from(px[2]);
+            fg_n += 1;
+        } else {
+            bg_sum[0] += u32::from(px[0]);
+            bg_sum[1] += u32::from(px[1]);
+            bg_sum[2] += u32::from(px[2]);
+            bg_n += 1;
+        }
+    }
+
+    let fg_mean = [
+        u8::try_from(fg_sum[0].checked_div(fg_n).unwrap_or(0)).unwrap_or(0),
+        u8::try_from(fg_sum[1].checked_div(fg_n).unwrap_or(0)).unwrap_or(0),
+        u8::try_from(fg_sum[2].checked_div(fg_n).unwrap_or(0)).unwrap_or(0),
+    ];
+    let bg_mean = [
+        u8::try_from(bg_sum[0].checked_div(bg_n).unwrap_or(u32::from(fg_mean[0]))).unwrap_or(0),
+        u8::try_from(bg_sum[1].checked_div(bg_n).unwrap_or(u32::from(fg_mean[1]))).unwrap_or(0),
+        u8::try_from(bg_sum[2].checked_div(bg_n).unwrap_or(u32::from(fg_mean[2]))).unwrap_or(0),
+    ];
+
+    let mut err = 0_u64;
+    for (i, px) in pixels.iter().enumerate() {
+        let target = if (mask & (1 << i)) != 0 {
+            fg_mean
+        } else {
+            bg_mean
+        };
+        let dr = u64::from(px[0].abs_diff(target[0]));
+        let dg = u64::from(px[1].abs_diff(target[1]));
+        let db = u64::from(px[2].abs_diff(target[2]));
+        err += dr * dr + dg * dg + db * db;
+    }
+
+    (fg_mean, bg_mean, err)
+}

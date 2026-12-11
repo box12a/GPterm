@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#023] Add surgical `FlagSafeBackend` line-clearing (restoring emoji flags everywhere) and 2×2 Quadrant photo rendering with rider head crop and `z` fullscreen zoom
+
+- **Timestamp (UTC)**: 2026-12-11T13:32:12Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-flag-safe-lines-and-quadrant-photos`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#023`
+
+### Summary
+Implemented `FlagSafeBackend` wrapping `CrosstermBackend` with a shadow screen grid to atomically wipe (`\x1b[2K` inside DEC Mode 2026) and repaint only dirty rows that had/have Regional Indicator flag emojis—eliminating ghost letters on scrolled blank separator rows (e.g., before `NC`) with zero full-screen flash while restoring emoji flags in `Details & Visuals`; added optimal 2×2 solid Quadrant Block rendering (`render_quadrant_image`) with head-and-shoulders framing (`PhotoCrop::HeadAndShoulders`) for rider portraits and generalized `z` fullscreen zoom (`ZoomTarget::Photo`) to Riders and Teams.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/i18n/mod.rs`, `crates/gpterm-tui/src/{terminal,images,app,lib}.rs`, `crates/gpterm-tui/src/views/{mod,circuit_zoom,calendar,live,riders,standings,teams,help}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (60 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#022] Eliminate scroll screen flash, add slim left/right border scrollbars, and add Developer Mode (`D` / `--dev`) request tracing
 
 - **Timestamp (UTC)**: 2026-12-11T13:12:34Z
@@ -204,28 +226,6 @@ Aligned `Next Event:` with `FINISHED` in Live banner; added country flag, circui
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (44 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#013] Lock Live tab, add smart Standby polling, Next countdown, Live weather, contextual footer, emoji flags toggle, and HTTP 424 standings handling
-
-- **Timestamp (UTC)**: 2026-12-02T11:58:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-smart-live-and-ux-polish`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#013`
-
-### Summary
-Locked Live tab season/category with contextual per-tab footer (`[ Prev Season  ] Next Season`), added smart Standby live polling (active only during live sessions or T-2 min window), cross-category Next session/event + ticking countdown (`format_countdown` omitting leading zero units), best-effort Live `TrackWeather` enrichment, default emoji flags + `--ascii-flags`, cleared stale standings on sub-tab/error transitions, handled HTTP `424` gracefully as empty standings, and simplified derived standings note.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{config/mod.rs,domain/mod.rs,i18n/mod.rs,lib.rs,service.rs}`, `crates/gpterm-tui/{Cargo.toml,src/app.rs,src/views/{mod,live,standings,calendar,riders,help}.rs}`, `crates/gpterm/src/{cli,runner}.rs`, tests, `docs/tui-guide.md`, `.agents/context/api-reference.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (43 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

@@ -22,7 +22,7 @@ use ratatui::widgets::{
 use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{CalendarDrill, Tab, TuiApp};
-use crate::images::render_braille_circuit;
+use crate::images::{PhotoCrop, render_braille_circuit, render_quadrant_image};
 
 /// Minimum terminal width required to show the adaptive right-hand detail/visual/weather panel.
 pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
@@ -248,10 +248,10 @@ pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
             "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  Échap Retour  z Circuit  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
         }
         (Locale::En, Tab::Riders | Tab::Teams, _) => {
-            "1-5/Tab Tabs  ↑↓/jk Nav  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+            "1-5/Tab Tabs  ↑↓/jk Nav  z Zoom  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
         }
         (Locale::Fr, Tab::Riders | Tab::Teams, _) => {
-            "1-5/Tab Onglets  ↑↓/jk Nav  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+            "1-5/Tab Onglets  ↑↓/jk Nav  z Zoom  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
         }
     }
 }
@@ -444,6 +444,53 @@ pub fn render_image_box(
         .style(theme.base())
         .wrap(Wrap { trim: true });
     frame.render_widget(placeholder, area);
+}
+
+/// Renders a photographic visual asset (rider portrait or team picture) using solid 2×2 Unicode
+/// Quadrant Blocks when operating in Halfblocks fallback mode, or native HD `ratatui-image` pixels
+/// on Kitty/Sixel/iTerm2, with an optional compact `(z) Zoom` caption row below.
+pub fn render_photo_box(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    url: Option<&str>,
+    fallback_caption: &str,
+    crop: PhotoCrop,
+    show_zoom_hint: bool,
+) {
+    if area.height < 3 || area.width < 6 {
+        return;
+    }
+
+    let (img_area, hint_area) = if show_zoom_hint && area.height >= 4 && url.is_some() {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(3), Constraint::Length(1)])
+            .split(area);
+        (chunks[0], Some(chunks[1]))
+    } else {
+        (area, None)
+    };
+
+    if app.show_images
+        && app.use_braille_circuits
+        && let Some(asset_url) = url
+        && let Some(raw_img) = app.raw_images.get(asset_url)
+    {
+        let lines = render_quadrant_image(raw_img, img_area, app.theme, crop);
+        frame.render_widget(Paragraph::new(lines).style(app.theme.base()), img_area);
+    } else {
+        render_image_box(frame, img_area, app, url, fallback_caption);
+    }
+
+    if let Some(hint_rect) = hint_area {
+        let hint = Paragraph::new(Line::from(Span::styled(
+            format!(" {}", app.locale.t(TextKey::HintZoom)),
+            app.theme.muted(),
+        )))
+        .style(app.theme.base());
+        frame.render_widget(hint, hint_rect);
+    }
 }
 
 /// Renders a circuit layout using high-resolution colored Unicode Braille (`2×4` subpixels/cell)

@@ -8,8 +8,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 
 use crate::app::TuiApp;
+use crate::images::PhotoCrop;
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, render_image_box, render_scrollable_details,
+    TABLE_COL_SPACING, format_country_prefix, render_photo_box, render_scrollable_details,
     render_table_scrollbar, resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
 };
 
@@ -127,7 +128,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             theme.official_badge(rider.color),
         );
         let tag = format_country_prefix(
-            false,
+            app.emoji_flags,
             rider.flag_emoji.as_deref(),
             rider.country_iso.as_deref(),
         );
@@ -178,6 +179,14 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
     };
 
-    render_image_box(frame, sections[0], app, img_url.as_deref(), &caption);
+    render_photo_box(
+        frame,
+        sections[0],
+        app,
+        img_url.as_deref(),
+        &caption,
+        PhotoCrop::HeadAndShoulders,
+        true,
+    );
     render_scrollable_details(frame, area, sections[1], app, lines);
 }

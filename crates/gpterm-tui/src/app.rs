@@ -87,6 +87,29 @@ impl Tab {
     }
 }
 
+/// Active visual asset that can be expanded in the centered fullscreen zoom popup (`z`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ZoomTarget {
+    /// Official circuit map with marker legend and optional technical specifications.
+    Circuit {
+        /// Optional circuit SVG/PNG asset URL.
+        url: Option<String>,
+        /// Human-readable circuit name.
+        name: String,
+        /// Optional official circuit technical specifications.
+        specs: Option<CircuitSpecs>,
+    },
+    /// Official rider portrait or team photograph rendered in full resolution.
+    Photo {
+        /// Asset URL of the rider portrait or team picture.
+        url: String,
+        /// Primary heading (rider full name or team name).
+        title: String,
+        /// Secondary caption (team/constructor name).
+        subtitle: Option<String>,
+    },
+}
+
 /// Active drill-down level within the Calendar tab (`Calendar` -> `Event` -> `Session`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CalendarDrill {
@@ -492,10 +515,69 @@ impl TuiApp {
         }
     }
 
-    /// Returns `true` when the current view displays a circuit map that can be zoomed via `z`.
+    /// Returns the active zoomable visual target (circuit map, rider portrait, or team photo)
+    /// for the `z` fullscreen popup, or `None` when the current screen has no zoomable visual.
+    pub fn active_zoom_target(&self) -> Option<ZoomTarget> {
+        match self.active_tab {
+            Tab::Live => self.live.as_ref().and_then(|snap| {
+                if snap.circuit_asset_url.is_none() && snap.circuit_name.is_empty() {
+                    return None;
+                }
+                Some(ZoomTarget::Circuit {
+                    url: snap.circuit_asset_url.clone(),
+                    name: snap.circuit_name.clone(),
+                    specs: snap.circuit_specs.clone(),
+                })
+            }),
+            Tab::Calendar if !matches!(self.calendar_drill, CalendarDrill::List) => {
+                self.event_detail.as_ref().and_then(|d| {
+                    if d.circuit_image_url.is_none() && d.event.circuit_name.is_empty() {
+                        return None;
+                    }
+                    Some(ZoomTarget::Circuit {
+                        url: d.circuit_image_url.clone(),
+                        name: d.event.circuit_name.clone(),
+                        specs: d.circuit_specs.clone(),
+                    })
+                })
+            }
+            Tab::Riders => {
+                let idx = self.riders_table.selected().unwrap_or(0);
+                let rider = self.riders.get(idx)?;
+                let url = rider
+                    .portrait_url
+                    .clone()
+                    .or_else(|| rider.flag_url.clone())?;
+                let subtitle = match (&rider.team_name, &rider.constructor_name) {
+                    (Some(team), Some(ctor)) if team != ctor => Some(format!("{team} • {ctor}")),
+                    (Some(team), _) => Some(team.clone()),
+                    (None, Some(ctor)) => Some(ctor.clone()),
+                    (None, None) => None,
+                };
+                Some(ZoomTarget::Photo {
+                    url,
+                    title: rider.full_name.clone(),
+                    subtitle,
+                })
+            }
+            Tab::Teams => {
+                let idx = self.teams_table.selected().unwrap_or(0);
+                let team = self.teams.get(idx)?;
+                let url = team.picture_url.clone()?;
+                Some(ZoomTarget::Photo {
+                    url,
+                    title: team.name.clone(),
+                    subtitle: team.constructor_name.clone(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Returns `true` when the current view displays a circuit map, rider portrait, or team photo
+    /// that can be zoomed via `z`.
     pub fn has_zoomable_circuit(&self) -> bool {
-        let (url, name) = self.active_circuit_context();
-        url.is_some() || !name.is_empty()
+        self.active_zoom_target().is_some()
     }
 
     /// Applies a semantic [`TuiCommand`], returning `true` when the active view needs

@@ -65,7 +65,10 @@ const HELP_ENTRIES_EN: &[(&str, &str)] = &[
     ("t", "Toggle official pre/post-season tests on Calendar"),
     ("r", "Force immediate refresh"),
     ("Space", "Pause / resume Live Timing auto-refresh"),
-    ("z", "Zoom circuit map fullscreen with full marker legend"),
+    (
+        "z",
+        "Zoom circuit map, rider portrait, or team photo fullscreen",
+    ),
     (
         "D",
         "Toggle Developer Mode (live API & cache request console)",
@@ -117,7 +120,7 @@ const HELP_ENTRIES_FR: &[(&str, &str)] = &[
     ),
     (
         "z",
-        "Agrandir le plan du circuit en plein écran avec sa légende",
+        "Agrandir le circuit, le portrait pilote ou la photo équipe",
     ),
     (
         "D",

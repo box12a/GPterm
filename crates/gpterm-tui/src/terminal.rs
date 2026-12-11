@@ -1,17 +1,25 @@
-//! Crossterm terminal lifecycle management with RAII cleanup and panic safety.
+//! Crossterm terminal lifecycle management with RAII cleanup, panic safety, and a
+//! flag-safe Ratatui backend that prevents Regional Indicator emoji ghost glyphs on scroll
+//! without full-screen flashing.
 //!
 //! Intentionally leaves mouse capture disabled by default so native terminal text
 //! selection and copy-paste continue working seamlessly.
 
-use std::io::{self, Stdout};
+use std::collections::BTreeSet;
+use std::io::{self, Stdout, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crossterm::execute;
+use crossterm::cursor::MoveTo;
+use crossterm::style::{Attribute, SetAttribute};
 use crossterm::terminal::{
-    BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
-    disable_raw_mode, enable_raw_mode,
+    BeginSynchronizedUpdate, Clear as TermClear, ClearType as TermClearType, EndSynchronizedUpdate,
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use ratatui::backend::CrosstermBackend;
+use crossterm::{execute, queue};
+use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
+use ratatui::buffer::Cell;
+use ratatui::layout::{Position, Size};
+use ratatui::text::Span;
 use ratatui::{Frame, Terminal};
 
 use crate::error::TuiResult;
@@ -19,9 +27,238 @@ use crate::error::TuiResult;
 /// Global guard tracking whether the process currently owns an active alternate screen.
 static TERMINAL_ACTIVE: AtomicBool = AtomicBool::new(false);
 
+#[derive(Clone, Default)]
+struct ShadowCell {
+    cell: Cell,
+    skip: bool,
+}
+
+/// Ratatui [`Backend`] wrapper around [`CrosstermBackend`] that prevents leftover ghost
+/// Regional Indicator glyphs (`U+1F1E6..U+1F1FF`) when scrolling tables or panels containing
+/// Unicode flag emojis (`🇫🇷`, `🇪🇸`, `🇮🇹`) without issuing a full-screen `\x1b[2J` flash.
+///
+/// Tracks a lightweight shadow grid of the terminal screen. Whenever a frame updates a row `y`
+/// that previously contained (or newly receives) a Regional Indicator flag emoji, only that
+/// row is atomically wiped with `Clear(CurrentLine)` (`\x1b[2K`) and repainted from column 0
+/// inside DEC Private Mode 2026 (`BeginSynchronizedUpdate` / `EndSynchronizedUpdate`).
+/// Rows without flag emojis continue using pure incremental diffs.
+pub struct FlagSafeBackend<W: Write> {
+    inner: CrosstermBackend<W>,
+    rows: Vec<Vec<ShadowCell>>,
+    fixed_size: Option<Size>,
+    just_cleared: bool,
+}
+
+impl<W: Write> FlagSafeBackend<W> {
+    /// Creates a new [`FlagSafeBackend`] wrapping `writer`.
+    #[must_use]
+    pub const fn new(writer: W) -> Self {
+        Self {
+            inner: CrosstermBackend::new(writer),
+            rows: Vec::new(),
+            fixed_size: None,
+            just_cleared: false,
+        }
+    }
+
+    /// Creates a [`FlagSafeBackend`] reporting a deterministic fixed terminal [`Size`]
+    /// (useful for headless ANSI escape sequence tests).
+    #[must_use]
+    pub const fn with_fixed_size(writer: W, size: Size) -> Self {
+        Self {
+            inner: CrosstermBackend::new(writer),
+            rows: Vec::new(),
+            fixed_size: Some(size),
+            just_cleared: false,
+        }
+    }
+
+    fn ensure_grid(&mut self, min_w: usize, min_h: usize) {
+        if self.rows.len() < min_h {
+            self.rows
+                .resize_with(min_h, || vec![ShadowCell::default(); min_w]);
+        }
+        for row in &mut self.rows {
+            if row.len() < min_w {
+                row.resize(min_w, ShadowCell::default());
+            }
+        }
+    }
+
+    fn apply_update(&mut self, x: usize, y: usize, cell: Cell) {
+        let width = Span::raw(cell.symbol()).width();
+        let row = &mut self.rows[y];
+        if x < row.len() {
+            row[x].cell = cell;
+            row[x].skip = false;
+        }
+        if width > 1 {
+            for dx in 1..width {
+                if x + dx < row.len() {
+                    row[x + dx].cell.reset();
+                    row[x + dx].skip = true;
+                }
+            }
+        } else if x + 1 < row.len() && row[x + 1].skip {
+            row[x + 1].cell.reset();
+            row[x + 1].skip = false;
+        }
+    }
+}
+
+impl<W: Write> Write for FlagSafeBackend<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Write::flush(&mut self.inner)
+    }
+}
+
+fn cell_has_regional_indicator(cell: &Cell) -> bool {
+    cell.symbol()
+        .chars()
+        .any(|c| matches!(c, '\u{1F1E6}'..='\u{1F1FF}'))
+}
+
+fn row_has_regional_indicator(row: &[ShadowCell]) -> bool {
+    row.iter()
+        .any(|entry| !entry.skip && cell_has_regional_indicator(&entry.cell))
+}
+
+impl<W: Write> Backend for FlagSafeBackend<W> {
+    type Error = io::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
+    where
+        I: Iterator<Item = (u16, u16, &'a Cell)>,
+    {
+        let updates: Vec<(u16, u16, Cell)> =
+            content.map(|(x, y, cell)| (x, y, cell.clone())).collect();
+        if updates.is_empty() {
+            return Ok(());
+        }
+
+        let max_x = updates
+            .iter()
+            .map(|(x, _, c)| usize::from(*x) + Span::raw(c.symbol()).width().max(1))
+            .max()
+            .unwrap_or(0);
+        let max_y = updates
+            .iter()
+            .map(|(_, y, _)| usize::from(*y) + 1)
+            .max()
+            .unwrap_or(0);
+        self.ensure_grid(max_x, max_y);
+
+        let was_just_cleared = self.just_cleared;
+        self.just_cleared = false;
+
+        // Identify rows that had a flag emoji before OR receive a flag emoji now.
+        let mut dirty_flag_rows = BTreeSet::new();
+        if !was_just_cleared {
+            for &(_, y, ref cell) in &updates {
+                if dirty_flag_rows.contains(&y) {
+                    continue;
+                }
+                if row_has_regional_indicator(&self.rows[usize::from(y)])
+                    || cell_has_regional_indicator(cell)
+                {
+                    dirty_flag_rows.insert(y);
+                }
+            }
+        }
+
+        for &(x, y, ref cell) in &updates {
+            self.apply_update(usize::from(x), usize::from(y), cell.clone());
+        }
+
+        if dirty_flag_rows.is_empty() {
+            return self.inner.draw(updates.iter().map(|(x, y, c)| (*x, *y, c)));
+        }
+
+        queue!(self.inner, BeginSynchronizedUpdate)?;
+        for &y in &dirty_flag_rows {
+            queue!(
+                self.inner,
+                SetAttribute(Attribute::Reset),
+                MoveTo(0, y),
+                TermClear(TermClearType::CurrentLine)
+            )?;
+            let row = &self.rows[usize::from(y)];
+            let row_cells = row.iter().enumerate().filter_map(|(x, entry)| {
+                if entry.skip {
+                    None
+                } else {
+                    u16::try_from(x).ok().map(|x_u16| (x_u16, y, &entry.cell))
+                }
+            });
+            self.inner.draw(row_cells)?;
+        }
+
+        let clean_updates = updates
+            .iter()
+            .filter(|(_, y, _)| !dirty_flag_rows.contains(y))
+            .map(|(x, y, c)| (*x, *y, c));
+        self.inner.draw(clean_updates)?;
+        queue!(self.inner, EndSynchronizedUpdate)?;
+        Ok(())
+    }
+
+    fn append_lines(&mut self, n: u16) -> io::Result<()> {
+        self.inner.append_lines(n)
+    }
+
+    fn hide_cursor(&mut self) -> io::Result<()> {
+        self.inner.hide_cursor()
+    }
+
+    fn show_cursor(&mut self) -> io::Result<()> {
+        self.inner.show_cursor()
+    }
+
+    fn get_cursor_position(&mut self) -> io::Result<Position> {
+        self.inner.get_cursor_position()
+    }
+
+    fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
+        self.inner.set_cursor_position(position)
+    }
+
+    fn clear(&mut self) -> io::Result<()> {
+        self.rows.clear();
+        self.just_cleared = true;
+        self.inner.clear()
+    }
+
+    fn clear_region(&mut self, clear_type: ClearType) -> io::Result<()> {
+        if matches!(clear_type, ClearType::All) {
+            self.rows.clear();
+            self.just_cleared = true;
+        }
+        self.inner.clear_region(clear_type)
+    }
+
+    fn size(&self) -> io::Result<Size> {
+        match self.fixed_size {
+            Some(sz) => Ok(sz),
+            None => self.inner.size(),
+        }
+    }
+
+    fn window_size(&mut self) -> io::Result<WindowSize> {
+        self.inner.window_size()
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Backend::flush(&mut self.inner)
+    }
+}
+
 /// Owns the configured Ratatui terminal and restores normal terminal state on [`Drop`].
 pub struct TerminalGuard {
-    terminal: Terminal<CrosstermBackend<Stdout>>,
+    terminal: Terminal<FlagSafeBackend<Stdout>>,
 }
 
 impl TerminalGuard {
@@ -37,7 +274,7 @@ impl TerminalGuard {
         }
         TERMINAL_ACTIVE.store(true, Ordering::SeqCst);
 
-        let backend = CrosstermBackend::new(stdout);
+        let backend = FlagSafeBackend::new(stdout);
         let mut terminal = match Terminal::new(backend) {
             Ok(term) => term,
             Err(err) => {
@@ -58,7 +295,7 @@ impl TerminalGuard {
     }
 
     /// Returns a mutable reference to the underlying Ratatui [`Terminal`].
-    pub const fn terminal_mut(&mut self) -> &mut Terminal<CrosstermBackend<Stdout>> {
+    pub const fn terminal_mut(&mut self) -> &mut Terminal<FlagSafeBackend<Stdout>> {
         &mut self.terminal
     }
 
