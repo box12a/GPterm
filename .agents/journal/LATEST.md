@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#032] Document graphics-capable terminal recommendation (tested with Rio Terminal) in `README.md` and `docs/tui-guide.md`
+
+- **Timestamp (UTC)**: 2026-12-11T20:27:11Z
+- **Agent**: `Antigravity`
+- **Branch**: `docs/recommend-graphics-terminals`
+- **Scope**: `docs`
+- **Commit**: Linked via `Journal-Ref: 2026-12#032`
+
+### Summary
+Added a **Recommended Terminals** section to `README.md` and updated `docs/tui-guide.md` recommending a graphics-capable terminal for HD inline photos and smooth mouse/hover feedback (tested with **Rio Terminal**; Kitty, Ghostty, WezTerm, Foot, and iTerm2 also expected to work), while clarifying text-only Braille + `o` OS viewer support.
+
+### Files Changed
+- `[MOD]` `README.md`, `docs/tui-guide.md`
+
+### Verification
+- Docs-only change; verified markdown formatting and links.
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#031] Add subtle mouse-hover row background tint across all TUI tables
 
 - **Timestamp (UTC)**: 2026-12-11T20:21:59Z
@@ -203,29 +225,6 @@ Implemented `FlagSafeBackend` wrapping `CrosstermBackend` with a shadow screen g
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (60 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#022] Eliminate scroll screen flash, add slim left/right border scrollbars, and add Developer Mode (`D` / `--dev`) request tracing
-
-- **Timestamp (UTC)**: 2026-12-11T13:12:34Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-smooth-scroll-and-dev-mode`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#022`
-
-### Summary
-Removed full-screen clear on row/details scrolling to eliminate flicker (keeping `Ctrl+L` for manual redraw and using fixed-width `[ISO]` tags inside `Details & Visuals` while preserving emoji flags in tables/banner); integrated slim `┃`/`│` border scrollbars (no arrows) onto both left main tables and right `Details & Visuals` panels; added UI-agnostic `RequestTracer` in `gpterm-core` powering Developer Mode (`D` in TUI with bottom request drawer + `• DEV` badge; `--dev` in CLI writing traces to `stderr` while keeping `stdout` clean).
-
-### Files Changed
-- `[NEW]` `crates/gpterm-core/src/trace.rs`
-- `[MOD]` `crates/gpterm-core/src/{lib.rs,service.rs,i18n/mod.rs}`, `crates/gpterm-tui/src/{app,input}.rs`, `crates/gpterm-tui/src/views/{mod,live,calendar,standings,riders,teams,help}.rs`, `crates/gpterm/src/{cli,runner}.rs`, tests, `docs/{tui-guide,cli-reference}.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (57 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
