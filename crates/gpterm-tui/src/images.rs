@@ -2,11 +2,14 @@
 //! and official MotoGP vector assets (`SVG` circuit maps and flags via `resvg`),
 //! rendered adaptively with `ratatui-image` (Kitty / Sixel / iTerm2 / Halfblocks).
 
+use std::path::Path;
+use std::process::{Command, Stdio};
+
 use image::{DynamicImage, Rgb, RgbImage, RgbaImage};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui_image::picker::Picker;
+use ratatui_image::picker::{Picker, ProtocolType};
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
 
@@ -32,6 +35,54 @@ pub fn detect_image_picker(show_images: bool) -> Option<Picker> {
         return None;
     }
     Some(Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks()))
+}
+
+/// Returns a concise human-readable label for the detected terminal graphics protocol
+/// (surfaced in the Developer Mode console).
+#[must_use]
+pub const fn graphics_protocol_label(protocol: Option<ProtocolType>) -> &'static str {
+    match protocol {
+        Some(ProtocolType::Kitty) => "Kitty HD",
+        Some(ProtocolType::Sixel) => "Sixel HD",
+        Some(ProtocolType::Iterm2) => "iTerm2 HD",
+        Some(ProtocolType::Halfblocks) => "Text (Braille circuits)",
+        None => "Disabled",
+    }
+}
+
+/// Opens a local cached image file in the operating system's default image viewer
+/// (`xdg-open` on Linux/BSD, `open` on macOS, `cmd /C start` on Windows) without writing
+/// any child process output into the active TUI alternate screen.
+pub fn open_file_in_system_viewer(path: &Path) -> TuiResult<()> {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = Command::new("open");
+        c.arg(path);
+        c
+    };
+
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "start", ""]).arg(path);
+        c
+    };
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = Command::new("xdg-open");
+        c.arg(path);
+        c
+    };
+
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| {
+            TuiError::ExternalViewer(format!("failed to launch system viewer: {err}"))
+        })?;
+    Ok(())
 }
 
 /// Decodes raw image bytes (`PNG`, `JPG`, `WebP`, or `SVG`) into an [`image::DynamicImage`].

@@ -10,8 +10,9 @@ use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 use crate::app::TuiApp;
 use crate::images::PhotoCrop;
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, render_photo_box, render_scrollable_details,
-    render_table_scrollbar, resolve_table_col_widths, split_main_and_side, truncate_with_ellipsis,
+    TABLE_COL_SPACING, format_country_prefix, push_card_accent_bar, push_open_hd_photo_hint,
+    render_photo_box, render_scrollable_details, render_table_scrollbar, resolve_table_col_widths,
+    split_main_and_side, truncate_with_ellipsis,
 };
 
 /// Renders the Official Riders Roster tab.
@@ -104,6 +105,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
 fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
+    let inline_hd = app.supports_native_hd_images();
 
     let outer = Block::default()
         .borders(Borders::ALL)
@@ -116,11 +118,6 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(52), Constraint::Percentage(48)])
-        .split(inner);
-
     let idx = app.riders_table.selected().unwrap_or(0);
     let (img_url, caption, lines) = if let Some(rider) = app.riders.get(idx) {
         let badge = Span::styled(
@@ -132,10 +129,16 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             rider.flag_emoji.as_deref(),
             rider.country_iso.as_deref(),
         );
-        let mut details = vec![
-            Line::from(vec![badge, Span::raw(format!(" {tag}{}", rider.full_name))]),
-            Line::default(),
-        ];
+        let mut details = Vec::new();
+        if !inline_hd {
+            push_card_accent_bar(&mut details, inner.width, rider.color, theme);
+        }
+        details.push(Line::from(vec![
+            Span::raw("  "),
+            badge,
+            Span::raw(format!(" {tag}{}", rider.full_name)),
+        ]));
+        details.push(Line::default());
         if let Some(cat) = &rider.category_name {
             details.push(Line::from(format!("  {cat}")));
         }
@@ -163,14 +166,14 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                 ),
             ]));
         }
-        (
-            rider
-                .portrait_url
-                .clone()
-                .or_else(|| rider.flag_url.clone()),
-            rider.full_name.clone(),
-            details,
-        )
+        let photo_url = rider
+            .portrait_url
+            .clone()
+            .or_else(|| rider.flag_url.clone());
+        if !inline_hd && photo_url.is_some() {
+            push_open_hd_photo_hint(&mut details, locale, theme);
+        }
+        (photo_url, rider.full_name.clone(), details)
     } else {
         (
             None,
@@ -179,14 +182,23 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         )
     };
 
-    render_photo_box(
-        frame,
-        sections[0],
-        app,
-        img_url.as_deref(),
-        &caption,
-        PhotoCrop::HeadAndShoulders,
-        true,
-    );
-    render_scrollable_details(frame, area, sections[1], app, lines);
+    if inline_hd {
+        let sections = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Percentage(52), Constraint::Percentage(48)])
+            .split(inner);
+
+        render_photo_box(
+            frame,
+            sections[0],
+            app,
+            img_url.as_deref(),
+            &caption,
+            PhotoCrop::HeadAndShoulders,
+            true,
+        );
+        render_scrollable_details(frame, area, sections[1], app, lines);
+    } else {
+        render_scrollable_details(frame, area, inner, app, lines);
+    }
 }

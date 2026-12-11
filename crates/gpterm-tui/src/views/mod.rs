@@ -87,7 +87,11 @@ fn render_dev_console(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let theme = app.theme;
 
     let count = app.request_traces.len();
-    let title = format!(" {} ({count}) ", locale.t(TextKey::TitleDevConsole));
+    let title = format!(
+        " {} ({count}) • Graphics: {} ",
+        locale.t(TextKey::TitleDevConsole),
+        app.graphics_protocol
+    );
     let outer = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.cutoff_line())
@@ -222,12 +226,13 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 
 /// Returns the contextual bottom keybinding hint tailored strictly to the active tab and view.
 pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
+    let inline_hd = app.supports_native_hd_images();
     match (app.locale, app.active_tab, &app.calendar_drill) {
         (Locale::En, Tab::Live, _) => {
-            "1-5/Tab Tabs  ↑↓/jk Nav  z Circuit  r Refresh  Space Auto  L Lang  ? Help  q Quit"
+            "1-5/Tab Tabs  ↑↓/jk Nav  z Circuit  o HD  r Refresh  Space Auto  L Lang  ? Help  q Quit"
         }
         (Locale::Fr, Tab::Live, _) => {
-            "1-5/Tab Onglets  ↑↓/jk Nav  z Circuit  r Actu  Espace Auto  L Lang  ? Aide  q Quitter"
+            "1-5/Tab Onglets  ↑↓/jk Nav  z Circuit  o HD  r Actu  Espace Auto  L Lang  ? Aide  q Quitter"
         }
         (Locale::En, Tab::Standings, _) => {
             "1-5/Tab Tabs  ↑↓/jk Nav  ←→/hl Sub  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
@@ -242,16 +247,22 @@ pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
             "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  t Essais  [ Saison préc.  ] Saison suiv.  r Actu  L Lang  ? Aide  q Quitter"
         }
         (Locale::En, Tab::Calendar, _) => {
-            "1-5/Tab Tabs  ↑↓/jk Nav  Enter Open  Esc Back  z Circuit  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+            "1-5/Tab Tabs  ↑↓/jk Nav  Enter Open  Esc Back  z Circuit  o HD  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
         }
         (Locale::Fr, Tab::Calendar, _) => {
-            "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  Échap Retour  z Circuit  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+            "1-5/Tab Onglets  ↑↓/jk Nav  Entrée Ouvrir  Échap Retour  z Circuit  o HD  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+        }
+        (Locale::En, Tab::Riders | Tab::Teams, _) if inline_hd => {
+            "1-5/Tab Tabs  ↑↓/jk Nav  z Zoom  o Photo  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+        }
+        (Locale::Fr, Tab::Riders | Tab::Teams, _) if inline_hd => {
+            "1-5/Tab Onglets  ↑↓/jk Nav  z Zoom  o Photo  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
         }
         (Locale::En, Tab::Riders | Tab::Teams, _) => {
-            "1-5/Tab Tabs  ↑↓/jk Nav  z Zoom  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
+            "1-5/Tab Tabs  ↑↓/jk Nav  o Photo  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
         }
         (Locale::Fr, Tab::Riders | Tab::Teams, _) => {
-            "1-5/Tab Onglets  ↑↓/jk Nav  z Zoom  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
+            "1-5/Tab Onglets  ↑↓/jk Nav  o Photo  [ Saison préc.  ] Saison suiv.  c Cat  r Actu  L Lang  ? Aide  q Quitter"
         }
     }
 }
@@ -446,6 +457,39 @@ pub fn render_image_box(
     frame.render_widget(placeholder, area);
 }
 
+/// Appends an official-color accent bar at the top of a clean text-terminal profile card.
+pub fn push_card_accent_bar(
+    details: &mut Vec<Line<'static>>,
+    inner_width: u16,
+    color: Option<gpterm_core::OfficialColorPair>,
+    theme: crate::theme::TuiTheme,
+) {
+    let bar_w = usize::from(inner_width.saturating_sub(4)).clamp(8, 36);
+    details.push(Line::from(Span::styled(
+        format!("  {}", "▀".repeat(bar_w)),
+        theme.official_accent(color),
+    )));
+    details.push(Line::default());
+}
+
+/// Appends the `[o]` OS image viewer callout and graphics-terminal hint to a clean text-terminal
+/// profile card (Riders / Teams).
+pub fn push_open_hd_photo_hint(
+    details: &mut Vec<Line<'static>>,
+    locale: Locale,
+    theme: crate::theme::TuiTheme,
+) {
+    details.push(Line::default());
+    details.push(Line::from(vec![
+        Span::styled("  [o] ", theme.cutoff_line()),
+        Span::styled(locale.t(TextKey::HintOpenHdPhoto), theme.table_header()),
+    ]));
+    details.push(Line::from(Span::styled(
+        format!("  {}", locale.t(TextKey::NoteGraphicsTerminalPhotos)),
+        theme.muted(),
+    )));
+}
+
 /// Renders a photographic visual asset (rider portrait or team picture) using dual-color 2×4
 /// Unicode Braille (`fg` + `bg` with adaptive dithering and transparent cutout silhouettes)
 /// when operating in Halfblocks fallback mode, or native HD `ratatui-image` pixels on
@@ -486,7 +530,11 @@ pub fn render_photo_box(
 
     if let Some(hint_rect) = hint_area {
         let hint = Paragraph::new(Line::from(Span::styled(
-            format!(" {}", app.locale.t(TextKey::HintZoom)),
+            format!(
+                " {}  {}",
+                app.locale.t(TextKey::HintZoom),
+                app.locale.t(TextKey::HintOpenHdVisual)
+            ),
             app.theme.muted(),
         )))
         .style(app.theme.base());
@@ -548,7 +596,7 @@ pub fn render_circuit_with_legend(
         Span::raw("  "),
         Span::styled("■ ", white),
         Span::styled(locale.t(TextKey::LegendSpeedTrap), theme.muted()),
-        Span::styled("  (z)", theme.muted()),
+        Span::styled("  (z) (o)", theme.muted()),
     ]))
     .style(theme.base());
     frame.render_widget(legend, chunks[1]);

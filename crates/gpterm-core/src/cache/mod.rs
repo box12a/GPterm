@@ -314,6 +314,38 @@ impl DiskCache {
         Ok(())
     }
 
+    /// Materializes a cached visual asset under `cache_dir()/assets/preview/<hash>.<ext>`
+    /// with a proper image extension (`.png`, `.jpg`, `.webp`, `.svg`) so native OS image
+    /// viewers (`xdg-open`, `open`, `start`) can open the high-resolution file directly.
+    pub fn materialize_asset_file(&self, url: &str, asset: &CachedAsset) -> CoreResult<PathBuf> {
+        let ext = infer_asset_extension(url, asset.content_type.as_deref(), &asset.bytes);
+        let hex = sha256_hex(url);
+        let dir = self.root_dir.join("assets").join("preview");
+        let path = dir.join(format!("{hex}.{ext}"));
+
+        if let Ok(meta) = fs::metadata(&path)
+            && u64::try_from(asset.bytes.len()).ok() == Some(meta.len())
+        {
+            return Ok(path);
+        }
+
+        fs::create_dir_all(&dir).map_err(|source| CoreError::Io {
+            path: dir.clone(),
+            source,
+        })?;
+
+        let tmp_path = dir.join(format!("{hex}.{ext}.tmp"));
+        fs::write(&tmp_path, &asset.bytes).map_err(|source| CoreError::Io {
+            path: tmp_path.clone(),
+            source,
+        })?;
+        fs::rename(&tmp_path, &path).map_err(|source| CoreError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        Ok(path)
+    }
+
     /// Collects current entry count and total byte size across all cached subdirectories.
     pub fn info(&self) -> CoreResult<CacheStats> {
         let mut entry_count = 0_usize;
@@ -368,6 +400,52 @@ fn sha256_hex(input: &str) -> String {
         let _ = write!(&mut hex, "{byte:02x}");
     }
     hex
+}
+
+fn infer_asset_extension(url: &str, content_type: Option<&str>, bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return "png";
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return "jpg";
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return "webp";
+    }
+    if bytes.starts_with(b"GIF8") {
+        return "gif";
+    }
+    let head = std::str::from_utf8(&bytes[..bytes.len().min(512)]).unwrap_or("");
+    let trimmed = head.trim_start();
+    if trimmed.starts_with("<svg")
+        || (trimmed.starts_with("<?xml") && trimmed.to_ascii_lowercase().contains("<svg"))
+    {
+        return "svg";
+    }
+
+    if let Some(ct) = content_type {
+        let lower = ct.to_ascii_lowercase();
+        if lower.contains("svg") {
+            return "svg";
+        }
+        if lower.contains("png") {
+            return "png";
+        }
+        if lower.contains("jpeg") || lower.contains("jpg") {
+            return "jpg";
+        }
+        if lower.contains("webp") {
+            return "webp";
+        }
+    }
+
+    let path_part = url.split(['?', '#']).next().unwrap_or("");
+    match Path::new(path_part).extension().and_then(|e| e.to_str()) {
+        Some(ext) if ext.eq_ignore_ascii_case("svg") => "svg",
+        Some(ext) if ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg") => "jpg",
+        Some(ext) if ext.eq_ignore_ascii_case("webp") => "webp",
+        _ => "png",
+    }
 }
 
 fn walk_stats(dir: &Path, count: &mut usize, bytes: &mut u64) -> CoreResult<()> {

@@ -20,7 +20,9 @@ use tokio::sync::mpsc;
 use tracing::debug;
 
 use crate::error::TuiResult;
-use crate::images::{decode_image_bytes, detect_image_picker};
+use crate::images::{
+    decode_image_bytes, detect_image_picker, graphics_protocol_label, open_file_in_system_viewer,
+};
 use crate::input::{TuiCommand, map_key_event};
 use crate::terminal::TerminalGuard;
 use crate::theme::TuiTheme;
@@ -253,6 +255,8 @@ pub struct TuiApp {
     /// Whether circuit maps should use 2×4 colored Unicode Braille instead of chunky Halfblocks.
     /// Automatically `false` on terminals supporting native HD protocols (Kitty / Sixel / iTerm2).
     pub use_braille_circuits: bool,
+    /// Detected terminal graphics protocol label (displayed in Developer Mode `D`).
+    pub graphics_protocol: &'static str,
     /// Whether a background data fetch is in flight.
     pub is_loading: bool,
     /// Recoverable error banner message if the last request failed.
@@ -316,6 +320,11 @@ impl TuiApp {
             dev_mode: options.dev_mode,
             request_traces: Vec::new(),
             use_braille_circuits: true,
+            graphics_protocol: if options.show_images {
+                "Text (Braille circuits)"
+            } else {
+                "Disabled"
+            },
             is_loading: false,
             last_error: None,
             images: HashMap::new(),
@@ -515,7 +524,20 @@ impl TuiApp {
         }
     }
 
-    /// Returns the active zoomable visual target (circuit map, rider portrait, or team photo)
+    /// Returns `true` when the active terminal supports native HD pixel protocols
+    /// (`Kitty`, `Sixel`, or `iTerm2`) and images are enabled.
+    #[must_use]
+    pub const fn supports_native_hd_images(&self) -> bool {
+        self.show_images && !self.use_braille_circuits
+    }
+
+    /// Returns the official visual asset URL (rider portrait, team photo, or circuit map)
+    /// that can be opened in the operating system's default viewer via `o`.
+    pub fn openable_visual_url(&self) -> Option<&str> {
+        self.current_image_url()
+    }
+
+    /// Returns the active zoomable visual target (circuit map, or native HD rider portrait / team photo)
     /// for the `z` fullscreen popup, or `None` when the current screen has no zoomable visual.
     pub fn active_zoom_target(&self) -> Option<ZoomTarget> {
         match self.active_tab {
@@ -541,7 +563,7 @@ impl TuiApp {
                     })
                 })
             }
-            Tab::Riders => {
+            Tab::Riders if self.supports_native_hd_images() => {
                 let idx = self.riders_table.selected().unwrap_or(0);
                 let rider = self.riders.get(idx)?;
                 let url = rider
@@ -560,7 +582,7 @@ impl TuiApp {
                     subtitle,
                 })
             }
-            Tab::Teams => {
+            Tab::Teams if self.supports_native_hd_images() => {
                 let idx = self.teams_table.selected().unwrap_or(0);
                 let team = self.teams.get(idx)?;
                 let url = team.picture_url.clone()?;
@@ -604,6 +626,7 @@ impl TuiApp {
                 }
                 false
             }
+            TuiCommand::OpenVisualExternally => false,
             TuiCommand::ToggleLocale => {
                 self.locale = if self.locale == Locale::En {
                     Locale::Fr
@@ -995,6 +1018,7 @@ enum BgMessage {
         url: String,
         result: Result<DynamicImage, String>,
     },
+    ExternalOpenResult(Result<(), String>),
 }
 
 /// Launches the interactive Ratatui TUI on the current terminal and runs until the user quits.
@@ -1011,6 +1035,7 @@ where
     app.use_braille_circuits = picker
         .as_ref()
         .is_none_or(|p| p.protocol_type() == ProtocolType::Halfblocks);
+    app.graphics_protocol = graphics_protocol_label(picker.as_ref().map(Picker::protocol_type));
 
     let (tx, mut rx) = mpsc::unbounded_channel::<BgMessage>();
 
@@ -1053,6 +1078,12 @@ where
             && let Event::Key(key) = event::read()?
             && let Some(cmd) = map_key_event(key, app.show_help, app.show_circuit_zoom)
         {
+            if cmd == TuiCommand::OpenVisualExternally
+                && let Some(url) = app.openable_visual_url().map(str::to_owned)
+            {
+                app.last_error = None;
+                spawn_external_visual_open(&service, url, &tx);
+            }
             let needs_fetch = app.apply_command(cmd);
             if app.should_quit {
                 break;
@@ -1288,6 +1319,11 @@ fn maybe_spawn_image_fetch<C>(
     if !app.show_images {
         return;
     }
+    // On text-only terminals (no Kitty/Sixel/iTerm2), only circuits are rendered inline
+    // (in crisp Braille); rider and team HD photos are fetched on demand when pressing `o`.
+    if app.use_braille_circuits && matches!(app.active_tab, Tab::Riders | Tab::Teams) {
+        return;
+    }
     let Some(url) = app.current_image_url().map(str::to_owned) else {
         return;
     };
@@ -1320,6 +1356,27 @@ fn maybe_spawn_image_fetch<C>(
             Err(err) => Err(err.to_string()),
         };
         let _ = tx.send(BgMessage::ImageDecoded { url, result });
+    });
+}
+
+fn spawn_external_visual_open<C>(
+    service: &MotoGpService<C>,
+    url: String,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    let svc = service.clone();
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        let result = match svc.fetch_asset_file_cached(&url).await {
+            Ok(path) => tokio::task::spawn_blocking(move || open_file_in_system_viewer(&path))
+                .await
+                .unwrap_or_else(|e| Err(crate::error::TuiError::ExternalViewer(e.to_string())))
+                .map_err(|e| e.to_string()),
+            Err(err) => Err(err.to_string()),
+        };
+        let _ = tx.send(BgMessage::ExternalOpenResult(result));
     });
 }
 
@@ -1405,6 +1462,12 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
             });
         }
         BgMessage::ImageDecoded { url, result } => apply_decoded_image(app, url, result, picker),
+        BgMessage::ExternalOpenResult(Err(err)) => {
+            app.last_error = Some(err);
+        }
+        BgMessage::ExternalOpenResult(Ok(())) => {
+            app.last_error = None;
+        }
     }
 }
 

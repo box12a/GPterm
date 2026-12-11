@@ -31,6 +31,7 @@ static TERMINAL_ACTIVE: AtomicBool = AtomicBool::new(false);
 struct ShadowCell {
     cell: Cell,
     skip: bool,
+    is_graphics: bool,
 }
 
 /// Ratatui [`Backend`] wrapper around [`CrosstermBackend`] that prevents leftover ghost
@@ -41,12 +42,15 @@ struct ShadowCell {
 /// that previously contained (or newly receives) a Regional Indicator flag emoji, only that
 /// row is atomically wiped with `Clear(CurrentLine)` (`\x1b[2K`) and repainted from column 0
 /// inside DEC Private Mode 2026 (`BeginSynchronizedUpdate` / `EndSynchronizedUpdate`).
-/// Rows without flag emojis continue using pure incremental diffs.
+/// Rows without flag emojis — and any row/frame carrying native terminal graphics protocols
+/// (`Kitty`, `Sixel`, `iTerm2`) — continue using pure incremental diffs so pixel graphics are
+/// never sliced or re-transmitted.
 pub struct FlagSafeBackend<W: Write> {
     inner: CrosstermBackend<W>,
     rows: Vec<Vec<ShadowCell>>,
     fixed_size: Option<Size>,
     just_cleared: bool,
+    has_pixel_overlay: bool,
 }
 
 impl<W: Write> FlagSafeBackend<W> {
@@ -58,6 +62,7 @@ impl<W: Write> FlagSafeBackend<W> {
             rows: Vec::new(),
             fixed_size: None,
             just_cleared: false,
+            has_pixel_overlay: false,
         }
     }
 
@@ -70,6 +75,7 @@ impl<W: Write> FlagSafeBackend<W> {
             rows: Vec::new(),
             fixed_size: Some(size),
             just_cleared: false,
+            has_pixel_overlay: false,
         }
     }
 
@@ -86,22 +92,38 @@ impl<W: Write> FlagSafeBackend<W> {
     }
 
     fn apply_update(&mut self, x: usize, y: usize, cell: Cell) {
+        if cell_has_graphics_sequence(&cell) {
+            if cell_starts_pixel_overlay(&cell) {
+                self.has_pixel_overlay = true;
+            }
+            let row = &mut self.rows[y];
+            if x < row.len() {
+                row[x].cell.reset();
+                row[x].skip = false;
+                row[x].is_graphics = true;
+            }
+            return;
+        }
+
         let width = Span::raw(cell.symbol()).width();
         let row = &mut self.rows[y];
         if x < row.len() {
             row[x].cell = cell;
             row[x].skip = false;
+            row[x].is_graphics = false;
         }
         if width > 1 {
             for dx in 1..width {
                 if x + dx < row.len() {
                     row[x + dx].cell.reset();
                     row[x + dx].skip = true;
+                    row[x + dx].is_graphics = false;
                 }
             }
         } else if x + 1 < row.len() && row[x + 1].skip {
             row[x + 1].cell.reset();
             row[x + 1].skip = false;
+            row[x + 1].is_graphics = false;
         }
     }
 }
@@ -116,6 +138,16 @@ impl<W: Write> Write for FlagSafeBackend<W> {
     }
 }
 
+fn cell_has_graphics_sequence(cell: &Cell) -> bool {
+    let sym = cell.symbol();
+    sym.contains('\x1b') || sym.contains('\u{10EEEE}')
+}
+
+fn cell_starts_pixel_overlay(cell: &Cell) -> bool {
+    let sym = cell.symbol();
+    sym.contains("\x1bP") || sym.contains("\x1b]1337")
+}
+
 fn cell_has_regional_indicator(cell: &Cell) -> bool {
     cell.symbol()
         .chars()
@@ -124,7 +156,11 @@ fn cell_has_regional_indicator(cell: &Cell) -> bool {
 
 fn row_has_regional_indicator(row: &[ShadowCell]) -> bool {
     row.iter()
-        .any(|entry| !entry.skip && cell_has_regional_indicator(&entry.cell))
+        .any(|entry| !entry.skip && !entry.is_graphics && cell_has_regional_indicator(&entry.cell))
+}
+
+fn row_has_graphics(row: &[ShadowCell]) -> bool {
+    row.iter().any(|entry| entry.is_graphics)
 }
 
 impl<W: Write> Backend for FlagSafeBackend<W> {
@@ -142,7 +178,14 @@ impl<W: Write> Backend for FlagSafeBackend<W> {
 
         let max_x = updates
             .iter()
-            .map(|(x, _, c)| usize::from(*x) + Span::raw(c.symbol()).width().max(1))
+            .map(|(x, _, c)| {
+                let w = if cell_has_graphics_sequence(c) {
+                    1
+                } else {
+                    Span::raw(c.symbol()).width().max(1)
+                };
+                usize::from(*x) + w
+            })
             .max()
             .unwrap_or(0);
         let max_y = updates
@@ -155,16 +198,26 @@ impl<W: Write> Backend for FlagSafeBackend<W> {
         let was_just_cleared = self.just_cleared;
         self.just_cleared = false;
 
-        // Identify rows that had a flag emoji before OR receive a flag emoji now.
+        let incoming_pixel_overlay = updates.iter().any(|(_, _, c)| cell_starts_pixel_overlay(c));
+        let pixel_overlay_active = self.has_pixel_overlay || incoming_pixel_overlay;
+
+        // Identify rows that had a flag emoji before OR receive a flag emoji now,
+        // skipping any row/frame carrying native Kitty/Sixel/iTerm2 pixel graphics.
         let mut dirty_flag_rows = BTreeSet::new();
-        if !was_just_cleared {
+        if !was_just_cleared && !pixel_overlay_active {
             for &(_, y, ref cell) in &updates {
                 if dirty_flag_rows.contains(&y) {
                     continue;
                 }
-                if row_has_regional_indicator(&self.rows[usize::from(y)])
-                    || cell_has_regional_indicator(cell)
+                let row = &self.rows[usize::from(y)];
+                if row_has_graphics(row)
+                    || updates
+                        .iter()
+                        .any(|(_, uy, uc)| *uy == y && cell_has_graphics_sequence(uc))
                 {
+                    continue;
+                }
+                if row_has_regional_indicator(row) || cell_has_regional_indicator(cell) {
                     dirty_flag_rows.insert(y);
                 }
             }
@@ -229,6 +282,7 @@ impl<W: Write> Backend for FlagSafeBackend<W> {
     fn clear(&mut self) -> io::Result<()> {
         self.rows.clear();
         self.just_cleared = true;
+        self.has_pixel_overlay = false;
         self.inner.clear()
     }
 
@@ -236,6 +290,7 @@ impl<W: Write> Backend for FlagSafeBackend<W> {
         if matches!(clear_type, ClearType::All) {
             self.rows.clear();
             self.just_cleared = true;
+            self.has_pixel_overlay = false;
         }
         self.inner.clear_region(clear_type)
     }

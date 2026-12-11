@@ -53,6 +53,8 @@ pub enum TuiCommand {
     ToggleHelp,
     /// Toggle the zoomed fullscreen circuit map popup (`z`).
     ToggleCircuitZoom,
+    /// Open the active HD visual (rider portrait, team photo, or circuit map) in the OS viewer (`o`).
+    OpenVisualExternally,
     /// Toggle Developer Mode request trace drawer (`D`).
     ToggleDevMode,
     /// Force a full screen redraw (`Ctrl+L`).
@@ -89,6 +91,7 @@ pub fn map_key_event(
     if circuit_zoom_open {
         return match event.code {
             KeyCode::Char('z' | 'q') | KeyCode::Esc => Some(TuiCommand::ToggleCircuitZoom),
+            KeyCode::Char('o') => Some(TuiCommand::OpenVisualExternally),
             _ => None,
         };
     }
@@ -126,6 +129,7 @@ pub fn map_key_event(
         KeyCode::Char(' ') => Some(TuiCommand::ToggleAutoRefresh),
         KeyCode::Char('L') => Some(TuiCommand::ToggleLocale),
         KeyCode::Char('z') => Some(TuiCommand::ToggleCircuitZoom),
+        KeyCode::Char('o') => Some(TuiCommand::OpenVisualExternally),
         KeyCode::Char('D') => Some(TuiCommand::ToggleDevMode),
         KeyCode::Char('?') => Some(TuiCommand::ToggleHelp),
         _ => None,

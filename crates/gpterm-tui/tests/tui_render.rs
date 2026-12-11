@@ -1655,17 +1655,16 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
 
     let portrait_img = DynamicImage::ImageRgb8(RgbImage::from_pixel(80, 120, Rgb([210, 40, 40])));
 
-    // Wire into Tab::Riders and verify `(z) Zoom` hint + fullscreen photo zoom popup
     let mut app = TuiApp::new(TuiOptions {
         locale: Locale::En,
         show_images: true,
+        dev_mode: true,
         initial_route: Route::Riders {
             season: Some(SeasonYear::new(2025)),
             category: Some("motogp".to_owned()),
         },
         ..TuiOptions::default()
     });
-    app.use_braille_circuits = true;
     let rider_url = "https://resources.motogp.pulselive.com/riders/93.png".to_owned();
     app.raw_images
         .insert(rider_url.clone(), portrait_img.clone());
@@ -1679,13 +1678,34 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
         team_name: Some("Ducati Lenovo Team".to_owned()),
         constructor_name: Some("Ducati".to_owned()),
         category_name: Some("MotoGP™".to_owned()),
-        portrait_url: Some(rider_url),
+        portrait_url: Some(rider_url.clone()),
         color: None,
     }];
     app.riders_table.select(Some(0));
 
+    // 1. On text-only terminals (`use_braille_circuits = true`, e.g., COSMIC Terminal):
+    // Riders & Teams display a clean official-color card with `[o]` HD viewer hint,
+    // no degraded inline Braille photo, and `z` zoom disabled for photos.
+    app.use_braille_circuits = true;
+    app.graphics_protocol = "Text (Braille circuits)";
+    let text_riders_screen = render_to_string(&mut app, 128, 30);
+    assert!(text_riders_screen.contains("[o]"));
+    assert!(text_riders_screen.contains("open HD photo"));
+    assert!(text_riders_screen.contains("Graphics: Text (Braille circuits)"));
+    assert!(text_riders_screen.contains("o Photo"));
+    assert!(!text_riders_screen.contains("z Zoom"));
+    assert!(!app.has_zoomable_circuit());
+    assert_eq!(app.openable_visual_url(), Some(rider_url.as_str()));
+
+    // 2. On graphics-capable terminals (`use_braille_circuits = false`, Kitty/Sixel/iTerm2):
+    // Riders & Teams render inline HD photos, show `(z) Zoom  (o) Open HD`, and support `z` zoom.
+    app.use_braille_circuits = false;
+    app.graphics_protocol = "Kitty HD";
     let riders_screen = render_to_string(&mut app, 128, 30);
     assert!(riders_screen.contains("(z) Zoom"));
+    assert!(riders_screen.contains("(o) Open HD"));
+    assert!(riders_screen.contains("Graphics: Kitty HD"));
+    assert!(riders_screen.contains("z Zoom  o Photo"));
     assert!(app.has_zoomable_circuit());
 
     let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
@@ -1694,7 +1714,7 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
     assert!(zoom_screen.contains("Marc Marquez — Fullscreen View (z / Esc to close)"));
     assert!(zoom_screen.contains("Ducati Lenovo Team • Ducati"));
 
-    // Also verify Tab::Teams supports `z` fullscreen zoom
+    // Also verify Tab::Teams supports `z` fullscreen zoom on HD terminals and clean card on text terminals
     let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
     app.active_tab = Tab::Teams;
     let team_url = "https://resources.motogp.pulselive.com/teams/ducati.png".to_owned();
@@ -1704,7 +1724,7 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
         name: "Ducati Lenovo Team".to_owned(),
         constructor_name: Some("Ducati".to_owned()),
         team_type: Some("Factory".to_owned()),
-        picture_url: Some(team_url),
+        picture_url: Some(team_url.clone()),
         color: None,
         rider_names: vec!["Marc Marquez".to_owned()],
     }];
@@ -1713,6 +1733,117 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
     let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
     let team_zoom_screen = render_to_string(&mut app, 128, 30);
     assert!(team_zoom_screen.contains("Ducati Lenovo Team — Fullscreen View (z / Esc to close)"));
+
+    let _ = app.apply_command(TuiCommand::ToggleCircuitZoom);
+    app.use_braille_circuits = true;
+    let text_teams_screen = render_to_string(&mut app, 128, 30);
+    assert!(text_teams_screen.contains("[o]"));
+    assert_eq!(app.openable_visual_url(), Some(team_url.as_str()));
+    assert!(!app.has_zoomable_circuit());
+}
+
+#[test]
+fn flag_safe_backend_preserves_kitty_sixel_and_iterm2_graphics_without_line_wipes() {
+    use gpterm_tui::FlagSafeBackend;
+    use ratatui::layout::Size;
+    use ratatui::text::Line;
+    use ratatui::widgets::Paragraph;
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+    impl io::Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("buf").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // Verify `o` maps to OpenVisualExternally both normally and inside zoom popup
+    let o_key =
+        KeyEvent::new_with_kind(KeyCode::Char('o'), KeyModifiers::NONE, KeyEventKind::Press);
+    assert_eq!(
+        map_key_event(o_key, false, false),
+        Some(TuiCommand::OpenVisualExternally)
+    );
+    assert_eq!(
+        map_key_event(o_key, false, true),
+        Some(TuiCommand::OpenVisualExternally)
+    );
+
+    let sink = SharedBuf::default();
+    let backend = FlagSafeBackend::with_fixed_size(sink.clone(), Size::new(40, 4));
+    let mut terminal = Terminal::new(backend).expect("flag safe terminal");
+
+    // Frame 1: Row 1 has a flag emoji on the left AND a Kitty image placeholder (`\u{10EEEE}`) on the right
+    terminal
+        .draw(|f| {
+            let lines = vec![
+                Line::from("HEADER"),
+                Line::from("│ 🇪🇸 Marc Marquez   │ \u{10EEEE}\u{10EEEE} │"),
+                Line::from("│ 🇫🇷 Fabio Quartar  │      │"),
+                Line::from("FOOTER"),
+            ];
+            f.render_widget(Paragraph::new(lines), f.area());
+        })
+        .expect("frame 1");
+    sink.0.lock().expect("buf").clear();
+
+    // Frame 2: Scroll changes row 1 (which carries Kitty graphics) -> must NOT emit `\x1b[2K` on row 1
+    terminal
+        .draw(|f| {
+            let lines = vec![
+                Line::from("HEADER"),
+                Line::from("│ 🇮🇹 Pecco Bagnaia  │ \u{10EEEE}\u{10EEEE} │"),
+                Line::from("│ 🇫🇷 Fabio Quartar  │      │"),
+                Line::from("FOOTER"),
+            ];
+            f.render_widget(Paragraph::new(lines), f.area());
+        })
+        .expect("frame 2");
+    let frame2 = String::from_utf8(sink.0.lock().expect("buf").clone()).expect("utf8");
+    assert!(
+        !frame2.contains("\x1b[2K"),
+        "rows carrying Kitty graphics placeholders must never be line-wiped"
+    );
+
+    // Frame 3: Sixel overlay (`\x1bP...`) drawn on row 0 -> subsequent flag updates must NOT wipe with `\x1b[2K`
+    let sixel_sink = SharedBuf::default();
+    let sixel_backend = FlagSafeBackend::with_fixed_size(sixel_sink.clone(), Size::new(40, 4));
+    let mut sixel_terminal = Terminal::new(sixel_backend).expect("sixel terminal");
+    sixel_terminal
+        .draw(|f| {
+            let buf = f.buffer_mut();
+            if let Some(c) = buf.cell_mut((20, 0)) {
+                c.set_symbol("\x1bPq#0;2;0;0;0\x1b\\");
+            }
+            if let Some(c) = buf.cell_mut((2, 1)) {
+                c.set_symbol("🇪🇸");
+            }
+        })
+        .expect("frame 3 sixel");
+    sixel_sink.0.lock().expect("buf").clear();
+
+    sixel_terminal
+        .draw(|f| {
+            let lines = vec![
+                Line::from("TOP"),
+                Line::from("│                   │"),
+                Line::from("│ 🇫🇷 Fabio          │"),
+                Line::from("FOOTER"),
+            ];
+            f.render_widget(Paragraph::new(lines), f.area());
+        })
+        .expect("frame 4 under sixel");
+    let frame4 = String::from_utf8(sixel_sink.0.lock().expect("buf").clone()).expect("utf8");
+    assert!(
+        !frame4.contains("\x1b[2K"),
+        "active Sixel/iTerm2 pixel overlay must suppress line wipes"
+    );
 }
 
 #[test]

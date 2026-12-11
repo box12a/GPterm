@@ -1,7 +1,7 @@
 //! Centered fullscreen visual zoom popup (`z`) supporting:
 //! - official circuit maps (native Kitty/Sixel/iTerm2 HD pixels or 2×4 colored Unicode Braille)
 //!   with official marker legend and circuit technical specifications, and
-//! - official rider portraits and team photos (native HD pixels or dual-color 2×4 Unicode Braille).
+//! - official rider portraits and team photos on native HD graphics terminals (Kitty/Sixel/iTerm2).
 
 use gpterm_core::{CircuitSpecs, Locale, RgbColor, TextKey};
 use ratatui::Frame;
