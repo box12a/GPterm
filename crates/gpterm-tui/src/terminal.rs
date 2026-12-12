@@ -1,9 +1,8 @@
-//! Crossterm terminal lifecycle management with RAII cleanup, panic safety, and a
-//! flag-safe Ratatui backend that prevents Regional Indicator emoji ghost glyphs on scroll
-//! without full-screen flashing.
-//!
-//! Intentionally leaves mouse capture disabled by default so native terminal text
-//! selection and copy-paste continue working seamlessly.
+//! Crossterm terminal lifecycle management with RAII cleanup, panic safety, optional
+//! `btop`/`htop`-style mouse capture (enabled by default; `--no-mouse` opts out, and
+//! `Shift + drag` preserves native terminal text selection), OSC 22 pointer shape updates,
+//! and a flag-safe Ratatui backend that prevents Regional Indicator emoji ghost glyphs on
+//! scroll without full-screen flashing.
 
 use std::collections::BTreeSet;
 use std::io::{self, Stdout, Write};
