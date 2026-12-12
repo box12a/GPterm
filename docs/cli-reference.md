@@ -103,4 +103,5 @@ broadcast_delay_secs = 0
 live_poll_interval_ms = 3000
 show_images = true
 enable_colors = true
+emoji_flags = true
 ```

@@ -4,9 +4,32 @@
 
 ## Active Issues & Known Gotchas
 
-- **API v1 → v2 Cutover**: `GET /motogp/v1/results/standings` now returns `HTTP 410 Gone`; GPterm uses `GET /motogp/v2/results/world-standings` natively for Riders, Constructors, and Teams (`is_derived: false`, keeping derived aggregation only as a fallback for historical seasons lacking native rows). Full v1+v2 OpenAPI 3.1 docs live in sibling repo `/media/NVME-500Go/Programmation/motogp-api-docs`.
+- **API v1 → v2 Cutover**: `GET /motogp/v1/results/standings` now returns `HTTP 410 Gone`; GPterm uses `GET /motogp/v2/results/world-standings` natively for Riders, Constructors, and Teams (`is_derived: false`, keeping derived aggregation only as a fallback for historical seasons lacking native rows). Full v1+v2 OpenAPI 3.1 docs live in the companion repository [box12a/motogp-api-docs](https://github.com/box12a/motogp-api-docs).
 - **Distinct Category UUIDs Across APIs**: Results API, Broadcast `/teams`, and Broadcast `/events` use different category UUIDs — always bridge them via numeric `legacy_id` / `timing_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3).
 - **Host System Skill Directory**: `/skills/system/` is intentionally ignored in `.gitignore` and must not be deleted or modified.
+
+---
+
+## [2026-12#043] Pre-release polish: OS-specific Quick Start (Linux/Windows/macOS/BSD), doc sync, `.gitignore` hardening, and local-path cleanup
+
+- **Timestamp (UTC)**: 2026-12-12T15:54:04Z
+- **Agent**: `Antigravity`
+- **Branch**: `chore/pre-release-docs-and-cleanup`
+- **Scope**: `docs`
+- **Commit**: Linked via `Journal-Ref: 2026-12#043`
+
+### Summary
+Prepared the repository for public GitHub release and pre-release code audit: split `README.md` Quick Start into per-platform guides (Linux tested on Arch, Windows tested, macOS & BSD community-supported via pure-Rust `rustls`), synced `docs/{README,tui-guide,cli-reference}.md` and `NoteGraphicsTerminalPhotos` (adding Rio) with the latest Live telemetry & v2 Standings features, removed personal `docs/screenshots/README.md`, hardened `.gitignore`, and replaced all local filesystem paths in `.agents/` with the public GitHub URL `https://github.com/box12a/motogp-api-docs`.
+
+### Files Changed
+- `[DEL]` `docs/screenshots/README.md`
+- `[MOD]` `README.md`, `docs/{README.md,cli-reference.md,tui-guide.md}`, `.gitignore`, `.agents/context/api-reference.md`, `crates/gpterm-core/src/i18n/mod.rs`
+
+### Verification
+- Zero local filesystem paths in tracked files; `cargo fmt`, `cargo clippy -D warnings`, `cargo test` (81 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- Ready for pre-release code audit before merging `develop` into `main` and tagging `v0.1.0`.
 
 ---
 
@@ -204,29 +227,6 @@ Built true historical per-season `Riders` rosters from Broadcast `/teams` (fixin
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#033] Add clickable cross-view links in `Details & Visuals`, navigation history (`Backspace` / `Alt+←`), and clickable previous championship history for Riders & Teams
-
-- **Timestamp (UTC)**: 2026-12-12T12:17:54Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-cross-links-and-history`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#033`
-
-### Summary
-Added clickable `↗` cross-view links inside `Details & Visuals` (`Live` Event/Rider/Team, `Standings` Rider/Team, `Calendar → Session` Rider/Team, `Riders` Team, `Teams` Roster Riders), a multi-step Back navigation history (`Backspace` / `Alt+←` / right-click / contextual `⌫ Back` footer button) with `PendingSelect` fuzzy auto-highlight, and clickable **Previous Championships** history for Riders (via `GET /motogp/v1/riders/{legacyId}/statistics` handling Moto2/Moto3 rookies & multi-year paddock gaps) and Teams (via cached v2 team standings with sponsor-resilient matching).
-
-### Files Changed
-- `[NEW]` `crates/gpterm-api/tests/fixtures/broadcast_rider_statistics_bulega.json`
-- `[MOD]` `crates/gpterm-api`, `crates/gpterm-core`, `crates/gpterm-tui`, `.agents/context/api-reference.md`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (75 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
