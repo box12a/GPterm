@@ -473,6 +473,18 @@ fn decodes_official_svg_via_resvg_and_png_via_image() {
 
     assert!(decode_image_bytes(&[], None, None).is_err());
     assert!(decode_image_bytes(b"not an image", Some("image/png"), None).is_err());
+
+    // Vector circuit SVGs rasterize cleanly up to 1920px on the long edge for sharp fullscreen zoom.
+    let hd_svg =
+        br##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200">
+        <rect x="0" y="0" width="400" height="200" fill="#181a20"/>
+        <path d="M 20 100 L 380 100" stroke="#e10600" stroke-width="6"/>
+    </svg>"##;
+    let decoded_hd =
+        decode_image_bytes(hd_svg, Some("image/svg+xml"), Some("https://cdn/info.svg"))
+            .expect("hd svg rasterization");
+    assert_eq!(decoded_hd.width(), 1920);
+    assert_eq!(decoded_hd.height(), 960);
 }
 
 #[test]

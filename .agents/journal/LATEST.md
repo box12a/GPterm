@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#038] Use `FilterType::Lanczos3` anti-aliased image scaling and 1920px SVG rasterization
+
+- **Timestamp (UTC)**: 2026-12-12T14:31:10Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-smooth-image-scaling`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#038`
+
+### Summary
+Replaced `Resize::Scale(None)` (which defaulted to jagged nearest-neighbor `FilterType::Nearest` in `ratatui-image`) with `Resize::Scale(Some(FilterType::Lanczos3))` across `render_image_box` and `compute_circuit_box_height` for crisp anti-aliased scaling of HD circuits and photos, raised `SVG_MAX_EDGE_PX` from `1280` to `1920` (with `.clamp(0.1, 16.0)` and `.round()` for exact aspect ratios), and added a 1920px SVG rasterization regression test.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{images.rs,views/mod.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#037] Scale and center HD zoomed circuit maps and photos (`Resize::Scale`, 1280px SVG rasterization, `96% × 94%` zoom popup)
 
 - **Timestamp (UTC)**: 2026-12-12T14:16:46Z
@@ -204,28 +226,6 @@ Added full `btop`/`htop`-style mouse support powered by a render-time `HitMap`: 
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (69 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#028] Eliminate full-screen clears via pure incremental dirty-flag rendering, DEC Mode 2026 atomic diffs, and cache-coalesced transitions
-
-- **Timestamp (UTC)**: 2026-12-11T19:42:23Z
-- **Agent**: `Antigravity`
-- **Branch**: `perf/tui-incremental-dirty-redraw`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#028`
-
-### Summary
-Removed legacy full-screen `\x1b[2J` clears across tabs, sub-tabs, seasons, categories, popups (`?`, `z`, `D`), locale switches, async fetches, Live auto-refresh, and image decoding (reserving clears strictly for `Ctrl+L` and native Kitty/Sixel/iTerm2 overlays); kept previous rows visible during season fetches (clearing only on errors); converted `run_tui` to an event-driven dirty-flag loop with `Event::Resize` support, 1 Hz Live countdown ticks, and 12ms disk-cache coalescing; wrapped all `FlagSafeBackend::draw` diffs in DEC Mode 2026.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/{app.rs,terminal.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (67 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
