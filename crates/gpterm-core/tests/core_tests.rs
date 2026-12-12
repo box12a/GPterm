@@ -859,6 +859,8 @@ fn formats_local_24h_times_with_automatic_year_and_classifies_live_session_state
     let mut snap = LiveTimingSnapshot {
         category: "MotoGP".to_owned(),
         event_name: "VALENCIA TEST".to_owned(),
+        event_short_name: Some("VC1".to_owned()),
+        season_year: Some(SeasonYear::new(2027)),
         circuit_name: "Circuit Ricardo Tormo".to_owned(),
         session_shortname: "FP2".to_owned(),
         session_name: Some("Session 2".to_owned()),
@@ -873,6 +875,7 @@ fn formats_local_24h_times_with_automatic_year_and_classifies_live_session_state
         circuit_asset_url: None,
         circuit_specs: None,
         weather: None,
+        active_schedule_slot: None,
         next_up: None,
         riders: Vec::new(),
     };
@@ -1183,4 +1186,173 @@ async fn fetches_rider_and_team_previous_championship_history_handling_gaps_and_
         .expect("seasonal riders from teams");
     assert!(!riders_2025.is_empty());
     assert!(riders_2025.iter().all(|r| r.team_name.is_some()));
+}
+
+#[test]
+fn parse_hex_never_panics_on_multibyte_utf8_inputs() {
+    for malformed in [
+        "—", "#—", "€", "#€", "aééa", "#aééa", "€€", "#€€", "ééé", "😀ab",
+    ] {
+        assert_eq!(
+            RgbColor::parse_hex(malformed),
+            None,
+            "malformed UTF-8 color '{malformed}' must return None without panicking"
+        );
+    }
+    assert_eq!(
+        RgbColor::parse_hex("#e10600"),
+        Some(RgbColor::new(225, 6, 0))
+    );
+    assert_eq!(RgbColor::parse_hex("0f8"), Some(RgbColor::new(0, 255, 136)));
+}
+
+fn sample_thai_broadcast_events() -> Vec<gpterm_api::models::broadcast::BroadcastEventDto> {
+    use gpterm_api::models::broadcast::{
+        BroadcastCategoryDto, BroadcastEventDto, EventBroadcastSlotDto,
+    };
+
+    vec![BroadcastEventDto {
+        name: Some("PT Grand Prix of Thailand".to_owned()),
+        shortname: Some("THA".to_owned()),
+        broadcasts: vec![
+            EventBroadcastSlotDto {
+                shortname: Some("FP1".to_owned()),
+                slot_type: Some("SPORT".to_owned()),
+                date_start: Some("2027-03-02T14:00:00+00:00".to_owned()),
+                date_end: Some("2027-03-02T14:45:00+00:00".to_owned()),
+                category: Some(BroadcastCategoryDto {
+                    name: Some("MotoGP".to_owned()),
+                    ..BroadcastCategoryDto::default()
+                }),
+                ..EventBroadcastSlotDto::default()
+            },
+            EventBroadcastSlotDto {
+                shortname: Some("PR".to_owned()),
+                slot_type: Some("SPORT".to_owned()),
+                date_start: Some("2027-03-02T18:00:00+00:00".to_owned()),
+                date_end: Some("2027-03-02T19:00:00+00:00".to_owned()),
+                category: Some(BroadcastCategoryDto {
+                    name: Some("MotoGP".to_owned()),
+                    ..BroadcastCategoryDto::default()
+                }),
+                ..EventBroadcastSlotDto::default()
+            },
+        ],
+        ..BroadcastEventDto::default()
+    }]
+}
+
+#[test]
+fn live_polling_stays_awake_past_scheduled_start_and_sleeps_when_slot_confirmed_finished() {
+    use chrono::{TimeZone, Utc};
+    use gpterm_core::domain::{LiveRiderRow, LiveTimingSnapshot};
+
+    let events = sample_thai_broadcast_events();
+    let utc = |h, m, s| {
+        Utc.with_ymd_and_hms(2027, 3, 2, h, m, s)
+            .single()
+            .expect("utc")
+    };
+
+    // 1. At T-3m (13:57): outside active window -> Standby
+    assert!(
+        gpterm_core::select_active_sport_slot_from_broadcast_events(
+            &events,
+            Some("THA"),
+            utc(13, 57, 0)
+        )
+        .is_none()
+    );
+
+    // 2. At T-1m (13:59): inside wake-up lead [13:58..15:00] -> Awake
+    let active_pre = gpterm_core::select_active_sport_slot_from_broadcast_events(
+        &events,
+        Some("THA"),
+        utc(13, 59, 0),
+    )
+    .expect("active slot at T-1m");
+    assert_eq!(active_pre.session_label.as_deref(), Some("FP1"));
+
+    // 3. At T+5s (14:00:05): `next_up` already jumped to PR (18:00), while Gateway still shows
+    // previous session (Moto3 FP1 FINISHED). Active slot MUST keep polling awake!
+    let t_plus_5s = utc(14, 0, 5);
+    let next_at_t5 =
+        gpterm_core::select_next_upcoming_from_broadcast_events(&events, Some("THA"), t_plus_5s)
+            .expect("next slot jumps to PR");
+    assert_eq!(next_at_t5.session_label.as_deref(), Some("PR"));
+    assert!(!next_at_t5.is_in_live_window(t_plus_5s));
+
+    let active_at_t5 = gpterm_core::select_active_sport_slot_from_broadcast_events(
+        &events,
+        Some("THA"),
+        t_plus_5s,
+    )
+    .expect("FP1 active slot remains open at T+5s");
+    assert_eq!(active_at_t5.session_label.as_deref(), Some("FP1"));
+
+    let mut snap = LiveTimingSnapshot {
+        category: "Moto3".to_owned(),
+        event_name: "PT Grand Prix of Thailand".to_owned(),
+        event_short_name: Some("THA".to_owned()),
+        season_year: Some(SeasonYear::new(2027)),
+        circuit_name: "Chang".to_owned(),
+        session_shortname: "FP1".to_owned(),
+        session_name: None,
+        session_kind: SessionKind::FreePractice,
+        is_live: false,
+        status_code: Some("F".to_owned()),
+        date_formatted: None,
+        total_laps: None,
+        remaining: None,
+        country_iso: Some("TH".to_owned()),
+        flag_emoji: Some("🇹🇭".to_owned()),
+        circuit_asset_url: None,
+        circuit_specs: None,
+        weather: None,
+        active_schedule_slot: Some(active_at_t5.clone()),
+        next_up: Some(next_at_t5),
+        riders: Vec::new(),
+    };
+    assert!(
+        snap.should_poll_live_at(t_plus_5s),
+        "must NOT fall back to standby at T+5s when delayed session has not started"
+    );
+
+    // 4. Even if Gateway pre-populates MotoGP FP1 header with 0 laps & status "F" at T+5s -> stay awake!
+    snap.category = "MotoGP".to_owned();
+    snap.riders = vec![LiveRiderRow {
+        position: None,
+        rider_number: "93".to_owned(),
+        rider_name: "Marc MARQUEZ".to_owned(),
+        nation: Some("ESP".to_owned()),
+        flag_emoji: None,
+        team_name: None,
+        bike_name: None,
+        best_lap: None,
+        best_lap_num: None,
+        last_lap: None,
+        laps: Some(0),
+        gap_first: None,
+        gap_prev: None,
+        status: Some("NC".to_owned()),
+        track_status: None,
+        on_pit: true,
+        color: None,
+    }];
+    assert!(
+        snap.should_poll_live_at(t_plus_5s),
+        "pre-populated 0-lap grid at T+5s must keep polling"
+    );
+
+    // 5. Once MotoGP FP1 finishes with recorded laps (e.g., at 14:44) -> drops cleanly to Standby
+    snap.riders[0].laps = Some(18);
+    snap.riders[0].best_lap = Some("1'29.102".to_owned());
+    assert!(
+        !snap.should_poll_live_at(utc(14, 44, 0)),
+        "confirmed FINISHED session with laps drops cleanly to standby"
+    );
+
+    // 6. And after scheduled end (14:46) with matching slot FINISHED -> Standby even without riders
+    snap.riders.clear();
+    assert!(!snap.should_poll_live_at(utc(14, 46, 0)));
 }

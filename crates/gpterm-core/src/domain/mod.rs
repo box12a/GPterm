@@ -905,6 +905,12 @@ pub struct LiveTimingSnapshot {
     pub category: String,
     /// Event title (e.g., `"VALENCIA TEST"`).
     pub event_name: String,
+    /// Short three-letter event code (e.g., `"THA"`, `"VC1"`) for reliable cross-linking.
+    #[serde(default)]
+    pub event_short_name: Option<String>,
+    /// Championship season year of the live event when provided by the Timing Gateway.
+    #[serde(default)]
+    pub season_year: Option<SeasonYear>,
     /// Circuit display name.
     pub circuit_name: String,
     /// Session shortname (e.g., `"FP2"`, `"SQ"`, `"RAC"`).
@@ -936,6 +942,10 @@ pub struct LiveTimingSnapshot {
     pub circuit_specs: Option<CircuitSpecs>,
     /// Structured track weather enriched best-effort from Results API sessions when published.
     pub weather: Option<TrackWeather>,
+    /// Currently active scheduled track session whose live wake-up window `[start - 2m, end + 15m]`
+    /// includes `now`, decoupled from [`Self::next_up`] so delayed starts never fall back to standby at `T+0:01`.
+    #[serde(default)]
+    pub active_schedule_slot: Option<UpcomingSchedule>,
     /// Next scheduled track session (all categories) or next upcoming event with countdown timestamp.
     pub next_up: Option<UpcomingSchedule>,
     /// Ordered rider rows.
@@ -960,4 +970,73 @@ impl LiveTimingSnapshot {
             LiveSessionState::Finished
         }
     }
+
+    /// Returns `true` when this snapshot corresponds to the exact scheduled track session `slot`
+    /// (matching event shortname when both are present, category, and session short label).
+    #[must_use]
+    pub fn matches_schedule_slot(&self, slot: &UpcomingSchedule) -> bool {
+        let Some(slot_session) = slot.session_label.as_deref() else {
+            return false;
+        };
+        if normalize_alnum_lower(&self.session_shortname) != normalize_alnum_lower(slot_session) {
+            return false;
+        }
+        if let Some(slot_cat) = slot.category_name.as_deref()
+            && normalize_alnum_lower(&self.category) != normalize_alnum_lower(slot_cat)
+        {
+            return false;
+        }
+        if let (Some(snap_ev), Some(slot_ev)) = (
+            self.event_short_name.as_deref(),
+            slot.event_short_name.as_deref(),
+        ) && normalize_alnum_lower(snap_ev) != normalize_alnum_lower(slot_ev)
+        {
+            return false;
+        }
+        true
+    }
+
+    /// Returns `true` when at least one rider has recorded a completed lap or lap time,
+    /// distinguishing a truly finished session from a pre-populated empty grid before lights out.
+    #[must_use]
+    pub fn has_recorded_lap_activity(&self) -> bool {
+        self.riders.iter().any(|r| {
+            r.laps.is_some_and(|l| l > 0)
+                || r.best_lap.as_deref().is_some_and(|t| !t.trim().is_empty())
+        })
+    }
+
+    /// Determines whether live polling should stay active at UTC timestamp `now`:
+    /// - Always `true` during `Live`, `RedFlag`, `Interrupted`, or `Delayed` sessions.
+    /// - During `Finished`, stays `true` while an active scheduled window `[start - 2m, end + 15m]`
+    ///   is open UNLESS the snapshot already confirms that exact scheduled slot as `Finished`
+    ///   (either past scheduled `end`, or past `start` with recorded lap activity).
+    #[must_use]
+    pub fn should_poll_live_at(&self, now: DateTime<Utc>) -> bool {
+        if self.session_state() != LiveSessionState::Finished {
+            return true;
+        }
+        let Some(slot) = self.active_schedule_slot.as_ref().or(self.next_up.as_ref()) else {
+            return false;
+        };
+        if !slot.is_in_live_window(now) {
+            return false;
+        }
+        if self.matches_schedule_slot(slot) {
+            let past_end = slot.end_utc().is_some_and(|end| now >= end);
+            let past_start_with_laps = slot.start_utc().is_some_and(|start| now > start)
+                && self.has_recorded_lap_activity();
+            if past_end || past_start_with_laps {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn normalize_alnum_lower(raw: &str) -> String {
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }

@@ -592,8 +592,9 @@ impl TuiApp {
     }
 
     /// Returns `true` when Live Timing should actively poll the API at `poll_interval`:
-    /// only when `auto_refresh` is enabled AND either the session is live or the next scheduled
-    /// session is within its active live window (`[T-2 min, end + 15 min]`).
+    /// only when `auto_refresh` is enabled AND either the session is non-finished
+    /// (`Live`, `RedFlag`, `Interrupted`, `Delayed`) or an active scheduled session window
+    /// (`[T-2 min, end + 15 min]`) is still awaiting start/completion.
     pub fn is_live_polling_active(&self) -> bool {
         if !self.auto_refresh {
             return false;
@@ -601,14 +602,7 @@ impl TuiApp {
         let Some(snapshot) = &self.live else {
             return false;
         };
-        if snapshot.is_live {
-            return true;
-        }
-        let now = self.current_utc();
-        snapshot
-            .next_up
-            .as_ref()
-            .is_some_and(|next| next.is_in_live_window(now))
+        snapshot.should_poll_live_at(self.current_utc())
     }
 
     /// Returns the active circuit `(image_url, circuit_name)` when the current screen has a circuit map.

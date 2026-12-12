@@ -30,8 +30,8 @@ pub use domain::{
 pub use error::{CoreError, CoreResult};
 pub use i18n::{Locale, TextKey, translate};
 pub use service::{
-    MotoGpService, extract_circuit_specs, select_latest_event,
-    select_next_upcoming_from_broadcast_events,
+    MotoGpService, extract_circuit_specs, select_active_sport_slot_from_broadcast_events,
+    select_latest_event, select_next_upcoming_from_broadcast_events,
 };
 pub use trace::{RequestSource, RequestTrace, RequestTracer};
 

@@ -1227,42 +1227,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
 
     /// Fetches a real-time live timing snapshot (never served from disk cache).
     pub async fn live_timing(&self) -> CoreResult<LiveTimingSnapshot> {
-        const LIVE_ENDPOINT: &str = "/motogp/v1/timing-gateway/livetiming-lite";
-        let started = Instant::now();
-        if self.policy == CachePolicy::OfflineOnly {
-            self.record_trace(
-                LIVE_ENDPOINT,
-                RequestSource::Error,
-                "OFFLINE",
-                started,
-                None,
-            );
-            return Err(CoreError::OfflineCacheMiss {
-                key: "timing-gateway/livetiming-lite".to_owned(),
-            });
-        }
-        let feed = match self.client.live_timing_lite().await {
-            Ok(feed) => {
-                self.record_trace(
-                    LIVE_ENDPOINT,
-                    RequestSource::HttpOk,
-                    "HTTP 200",
-                    started,
-                    None,
-                );
-                feed
-            }
-            Err(api_err) => {
-                self.record_trace(
-                    LIVE_ENDPOINT,
-                    RequestSource::Error,
-                    format_api_error_status(&api_err),
-                    started,
-                    None,
-                );
-                return Err(CoreError::Api(api_err));
-            }
-        };
+        let feed = self.fetch_live_timing_feed().await?;
         let session_kind = feed.head.session_kind();
         let is_live = feed.head.is_session_live();
         let country_iso = feed
@@ -1283,14 +1248,29 @@ impl<C: MotoGpClient> MotoGpService<C> {
             .category
             .clone()
             .unwrap_or_else(|| "MotoGP".to_owned());
-        let event_shortname = feed.head.event_shortname.clone();
+        let event_shortname = feed
+            .head
+            .event_shortname
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                feed.event
+                    .as_ref()
+                    .and_then(|e| e.shortname.clone())
+                    .filter(|s| !s.trim().is_empty())
+            });
+        let season_year = feed
+            .event
+            .as_ref()
+            .and_then(|e| e.season)
+            .map(SeasonYear::new);
         let circuit_name = feed.head.circuit_name.unwrap_or_default();
         let session_shortname = feed.head.session_shortname.clone().unwrap_or_default();
 
         let weather = self
             .lookup_live_session_weather(event_shortname.as_deref(), &category, &session_shortname)
             .await;
-        let (next_up, circuit_specs) = self
+        let (active_schedule_slot, next_up, circuit_specs) = self
             .lookup_live_schedule_and_specs(event_shortname.as_deref(), &circuit_name, Utc::now())
             .await;
 
@@ -1301,6 +1281,8 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 .event_tv_name
                 .or_else(|| feed.event.as_ref().and_then(|e| e.name.clone()))
                 .unwrap_or_default(),
+            event_short_name: event_shortname,
+            season_year,
             circuit_name,
             session_shortname,
             session_name: feed
@@ -1323,9 +1305,51 @@ impl<C: MotoGpClient> MotoGpService<C> {
             circuit_asset_url,
             circuit_specs,
             weather,
+            active_schedule_slot,
             next_up,
             riders,
         })
+    }
+
+    async fn fetch_live_timing_feed(
+        &self,
+    ) -> CoreResult<gpterm_api::models::live_timing::LiveTimingFeedDto> {
+        const LIVE_ENDPOINT: &str = "/motogp/v1/timing-gateway/livetiming-lite";
+        let started = Instant::now();
+        if self.policy == CachePolicy::OfflineOnly {
+            self.record_trace(
+                LIVE_ENDPOINT,
+                RequestSource::Error,
+                "OFFLINE",
+                started,
+                None,
+            );
+            return Err(CoreError::OfflineCacheMiss {
+                key: "timing-gateway/livetiming-lite".to_owned(),
+            });
+        }
+        match self.client.live_timing_lite().await {
+            Ok(feed) => {
+                self.record_trace(
+                    LIVE_ENDPOINT,
+                    RequestSource::HttpOk,
+                    "HTTP 200",
+                    started,
+                    None,
+                );
+                Ok(feed)
+            }
+            Err(api_err) => {
+                self.record_trace(
+                    LIVE_ENDPOINT,
+                    RequestSource::Error,
+                    format_api_error_status(&api_err),
+                    started,
+                    None,
+                );
+                Err(CoreError::Api(api_err))
+            }
+        }
     }
 
     async fn lookup_live_session_weather(
@@ -1356,7 +1380,11 @@ impl<C: MotoGpClient> MotoGpService<C> {
         current_event_short: Option<&str>,
         current_circuit_name: &str,
         now: DateTime<Utc>,
-    ) -> (Option<UpcomingSchedule>, Option<CircuitSpecs>) {
+    ) -> (
+        Option<UpcomingSchedule>,
+        Option<UpcomingSchedule>,
+        Option<CircuitSpecs>,
+    ) {
         let current_year = u16::try_from(now.year()).unwrap_or(2026);
         let mut all_events = Vec::new();
         for year_raw in [current_year, current_year.saturating_add(1)] {
@@ -1374,6 +1402,8 @@ impl<C: MotoGpClient> MotoGpService<C> {
 
         let circuit_specs =
             find_circuit_specs_for_live(&all_events, current_event_short, current_circuit_name);
+        let mut active_slot =
+            select_active_sport_slot_from_broadcast_events(&all_events, current_event_short, now);
 
         if let Some(mut upcoming) =
             select_next_upcoming_from_broadcast_events(&all_events, current_event_short, now)
@@ -1394,15 +1424,25 @@ impl<C: MotoGpClient> MotoGpService<C> {
                         self.client.broadcast_event(ev_id)
                     })
                     .await
-                    && let Some(slot) = earliest_future_sport_slot(&detail.broadcasts, now)
                 {
-                    upcoming.category_name = slot.category.as_ref().and_then(|c| c.name.clone());
-                    upcoming.session_label = slot.shortname.clone().or_else(|| slot.name.clone());
-                    upcoming.start_iso.clone_from(&slot.date_start);
-                    upcoming.end_iso.clone_from(&slot.date_end);
+                    if active_slot.is_none() {
+                        active_slot = select_active_sport_slot_from_broadcast_events(
+                            std::slice::from_ref(&detail),
+                            current_event_short,
+                            now,
+                        );
+                    }
+                    if let Some(slot) = earliest_future_sport_slot(&detail.broadcasts, now) {
+                        upcoming.category_name =
+                            slot.category.as_ref().and_then(|c| c.name.clone());
+                        upcoming.session_label =
+                            slot.shortname.clone().or_else(|| slot.name.clone());
+                        upcoming.start_iso.clone_from(&slot.date_start);
+                        upcoming.end_iso.clone_from(&slot.date_end);
+                    }
                 }
             }
-            return (Some(upcoming), circuit_specs);
+            return (active_slot, Some(upcoming), circuit_specs);
         }
 
         // Fallback to Results calendar dates if Broadcast `/events` returned no future slots.
@@ -1417,6 +1457,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 let is_next =
                     current_event_short.is_none_or(|cur| !cur.eq_ignore_ascii_case(&ev.short_name));
                 return (
+                    active_slot,
                     Some(UpcomingSchedule {
                         is_next_event: is_next,
                         event_name: ev.name,
@@ -1435,7 +1476,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
             }
         }
 
-        (None, circuit_specs)
+        (active_slot, None, circuit_specs)
     }
 
     async fn fetch_world_standings_dto(
@@ -2212,23 +2253,58 @@ fn build_upcoming_from_broadcast(
     }
 }
 
+/// Selects the currently active `SPORT` broadcast slot (across all categories) whose live wake-up
+/// window `[start - 2 minutes, end + 15 minutes]` contains `now`.
+///
+/// When two adjacent sessions' windows overlap (e.g., the `+15m` tail of a finished Moto3 session
+/// overlapping the `-2m` wake-up lead of an upcoming Moto2 session), returns the slot with the
+/// **latest** start timestamp so the imminent/starting session always takes precedence.
+#[must_use]
+pub fn select_active_sport_slot_from_broadcast_events(
+    events: &[BroadcastEventDto],
+    current_event_short: Option<&str>,
+    now: DateTime<Utc>,
+) -> Option<UpcomingSchedule> {
+    let mut best: Option<(DateTime<Utc>, UpcomingSchedule)> = None;
+
+    for ev in events {
+        for slot in ev.broadcasts.iter().filter(|s| is_sport_broadcast_slot(s)) {
+            let Some(start) = slot.date_start.as_deref().and_then(parse_broadcast_ts) else {
+                continue;
+            };
+            let candidate = build_upcoming_from_broadcast(ev, Some(slot), current_event_short);
+            if candidate.is_in_live_window(now)
+                && best
+                    .as_ref()
+                    .is_none_or(|(best_start, _)| start > *best_start)
+            {
+                best = Some((start, candidate));
+            }
+        }
+    }
+
+    best.map(|(_, slot)| slot)
+}
+
+fn is_sport_broadcast_slot(slot: &EventBroadcastSlotDto) -> bool {
+    let is_sport = slot
+        .slot_type
+        .as_deref()
+        .is_none_or(|t| t.eq_ignore_ascii_case("SPORT"));
+    let is_not_media = !slot
+        .kind
+        .as_deref()
+        .is_some_and(|k| k.eq_ignore_ascii_case("PRESS"));
+    is_sport && is_not_media
+}
+
 fn earliest_future_sport_slot(
     slots: &[EventBroadcastSlotDto],
     now: DateTime<Utc>,
 ) -> Option<&EventBroadcastSlotDto> {
     slots
         .iter()
-        .filter(|s| {
-            let is_sport = s
-                .slot_type
-                .as_deref()
-                .is_none_or(|t| t.eq_ignore_ascii_case("SPORT"));
-            let is_not_media = !s
-                .kind
-                .as_deref()
-                .is_some_and(|k| k.eq_ignore_ascii_case("PRESS"));
-            is_sport && is_not_media
-        })
+        .filter(|s| is_sport_broadcast_slot(s))
         .filter_map(|s| {
             let start = s.date_start.as_deref().and_then(parse_broadcast_ts)?;
             if start > now { Some((start, s)) } else { None }

@@ -47,6 +47,8 @@ fn sample_live_snapshot() -> LiveTimingSnapshot {
     LiveTimingSnapshot {
         category: "MotoGP".to_owned(),
         event_name: "VALENCIA TEST".to_owned(),
+        event_short_name: Some("VC1".to_owned()),
+        season_year: Some(SeasonYear::new(2027)),
         circuit_name: "Circuit Ricardo Tormo".to_owned(),
         session_shortname: "FP2".to_owned(),
         session_name: Some("Session 2".to_owned()),
@@ -68,6 +70,7 @@ fn sample_live_snapshot() -> LiveTimingSnapshot {
             constructed: Some(1999),
         }),
         weather: Some(sample_weather()),
+        active_schedule_slot: None,
         next_up: Some(UpcomingSchedule {
             is_next_event: false,
             event_name: "VALENCIA TEST".to_owned(),
@@ -2969,4 +2972,87 @@ fn toggles_live_footer_between_auto_and_red_manual_indicator() {
     assert!(contextual_footer_bar(&app).contains("Espace Manuel"));
     let fr_screen = render_to_string(&mut app, 128, 30);
     assert!(fr_screen.contains("Espace Manuel"));
+}
+
+#[test]
+fn live_polling_stays_active_across_red_flag_interrupted_and_delayed_until_finished() {
+    use chrono::{TimeZone, Utc};
+    use gpterm_core::LiveSessionState;
+
+    let now = Utc
+        .with_ymd_and_hms(2027, 3, 2, 8, 15, 0)
+        .single()
+        .expect("utc");
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.now_override = Some(now);
+
+    let mut snap = sample_live_snapshot();
+    // Next scheduled session is 3 hours later (outside live wake-up window)
+    snap.active_schedule_slot = None;
+    snap.next_up = Some(UpcomingSchedule {
+        is_next_event: false,
+        event_name: "PT Grand Prix of Thailand".to_owned(),
+        event_short_name: Some("THA".to_owned()),
+        country_iso: Some("TH".to_owned()),
+        flag_emoji: Some("🇹🇭".to_owned()),
+        circuit_name: Some("Chang".to_owned()),
+        event_categories: vec![],
+        category_name: Some("MotoGP".to_owned()),
+        session_label: Some("RAC".to_owned()),
+        start_iso: Some("2027-03-02T11:15:00+00:00".to_owned()),
+        end_iso: Some("2027-03-02T12:00:00+00:00".to_owned()),
+    });
+
+    // 1. LIVE ("S") -> active polling
+    snap.is_live = true;
+    snap.status_code = Some("S".to_owned());
+    app.live = Some(snap.clone());
+    assert_eq!(
+        app.live.as_ref().expect("live").session_state(),
+        LiveSessionState::Live
+    );
+    assert!(app.is_live_polling_active());
+
+    // 2. LIVE -> RED FLAG / INTERRUPTED / DELAYED: upstream `is_session_live()` is false, MUST keep polling!
+    for (code, expected_state, expected_badge) in [
+        ("R", LiveSessionState::RedFlag, "RED FLAG"),
+        ("I", LiveSessionState::Interrupted, "INTERRUPTED"),
+        ("D", LiveSessionState::Delayed, "DELAYED"),
+    ] {
+        let mut s = snap.clone();
+        s.is_live = false;
+        s.status_code = Some(code.to_owned());
+        assert_eq!(s.session_state(), expected_state);
+        app.live = Some(s);
+        assert!(
+            app.is_live_polling_active(),
+            "polling must remain active during {expected_state:?}"
+        );
+        let screen = render_to_string(&mut app, 128, 36);
+        assert!(screen.contains(expected_badge));
+        assert!(screen.contains("[Auto: 3s]"));
+        assert!(!screen.contains("Standby"));
+    }
+
+    // 3. Lowercase "s" must also be recognized by DTO helper
+    let lowercase_head = gpterm_api::models::live_timing::LiveTimingHeadDto {
+        session_status_id: Some("s".to_owned()),
+        ..gpterm_api::models::live_timing::LiveTimingHeadDto::default()
+    };
+    assert!(lowercase_head.is_session_live());
+
+    // 4. Transition to FINISHED ("F") -> drops cleanly to Standby
+    let mut finished = snap;
+    finished.is_live = false;
+    finished.status_code = Some("F".to_owned());
+    app.live = Some(finished);
+    assert_eq!(
+        app.live.as_ref().expect("live").session_state(),
+        LiveSessionState::Finished
+    );
+    assert!(!app.is_live_polling_active());
 }

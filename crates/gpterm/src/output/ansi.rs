@@ -1,6 +1,6 @@
 //! TrueColor 24-bit ANSI styling helpers backed by official MotoGP [`OfficialColorPair`]s.
 
-use gpterm_core::OfficialColorPair;
+use gpterm_core::{LiveSessionState, OfficialColorPair};
 
 const RESET: &str = "\x1b[0m";
 const BOLD: &str = "\x1b[1m";
@@ -59,13 +59,33 @@ pub fn dim(text: &str, enabled: bool) -> String {
 
 /// Renders a prominent red `LIVE` badge or subdued `FINISHED` badge.
 pub fn live_badge(text: &str, is_live: bool, enabled: bool) -> String {
+    let state = if is_live {
+        LiveSessionState::Live
+    } else {
+        LiveSessionState::Finished
+    };
+    live_state_badge(text, state, enabled)
+}
+
+/// Renders an ANSI status pill matching the exact [`LiveSessionState`]
+/// (`Live`, `RedFlag`, `Interrupted`, `Delayed`, or `Finished`).
+pub fn live_state_badge(text: &str, state: LiveSessionState, enabled: bool) -> String {
     if !enabled {
         return format!("[{text}]");
     }
-    if is_live {
-        format!("\x1b[48;2;210;0;0;38;2;255;255;255;1m {text} {RESET}")
-    } else {
-        format!("\x1b[48;2;70;70;70;38;2;235;235;235m {text} {RESET}")
+    match state {
+        LiveSessionState::Live => {
+            format!("\x1b[48;2;34;197;94;38;2;24;24;24;1m {text} {RESET}")
+        }
+        LiveSessionState::RedFlag => {
+            format!("\x1b[48;2;225;6;0;38;2;255;255;255;1m {text} {RESET}")
+        }
+        LiveSessionState::Interrupted | LiveSessionState::Delayed => {
+            format!("\x1b[48;2;245;158;11;38;2;24;24;24;1m {text} {RESET}")
+        }
+        LiveSessionState::Finished => {
+            format!("\x1b[48;2;70;70;70;38;2;235;235;235m {text} {RESET}")
+        }
     }
 }
 

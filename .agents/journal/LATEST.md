@@ -10,6 +10,31 @@
 
 ---
 
+## [2026-12#044] Lot 1 pre-v0.1.0 fixes: live polling safety across Red Flag / delayed starts, UTF-8 hex guard, null-safe DTOs, and CLI live badges
+
+- **Timestamp (UTC)**: 2026-12-12T17:45:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/live-timing-safety`
+- **Scope**: `core`
+- **Commit**: Linked via `Journal-Ref: 2026-12#044`
+
+### Summary
+Resolved Lot 1 pre-v0.1.0 audit blockers (P0-1, P0-2, P0-3, P1-1): case-insensitive live status + polling maintained across `RedFlag`/`Interrupted`/`Delayed` + accurate CLI badges; decoupled `active_schedule_slot` (`[start - 2m, end + 15m]`) from `next_up` with smart post-flag Standby; ASCII guard in `RgbColor::parse_hex()` eliminating UTF-8 slice panics; and `deserialize_null_default` across all non-`Option` DTO fields in `gpterm-api`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-api/src/models/{live_timing.rs,results.rs,broadcast.rs}`, `crates/gpterm-api/tests/http_client.rs`
+- `[MOD]` `crates/gpterm-core/src/{assets/color.rs,domain/mod.rs,service.rs,lib.rs}`, `crates/gpterm-core/tests/core_tests.rs`
+- `[MOD]` `crates/gpterm-tui/src/app.rs`, `crates/gpterm-tui/tests/tui_render.rs`
+- `[MOD]` `crates/gpterm/src/output/{ansi.rs,table.rs}`, `crates/gpterm/tests/cli.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (86 passed, 1 ignored), `cargo doc` -> PASS
+
+### Known Issues & Follow-ups
+- Proceed to Lot 2 (`fix/cache-concurrency`: P1-4, P1-5, P1-6, P2-6).
+
+---
+
 ## [2026-12#043] Pre-release polish: OS-specific Quick Start (Linux/Windows/macOS/BSD), doc sync, `.gitignore` hardening, and local-path cleanup
 
 - **Timestamp (UTC)**: 2026-12-12T15:54:04Z
@@ -202,28 +227,6 @@ Removed internal click-drag auto-copy (OSC 52) and the `m` mouse-capture toggle 
 
 ### Files Changed
 - `[MOD]` `crates/gpterm-core/src/i18n/mod.rs`, `crates/gpterm-tui`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#034] Historical seasonal Riders from `/teams`, Broadcast `legacy_id` team history bridge, exact link hitboxes + drag-to-copy (OSC 52) + `m` mouse toggle, info banners, Live layout polish, and README credits
-
-- **Timestamp (UTC)**: 2026-12-12T13:13:03Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-ux-polish-and-historical-riders`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#034`
-
-### Summary
-Built true historical per-season `Riders` rosters from Broadcast `/teams` (fixing Pulselive `/riders` ignoring `seasonYear`), bridged Broadcast `legacy_id` + canonical franchise matching for historical team standings, hid `c Cat` on single-category seasons (e.g. 2027) with temporary `ℹ` info banners for locked shortcuts and missing riders/teams, restricted `↗` link hitboxes strictly to link text, added click-drag OSC 52 clipboard copy + `m` mouse capture toggle, polished Live `Details & Visuals` (event flag, centered circuit title, zero-gap dynamic HD/Braille circuit height, `Weather → Rider → ─── → Next Event` order) and wide Live top banner deduplication, and added API documentation credits (`box12a/motogp-api-docs`, `robschmitt/MotoGP-API`) to `README.md`.
-
-### Files Changed
-- `[MOD]` `README.md`, `docs/tui-guide.md`, `crates/gpterm-core`, `crates/gpterm-tui`
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
