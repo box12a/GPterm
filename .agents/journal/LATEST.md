@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#049] Counter-audit fixes for `v0.1.0`: eliminate `CategoriesFailed` hot-loop, filter `"0.000"` lap placeholders, clear `pending_select` on mouse sub-tab click, and fix `release-checklist.md` CLI commands
+
+- **Timestamp (UTC)**: 2026-12-12T18:18:46Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/counter-audit-v0.1.0`
+- **Scope**: `core`
+- **Commit**: Linked via `Journal-Ref: 2026-12#049`
+
+### Summary
+Resolved 4 issues uncovered during the pre-`v0.1.0` counter-audit: prevented an infinite 100% CPU `CategoriesFailed` retry loop under `--offline` / network outages (and duplicate startup fetch via `BgMessage::Metadata`), required a non-zero digit in `LiveTimingSnapshot::has_recorded_lap_activity()` so Pulselive `"0.000"` pre-grid placeholders never drop Live polling to Standby, cleared `pending_select` in `TuiApp::select_sub_tab()` on mouse clicks, and fixed Clap subcommands/`--dev`/`L` in `docs/release-checklist.md`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/domain/mod.rs`, `crates/gpterm-core/tests/core_tests.rs`, `crates/gpterm-tui/src/app.rs`, `docs/release-checklist.md`
+
+### Verification
+- `cargo fmt`, `cargo clippy -D warnings`, `cargo test` (100 passed, 1 ignored), `cargo doc`, `GPTERM_CORE_CLEAN`, `PURE_RUSTLS_OK`, `ZERO_PANIC_MACROS`, `cargo build --release --locked` -> PASS
+
+### Known Issues & Follow-ups
+- Counter-audit signed off: `develop` is ready for `main` merge, `v0.1.0` tag, and push upon explicit user approval.
+
+---
+
 ## [2026-12#048] Sync user guides, architecture blueprint, API reference, and CLI/cache docstrings with pre-v0.1.0 audit fixes
 
 - **Timestamp (UTC)**: 2026-12-12T18:10:00Z
@@ -211,28 +233,6 @@ Extended `LiveTimingSnapshot` (`session_name`, `total_laps`) and `LiveRiderRow` 
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (80 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#039] Switch to halo-free `FilterType::Triangle` (`Scale` for SVG circuits, `Fit` for photos), eliminate zoom background double-encode, and document Cargo `PATH` in `README.md`
-
-- **Timestamp (UTC)**: 2026-12-12T14:44:01Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/tui-bilinear-zoom-and-readme-path`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#039`
-
-### Summary
-Replaced `FilterType::Lanczos3` (which introduced ringing halos/noise when enlarged) with halo-free bilinear `FilterType::Triangle`, using `Resize::Scale(Some(FilterType::Triangle))` for 1920px SVG circuit maps and `Resize::Fit(Some(FilterType::Triangle))` for rider portraits and team photos so low-resolution photos stay crisp without upscaling past native dimensions. Skipped occluded background side-panel `StatefulProtocol` encoding while the `z` zoom overlay is active (preventing twice-per-frame re-encoding), added a regression test verifying single-encode zoom caching, and documented `export PATH="$HOME/.cargo/bin:$PATH"` in `README.md`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/views/{circuit_zoom.rs,mod.rs}`, `crates/gpterm-tui/tests/tui_render.rs`, `README.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (79 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

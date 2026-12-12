@@ -1328,7 +1328,8 @@ fn live_polling_stays_awake_past_scheduled_start_and_sleeps_when_slot_confirmed_
         "must NOT fall back to standby at T+5s when delayed session has not started"
     );
 
-    // 4. Even if Gateway pre-populates MotoGP FP1 header with 0 laps & status "F" at T+5s -> stay awake!
+    // 4. Even if Gateway pre-populates MotoGP FP1 header with 0 laps, `"0.000"` placeholder
+    // lap times (as emitted in real Pulselive payloads), and status "F" at T+5s -> stay awake!
     snap.category = "MotoGP".to_owned();
     snap.riders = vec![LiveRiderRow {
         position: None,
@@ -1338,20 +1339,21 @@ fn live_polling_stays_awake_past_scheduled_start_and_sleeps_when_slot_confirmed_
         flag_emoji: None,
         team_name: None,
         bike_name: None,
-        best_lap: None,
+        best_lap: Some("0.000".to_owned()),
         best_lap_num: None,
-        last_lap: None,
+        last_lap: Some("0.000".to_owned()),
         laps: Some(0),
-        gap_first: None,
-        gap_prev: None,
+        gap_first: Some("0.000".to_owned()),
+        gap_prev: Some("0.000".to_owned()),
         status: Some("NC".to_owned()),
         track_status: None,
         on_pit: true,
         color: None,
     }];
+    assert!(!snap.has_recorded_lap_activity());
     assert!(
         snap.should_poll_live_at(t_plus_5s),
-        "pre-populated 0-lap grid at T+5s must keep polling"
+        "pre-populated 0-lap grid with '0.000' placeholders at T+5s must keep polling"
     );
 
     // 5. Once MotoGP FP1 finishes with recorded laps (e.g., at 14:44) -> drops cleanly to Standby
