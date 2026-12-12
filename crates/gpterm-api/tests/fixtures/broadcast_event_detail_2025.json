@@ -1,0 +1,746 @@
+{
+  "event_categories": [
+    {
+      "category_id": "7b0adf61-0a93-4e3d-a7ef-1fee93c2591f",
+      "category_timing_id": 1,
+      "timing_id": 1,
+      "extra_timing_id": null,
+      "sequence": 1,
+      "num_laps": 19,
+      "sprint_num_laps": null,
+      "red_flag": 14,
+      "sprint_red_flag": null,
+      "distance": {
+        "meters": 86526,
+        "kiloMeters": 86.53,
+        "miles": 53.76,
+        "feet": 283877.96
+      }
+    },
+    {
+      "category_id": "93888447-8746-4161-882c-e08a1d48447e",
+      "category_timing_id": 3,
+      "timing_id": 1,
+      "extra_timing_id": null,
+      "sequence": 1,
+      "num_laps": 26,
+      "sprint_num_laps": 13,
+      "red_flag": 20,
+      "sprint_red_flag": 10,
+      "distance": {
+        "meters": 118404,
+        "kiloMeters": 118.4,
+        "miles": 73.57,
+        "feet": 388464.58
+      }
+    },
+    {
+      "category_id": "bc2b0143-1bfb-4ad0-9501-da2e474e3ea7",
+      "category_timing_id": 2,
+      "timing_id": 1,
+      "extra_timing_id": null,
+      "sequence": 1,
+      "num_laps": 22,
+      "sprint_num_laps": null,
+      "red_flag": 17,
+      "sprint_red_flag": null,
+      "distance": {
+        "meters": 100188,
+        "kiloMeters": 100.19,
+        "miles": 62.25,
+        "feet": 328700.8
+      }
+    }
+  ],
+  "country": "TH",
+  "circuit": {
+    "id": "3df492f2-b8e0-4c2b-b6e9-86a153127965",
+    "name": "Chang International Circuit",
+    "iso_code": "TH",
+    "country": "Thailand",
+    "region": "",
+    "city": "Tambon Isan",
+    "postal_code": "31000",
+    "address": "30, 2, Tambon Isan, Amphoe Mueang Buri Ram, Chang Wat Buri Ram 31000, Thailand",
+    "lat": "14.9578931",
+    "lng": "103.0848277",
+    "place_id": "ChIJkfr4zCaUGTERJuCa_Wv5FHk",
+    "constructed": 2014,
+    "designer": "Tilke",
+    "modified": null,
+    "capacity": null,
+    "active": true,
+    "timing_id": 106,
+    "tracks": [
+      {
+        "id": "5eb8c6ce-f16b-4be5-8aea-39ebaa3b18ba",
+        "first_grid": "2",
+        "box_entry": true,
+        "box_exit": false,
+        "lenght": "4554",
+        "lenght_units": {
+          "meters": 4554,
+          "kiloMeters": 4.55,
+          "miles": 2.83,
+          "feet": 14940.95
+        },
+        "width": "12",
+        "width_units": {
+          "meters": 12,
+          "kiloMeters": 0.01,
+          "miles": 0.01,
+          "feet": 39.37
+        },
+        "longest_straight": "1000",
+        "longest_straight_units": {
+          "meters": 1000,
+          "kiloMeters": 1,
+          "miles": 0.62,
+          "feet": 3280.84
+        },
+        "left_corners": "5",
+        "right_corners": "7",
+        "is_active": true,
+        "timing_ids": [
+          {
+            "business_unit": "MGP",
+            "id": "114"
+          },
+          {
+            "business_unit": "RKC",
+            "id": "114"
+          },
+          {
+            "business_unit": "CEV",
+            "id": "114"
+          },
+          {
+            "business_unit": "ATC",
+            "id": "114"
+          }
+        ],
+        "modification_date": "1900-01-01T00:00:00+00:00",
+        "assets": {
+          "info": {
+            "id": "1f254f51-a99d-4fec-a963-eaece277dd64",
+            "name": "tha-inf2o.svg",
+            "type": "INFO",
+            "path": "https://photos.motogp.com/events-admin/5/e/5eb8c6ce-f16b-4be5-8aea-39ebaa3b18ba/info/tha-inf2o.svg",
+            "mimetype": "SVG"
+          },
+          "simple": {
+            "id": "fadcd965-fb57-4565-b58c-4b4210ce027c",
+            "name": "tha.png",
+            "type": "SIMPLE",
+            "path": "https://photos.motogp.com/events-admin/5/e/5eb8c6ce-f16b-4be5-8aea-39ebaa3b18ba/simple/tha.png",
+            "mimetype": "PNG"
+          }
+        }
+      }
+    ],
+    "circuit_descriptions": [
+      {
+        "id": "0c362493-86f4-4648-8063-bc9e8c7d27c7",
+        "business_unit_id": {
+          "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+        },
+        "business_unit_name": {
+          "value": "MotoGP™"
+        },
+        "language": "ja",
+        "description": "<p>タイ北東部のブリーラム県にホームスタジアムを構えるサッカークラブ、ブリーラム・ユナイテッドの所有者が隣接にサーキット、ブリーラム・ユナイテッド・インターナショナル・サーキットを建設。タイ最大のアルコール飲料メーカー、タイ・ビバレッジが命名権を取得したことから、チャーン・インターナショナル・サーキットと呼ばれる。</p>\n<p>２０１４年に開業すると、２０１５年から５年間スーパーバイク世界選手権を開催。</p>\n<p>２０１７年８月、タイ政府のスポーツ庁とドルナスポーツの間で、２０１８年から３年間の開催に関して調印し、グランプリが初めてタイで開催することが決定。初開催に向けて、２月中旬に３日間のオフィシャルテストが実施され、『MotoGP™』を初めて観ようと熱狂的なファンがサーキットを埋め尽くし、開催初年度の２０１８年に２２.２万人、２年目の２０１９年に２２.６万人の観客数を記録。</p>\n<p>３年目の２０２０年は開催時期を１０月から３月に変更したが、新型コロナウイルスの影響を受けて中止。同時に２０２６年まで開催期間を延長することを確認され、２０２１年も開催が見送られたが、２０２２年１０月に復帰。２０２３年はシーズン１７戦目、２０２４年はシーズン１８戦目として１０月に開催。</p>\n<p>２０２４年８月２１日、２０２５年と２０２６年シーズンのオープニングに指名され、２０２５年にチャンピオンシップ史上初めて開幕戦を開催。２月２８日から３月２日に開幕戦を開催すると、３日間で２２.４万人の観客動員数を記録。</p>\n<p>２０２５年１１月１２日、タイ政府のスポーツ庁との間で２０２７年から５年間の開催に関して契約を締結。２０３１年までチャーン・インターナショナル・サーキットでの継続開催が決定した。</p>\n"
+      },
+      {
+        "id": "19cd596a-d0e1-4d6e-9e42-6f32e1915fd2",
+        "business_unit_id": {
+          "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+        },
+        "business_unit_name": {
+          "value": "MotoGP™"
+        },
+        "language": "id",
+        "description": "Didesain oleh arsitek Jerman, Hermann Tilke, Sirkuit Internasional Buriram dibuka pada 2014 dan MotoGP™ memulai debutnya musim 2018. Terletak sekitar 410 km timur laut dari ibu kota Bangkok, kota Buriram di provinsi Buriram secara harfiah berarti “Kota Kebahagiaan”. Cuacanya yang panas dan lembap merupakan ciri khas lokasi di Asia Tenggara.</p> <p>Sirkuit sepanjang 4,554 km ini memiliki 12 tikungan dan telah menjadi tuan rumah Kejuaraan Dunia MOTUL FIM Superbike sejak 2015. Fasilitasnya yang canggih, termasuk kapasitas total untuk 100.000 orang dengan berbagai tribune di sekitar sirkuit memberikan kesempatan menonton yang luar biasa bagi para penonton.\n"
+      },
+      {
+        "id": "2f63b252-a610-4de8-8fd3-a5abef322836",
+        "business_unit_id": {
+          "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+        },
+        "business_unit_name": {
+          "value": "MotoGP™"
+        },
+        "language": "de",
+        "description": "Der vom deutschen Architekten Hermann Tilke entworfene Buriram International Circuit wurde 2014 eröffnet und im Jahr 2018 gab die MotoGP™ ihr Debüt. Die Stadt Buriram in der Provinz Buriram liegt etwa 410 km nordöstlich der Landeshauptstadt Bangkok und bedeutet wörtlich übersetzt „Stadt des Glücks“. Das typisch heiße und feuchte Wetter ist ein wesentliches Merkmal ihrer Lage in Südostasien.</p><p>Die 4,554 km lange Strecke umfasst 12 Kurven und ist seit 2015 auch Austragungsort der MOTUL FIM Superbike-Weltmeisterschaft. Die hochmodernen Einrichtungen bieten Platz für insgesamt 100.000 Personen und die verschiedenen Tribünen rund um die Rennstrecke sorgen für unglaubliche Sichtverhältnisse für die Zuschauer.\n\n\n\n\n\n"
+      },
+      {
+        "id": "5e490288-9772-4363-afe2-75dcb941c6d5",
+        "business_unit_id": {
+          "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+        },
+        "business_unit_name": {
+          "value": "MotoGP™"
+        },
+        "language": "en",
+        "description": "Designed by German architect Hermann Tilke, the Buriram International Circuit opened in 2014 with MotoGP™ making its debut in 2018. Located around 410km northeast from the country’s capital of Bangkok, the town of Buriram in the Buriram province literally translates into “city of happiness”, and its typically hot and humid weather is a key feature of its Southeast Asian location</p><p>The 4.554km layout incorporates 12 turns and has seen the MOTUL FIM Superbike World Championship racing at the venue since 2015. Its state-of-the-art facilities, include a total capacity for 100,000 people with various grandstands around the circuit providing incredible viewing opportunities for spectators."
+      },
+      {
+        "id": "95892575-2119-45de-96d9-986ddcc6bd9e",
+        "business_unit_id": {
+          "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+        },
+        "business_unit_name": {
+          "value": "MotoGP™"
+        },
+        "language": "es",
+        "description": "Diseñado por el arquitecto alemán Hermann Tilke, el Buriram International Circuit abrió sus puertas en 2014 y se estrenó en MotoGP™ en 2018. Situado 410km al noreste de la capital, Bangkok, el pueblo de Buriram se traduce como \"tierra de felicidad\" y se caracteriza por el calor y la humedad, típicas del sudeste asiático.</p><p>El circuito de 4,554 km cuenta con 12 curvas y ha albergado rounds del Campeonato del Mundo MOTUL FIM WorldSBK desde 2015. Sus instalaciones de última generación disponen de una capacidad de 100.000 personas con varias gradas alrededor del circuito que ofrecen una visión privilegiada a los espectadores.\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+      },
+      {
+        "id": "b2dca76d-49c9-4aab-bed6-f75160dbfb02",
+        "business_unit_id": {
+          "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+        },
+        "business_unit_name": {
+          "value": "MotoGP™"
+        },
+        "language": "it",
+        "description": "Realizzato dall'architetto tedesco Hermann Tilke, il Buriram International Circuit è stato inaugurato nel 2014 e ha fatto il suo debutto in MotoGP™ nel 2018. Situato a 410km a nordest della capitale, Bangkok, Buriram sta a significare \"terra della felicità\" e si caratterizza per il caldo e l'umidità, tipiche del sudest asiatico.</p><p>Il circuito di 4,554 km presenta 12 curve e ha ospitato Round del Campionato del Mondo MOTUL FIM WorldSBK dal 2015. Le sue strutture di ultima generazione possono accogliere 100.000 persone con varie tribune intorno al circuito che offrono una visione privilegiata agli spettatori."
+      },
+      {
+        "id": "d6abb0c4-1062-4711-bf25-1d437ea1f06e",
+        "business_unit_id": {
+          "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+        },
+        "business_unit_name": {
+          "value": "MotoGP™"
+        },
+        "language": "pt",
+        "description": "Projetado pelo arquiteto alemão Hermann Tilke, o Circuito Internacional de Buriram foi inaugurado em 2014 e marcou a estreia da MotoGP™ no traçado pouco depois. Localizado a cerca de 410 km ao nordeste da capital Bangkok, na província que leva o mesmo nome, Buriram significa literalmente “cidade da felicidade”. Mas, para os pilotos, a felicidade ali passa primeiro por sobreviver ao calor e à umidade típicos do sudeste asiático.\n\nCom 4,554 km de extensão e 12 curvas, o circuito já recebia o Mundial de Superbike desde 2015, o que ajudou a consolidar sua reputação no cenário internacional. O desenho mistura retas fortes com freadas exigentes, criando boas oportunidades de ultrapassagem e disputas diretas, algo que o público adora.\n\nA estrutura é moderna e impressiona: capacidade para até 100 mil espectadores, arquibancadas bem posicionadas e excelente visibilidade em diversos pontos da pista. Em Buriram, o espetáculo não acontece só dentro do traçado. Ele vibra nas arquibancadas, sob um sol que testa limites e transforma cada corrida em um verdadeiro desafio físico e mental."
+      },
+      {
+        "id": "f56ca1d0-8c0a-4f06-9447-f538ea3f7b0e",
+        "business_unit_id": {
+          "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873"
+        },
+        "business_unit_name": {
+          "value": "MotoGP™"
+        },
+        "language": "fr",
+        "description": "Conçu par l'architecte allemand Hermann Tilke, le circuit international de Buriram ouvre ses portes en 2014 et accueille son premier Grand Prix MotoGP™ en 2018. Située à environ 410 km au nord-est de Bangkok, la capitale du pays, la ville de Buriram se traduit littéralement par « ville du bonheur », et son climat typiquement chaud et humide est une caractéristique clé de son emplacement en Asie du Sud-Est. Le tracé de 4,554 km comprend 12 virages et accueille le Championnat du Monde MOTUL FIM Superbike depuis 2015. Ses installations de pointe comprennent une capacité totale de 100 000 personnes ainsi que diverses tribunes autour du circuit qui offrent aux spectateurs des points de vue à couper le souffle.\n\n\n\n\n\n"
+      }
+    ],
+    "user_location": {
+      "lat": "14.962604",
+      "lng": "103.085458",
+      "radius": 2500
+    },
+    "track": {
+      "id": "5eb8c6ce-f16b-4be5-8aea-39ebaa3b18ba",
+      "first_grid": "2",
+      "box_entry": true,
+      "box_exit": false,
+      "lenght": "4554",
+      "lenght_units": {
+        "meters": 4554,
+        "kiloMeters": 4.55,
+        "miles": 2.83,
+        "feet": 14940.95
+      },
+      "width": "12",
+      "width_units": {
+        "meters": 12,
+        "kiloMeters": 0.01,
+        "miles": 0.01,
+        "feet": 39.37
+      },
+      "longest_straight": "1000",
+      "longest_straight_units": {
+        "meters": 1000,
+        "kiloMeters": 1,
+        "miles": 0.62,
+        "feet": 3280.84
+      },
+      "left_corners": "5",
+      "right_corners": "7",
+      "is_active": true,
+      "timing_ids": [
+        {
+          "business_unit": "MGP",
+          "id": "114"
+        },
+        {
+          "business_unit": "RKC",
+          "id": "114"
+        },
+        {
+          "business_unit": "CEV",
+          "id": "114"
+        },
+        {
+          "business_unit": "ATC",
+          "id": "114"
+        }
+      ],
+      "modification_date": "1900-01-01T00:00:00+00:00",
+      "assets": {
+        "info": {
+          "id": "1f254f51-a99d-4fec-a963-eaece277dd64",
+          "name": "tha-inf2o.svg",
+          "type": "INFO",
+          "path": "https://photos.motogp.com/events-admin/5/e/5eb8c6ce-f16b-4be5-8aea-39ebaa3b18ba/info/tha-inf2o.svg",
+          "mimetype": "SVG"
+        },
+        "simple": {
+          "id": "fadcd965-fb57-4565-b58c-4b4210ce027c",
+          "name": "tha.png",
+          "type": "SIMPLE",
+          "path": "https://photos.motogp.com/events-admin/5/e/5eb8c6ce-f16b-4be5-8aea-39ebaa3b18ba/simple/tha.png",
+          "mimetype": "PNG"
+        }
+      }
+    }
+  },
+  "type": "SPORT",
+  "urls": [
+    {
+      "id": "0d513ffc-b570-4d12-a6d9-f91f93f415bb",
+      "language": "es",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=fan&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_exp",
+      "type": "PREMIER"
+    },
+    {
+      "id": "37f611fc-8a68-4f98-a4c7-572d0178ab4e",
+      "language": "ja",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=fan&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_exp",
+      "type": "PREMIER"
+    },
+    {
+      "id": "3caf15ff-8351-441d-8e6e-f46d719fb228",
+      "language": "it",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=fan&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_exp",
+      "type": "PREMIER"
+    },
+    {
+      "id": "479cd7c8-397e-4608-9376-d4b4cfd10fa8",
+      "language": "de",
+      "url": "https://tickets.motogp.com/de/23001-thailand/tickets/?utm_source=motogp.com&utm_medium=web&utm_campaign=calendar25_tha",
+      "type": "TICKETING"
+    },
+    {
+      "id": "5c4439d2-fc1a-4e33-98cb-0c745a9bb611",
+      "language": "es",
+      "url": "https://tickets.motogp.com/es/23001-thailand/tickets/?utm_source=motogp.com&utm_medium=web&utm_campaign=calendar25_tha",
+      "type": "TICKETING"
+    },
+    {
+      "id": "7f5c194c-00d6-4ff0-a399-39b383c5fe51",
+      "language": "en",
+      "url": "https://tickets.motogp.com/en/23001-thailand/tickets/?utm_source=motogp.com&utm_medium=web&utm_campaign=calendar25_tha",
+      "type": "TICKETING"
+    },
+    {
+      "id": "858dcea5-6154-4258-8c49-f7c7717cb03f",
+      "language": "it",
+      "url": "https://tickets.motogp.com/it/23001-thailand/tickets/?utm_source=motogp.com&utm_medium=web&utm_campaign=calendar25_tha",
+      "type": "TICKETING"
+    },
+    {
+      "id": "ba0987a3-648b-4225-bbba-31a0e7ecd732",
+      "language": "ja",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=hospitality&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_hosp",
+      "type": "HOSPITALITY"
+    },
+    {
+      "id": "d3131b5a-2a36-401c-a5f5-1143e4d91679",
+      "language": "en",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=fan&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_exp",
+      "type": "PREMIER"
+    },
+    {
+      "id": "deba874c-927f-4ab7-ab26-41708d49e0b0",
+      "language": "es",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=hospitality&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_hosp",
+      "type": "HOSPITALITY"
+    },
+    {
+      "id": "df494aaf-99bb-478d-b6ce-9eea8d945e8d",
+      "language": "fr",
+      "url": "https://tickets.motogp.com/fr/23001-thailand/tickets/?utm_source=motogp.com&utm_medium=web&utm_campaign=calendar25_tha",
+      "type": "TICKETING"
+    },
+    {
+      "id": "e1ccf73b-8a07-4cd6-9369-4e25456ba43b",
+      "language": "ja",
+      "url": "https://tickets.motogp.com/en/23001-thailand/tickets/?utm_source=motogp.com&utm_medium=web&utm_campaign=calendar25_tha",
+      "type": "TICKETING"
+    },
+    {
+      "id": "e5e10e77-51a1-41bf-a017-b2a6c4431766",
+      "language": "fr",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=hospitality&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_hosp",
+      "type": "HOSPITALITY"
+    },
+    {
+      "id": "e64e9b15-b57d-4374-bb9d-8de7e0551e06",
+      "language": "fr",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=fan&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_exp",
+      "type": "PREMIER"
+    },
+    {
+      "id": "f0352591-a021-4337-ad90-4cee7970865e",
+      "language": "en",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=hospitality&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_hosp",
+      "type": "HOSPITALITY"
+    },
+    {
+      "id": "f5345bed-e97e-4cd1-9418-5660a0b79e7f",
+      "language": "de",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=fan&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_exp",
+      "type": "PREMIER"
+    },
+    {
+      "id": "fed1a20c-dd61-4300-9b60-3caac06ddd5f",
+      "language": "it",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=hospitality&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_hosp",
+      "type": "HOSPITALITY"
+    },
+    {
+      "id": "ffe17930-040f-4e89-8742-30182937fe0b",
+      "language": "de",
+      "url": "https://motogppremier.motogp.com/2025-motogp-thailand?package-group=hospitality&utm_source=motogp.com&utm_medium=partner_referral&utm_campaign=motogp_web_thailand_hosp",
+      "type": "HOSPITALITY"
+    }
+  ],
+  "assets": [
+    {
+      "id": "038ef562-314d-44c0-8b8f-f96aa729e89f",
+      "name": "01Thai.jpg",
+      "type": "BACKGROUND",
+      "quality": "@1x",
+      "path": "https://photos.motogp.com/2025/events/background/01Thai.jpg",
+      "mimetype": "JPG"
+    },
+    {
+      "id": "586b7f03-3618-4119-bc8b-b094e6cbfbd3",
+      "name": "tha.svg",
+      "type": "FLAG",
+      "quality": "@1x",
+      "path": "https://photos.motogp.com/countries/flags/iso2/tha.svg",
+      "mimetype": "SVG"
+    },
+    {
+      "id": "37a191b2-e5cd-4644-ba42-455f659a7c90",
+      "name": "tha@1x.jpg",
+      "type": "TOP",
+      "quality": "@1x",
+      "path": "https://photos.motogp.com/2024/events/detail/tha/tha@1x.jpg",
+      "mimetype": "JPG"
+    },
+    {
+      "id": "b41527c9-03c2-4848-bf3c-b695c26ac002",
+      "name": "tha@2x.jpg",
+      "type": "TOP",
+      "quality": "@2x",
+      "path": "https://photos.motogp.com/2024/events/detail/tha/tha@2x.jpg",
+      "mimetype": "JPG"
+    },
+    {
+      "id": "34d8556d-4a1e-44ee-83f0-32062b021575",
+      "name": "tha@3x.jpg",
+      "type": "TOP",
+      "quality": "@3x",
+      "path": "https://photos.motogp.com/2024/events/detail/tha/tha@3x.jpg",
+      "mimetype": "JPG"
+    },
+    {
+      "id": "ce3dabc2-68dc-4761-b8a4-6c8d5a71323f",
+      "name": "tha@4x.jpg",
+      "type": "TOP",
+      "quality": "@4x",
+      "path": "https://photos.motogp.com/2024/events/detail/tha/tha@4x.jpg",
+      "mimetype": "JPG"
+    }
+  ],
+  "show_in_ott": true,
+  "additional_name": "THAILAND",
+  "season": {
+    "id": "67dc2a19-33dc-4e8d-8b13-7045fe751c89",
+    "year": 2025,
+    "current": false
+  },
+  "id": "3361d50e-1ba0-4d71-83a6-99f6b49daafa",
+  "place": null,
+  "categories": [
+    {
+      "id": "93888447-8746-4161-882c-e08a1d48447e",
+      "business_unit": null,
+      "acronym": "MGP",
+      "name": "MotoGP",
+      "active": true,
+      "timing_id": 3,
+      "priority": 1
+    },
+    {
+      "id": "bc2b0143-1bfb-4ad0-9501-da2e474e3ea7",
+      "business_unit": null,
+      "acronym": "MT2",
+      "name": "Moto2",
+      "active": true,
+      "timing_id": 2,
+      "priority": 2
+    },
+    {
+      "id": "7b0adf61-0a93-4e3d-a7ef-1fee93c2591f",
+      "business_unit": null,
+      "acronym": "MT3",
+      "name": "Moto3",
+      "active": true,
+      "timing_id": 1,
+      "priority": 3
+    }
+  ],
+  "show_in_calendar": true,
+  "hashtag": "#ThaiGP",
+  "timing_id": 1,
+  "has_results": true,
+  "remain": 0,
+  "kind": "GP",
+  "spectators": null,
+  "broadcasts": [
+    {
+      "id": "4223acad-4279-4035-af06-a690fa43e222",
+      "shortname": "SHOW",
+      "name": "Group Photo",
+      "date_start": "2025-02-27T15:45:00+0700",
+      "date_end": "2025-02-27T17:45:00+0700",
+      "remain": -55506304,
+      "type": "MEDIA",
+      "kind": "PRESS",
+      "status": "FINISHED",
+      "num_laps": null,
+      "progressive": 3,
+      "has_timing": false,
+      "has_live": true,
+      "has_report": false,
+      "has_results": false,
+      "has_on_demand": true,
+      "is_live": false,
+      "is_live_timing": false,
+      "live": false,
+      "category": {
+        "id": "93888447-8746-4161-882c-e08a1d48447e",
+        "business_unit": null,
+        "acronym": "MGP",
+        "name": "MotoGP",
+        "active": true,
+        "timing_id": 3,
+        "priority": 1
+      },
+      "gp_day": 0,
+      "timing_id": 102,
+      "event": null,
+      "season": null,
+      "show_in_ott": true,
+      "show_in_calendar": true
+    },
+    {
+      "id": "2210917d-af00-4169-aced-858a302ffc39",
+      "shortname": "SHOW",
+      "name": "GearUP",
+      "date_start": "2025-02-27T17:45:00+0700",
+      "date_end": "2025-02-27T18:00:00+0700",
+      "remain": -55499104,
+      "type": "MEDIA",
+      "kind": "PRESS",
+      "status": "FINISHED",
+      "num_laps": null,
+      "progressive": 3,
+      "has_timing": false,
+      "has_live": true,
+      "has_report": false,
+      "has_results": false,
+      "has_on_demand": true,
+      "is_live": false,
+      "is_live_timing": false,
+      "live": false,
+      "category": {
+        "id": "93888447-8746-4161-882c-e08a1d48447e",
+        "business_unit": null,
+        "acronym": "MGP",
+        "name": "MotoGP",
+        "active": true,
+        "timing_id": 3,
+        "priority": 1
+      },
+      "gp_day": 0,
+      "timing_id": 102,
+      "event": null,
+      "season": null,
+      "show_in_ott": true,
+      "show_in_calendar": true
+    },
+    {
+      "id": "e6a4b445-bdb7-4bc3-a518-7d189944800f",
+      "shortname": "PRESS",
+      "name": "Pre-Event Press Conference",
+      "date_start": "2025-02-27T18:00:00+0700",
+      "date_end": "2025-02-27T19:00:00+0700",
+      "remain": -55498204,
+      "type": "MEDIA",
+      "kind": "PRESS",
+      "status": "FINISHED",
+      "num_laps": null,
+      "progressive": 1,
+      "has_timing": false,
+      "has_live": true,
+      "has_report": false,
+      "has_results": false,
+      "has_on_demand": true,
+      "is_live": false,
+      "is_live_timing": false,
+      "live": false,
+      "category": {
+        "id": "93888447-8746-4161-882c-e08a1d48447e",
+        "business_unit": null,
+        "acronym": "MGP",
+        "name": "MotoGP",
+        "active": true,
+        "timing_id": 3,
+        "priority": 1
+      },
+      "gp_day": 0,
+      "timing_id": 100,
+      "event": null,
+      "season": null,
+      "show_in_ott": true,
+      "show_in_calendar": true
+    },
+    {
+      "id": "85c21a90-f602-431b-960a-78af610431b2",
+      "shortname": "FP1",
+      "name": "Free Practice Nr. 1",
+      "date_start": "2025-02-28T09:00:00+0700",
+      "date_end": "2025-02-28T09:35:00+0700",
+      "remain": -55444204,
+      "type": "SESSION",
+      "kind": "PRACTICE",
+      "status": "FINISHED",
+      "num_laps": 0,
+      "progressive": 1,
+      "has_timing": true,
+      "has_live": true,
+      "has_report": true,
+      "has_results": true,
+      "has_on_demand": true,
+      "is_live": false,
+      "is_live_timing": false,
+      "live": false,
+      "category": {
+        "id": "7b0adf61-0a93-4e3d-a7ef-1fee93c2591f",
+        "business_unit": null,
+        "acronym": "MT3",
+        "name": "Moto3",
+        "active": true,
+        "timing_id": 1,
+        "priority": 3
+      },
+      "gp_day": 1,
+      "timing_id": 1,
+      "event": null,
+      "season": null,
+      "show_in_ott": true,
+      "show_in_calendar": true
+    },
+    {
+      "id": "c2569485-c352-4bc1-a22a-839c2c8afebd",
+      "shortname": "FP1",
+      "name": "Free Practice Nr. 1",
+      "date_start": "2025-02-28T09:50:00+0700",
+      "date_end": "2025-02-28T10:30:00+0700",
+      "remain": -55441204,
+      "type": "SESSION",
+      "kind": "PRACTICE",
+      "status": "FINISHED",
+      "num_laps": 0,
+      "progressive": 1,
+      "has_timing": true,
+      "has_live": true,
+      "has_report": true,
+      "has_results": true,
+      "has_on_demand": true,
+      "is_live": false,
+      "is_live_timing": false,
+      "live": false,
+      "category": {
+        "id": "bc2b0143-1bfb-4ad0-9501-da2e474e3ea7",
+        "business_unit": null,
+        "acronym": "MT2",
+        "name": "Moto2",
+        "active": true,
+        "timing_id": 2,
+        "priority": 2
+      },
+      "gp_day": 1,
+      "timing_id": 1,
+      "event": null,
+      "season": null,
+      "show_in_ott": true,
+      "show_in_calendar": true
+    }
+  ],
+  "date_end": "2025-03-02T18:00:00+07:00",
+  "time_zone": "ASIA/BANGKOK",
+  "shortname": "THA",
+  "business_unit": {
+    "id": "d6ced16c-c25e-4f61-bfa5-4683679ff873",
+    "name": "MotoGP™",
+    "acronym": "MGP"
+  },
+  "url": "Thailand",
+  "results-api-circuit-uuid": "a8bd93f8-8e7e-4669-ae1c-1f3f5156b4e7",
+  "sequence": 1,
+  "schedule": {
+    "options": [
+      {
+        "date": 1740614400,
+        "dateStart": "2025-02-27T18:00:00+0700",
+        "name": "Thursday",
+        "day": 27,
+        "month": "February",
+        "day_suffix": "th",
+        "gp_day": 0
+      },
+      {
+        "date": 1740700800,
+        "dateStart": "2025-02-28T15:00:00+0700",
+        "name": "Friday",
+        "day": 28,
+        "month": "February",
+        "day_suffix": "th",
+        "gp_day": 1
+      },
+      {
+        "date": 1740787200,
+        "dateStart": "2025-03-01T15:00:00+0700",
+        "name": "Saturday",
+        "day": 1,
+        "month": "March",
+        "day_suffix": "st",
+        "gp_day": 2
+      },
+      {
+        "date": 1740873600,
+        "dateStart": "2025-03-02T16:45:00+0700",
+        "name": "Sunday",
+        "day": 2,
+        "month": "March",
+        "day_suffix": "nd",
+        "gp_day": 3
+      }
+    ],
+    "selected_day": 3
+  },
+  "date_start": "2025-02-28T08:00:00+07:00",
+  "results-api-event-uuid": "b84b9bd0-3ef3-4367-90cb-2840350673ca",
+  "name": "PT Grand Prix of Thailand ",
+  "status": "FINISHED"
+}

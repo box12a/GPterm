@@ -1,0 +1,72 @@
+[
+  {
+    "season": "2026",
+    "category": "MotoGP™",
+    "rider": "Nicolo Bulega",
+    "constructor": "Ducati",
+    "starts": 0,
+    "first_position": 0,
+    "second_position": 0,
+    "third_position": 0,
+    "podiums": 0,
+    "poles": 0,
+    "points": 0,
+    "position": 0
+  },
+  {
+    "season": "2025",
+    "category": "MotoGP™",
+    "rider": "Nicolo Bulega",
+    "constructor": "Ducati",
+    "starts": 2,
+    "first_position": 0,
+    "second_position": 0,
+    "third_position": 0,
+    "podiums": 0,
+    "poles": 0,
+    "points": 2,
+    "position": 27
+  },
+  {
+    "season": "2021",
+    "category": "Moto2™",
+    "rider": "Nicolo Bulega",
+    "constructor": "Kalex",
+    "starts": 16,
+    "first_position": 0,
+    "second_position": 0,
+    "third_position": 0,
+    "podiums": 0,
+    "poles": 0,
+    "points": 12.5,
+    "position": 26
+  },
+  {
+    "season": "2020",
+    "category": "Moto2™",
+    "rider": "Nicolo Bulega",
+    "constructor": "Kalex",
+    "starts": 15,
+    "first_position": 0,
+    "second_position": 0,
+    "third_position": 0,
+    "podiums": 0,
+    "poles": 0,
+    "points": 32,
+    "position": 20
+  },
+  {
+    "season": "2019",
+    "category": "Moto2™",
+    "rider": "Nicolo Bulega",
+    "constructor": "Kalex",
+    "starts": 18,
+    "first_position": 0,
+    "second_position": 0,
+    "third_position": 0,
+    "podiums": 0,
+    "poles": 0,
+    "points": 48,
+    "position": 17
+  }
+]

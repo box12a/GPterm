@@ -23,31 +23,44 @@ Inspiration projects (adapted natively to MotoGP's API and culture):
 - Default selection: **MotoGP** (premier class), with seamless switching to **Moto2**, **Moto3**, **MotoE**, Red Bull Rookies, Talent Cups, and any historical or special category returned by the API.
 
 ### Session Types
-Support every session type returned by the API, including:
+Support every session type returned by the API without hardcoding a closed list, including:
 - Free Practice (`FP1`, `FP2`, `FP3`, `FP4` in historical seasons)
 - Practice (`PR`)
-- Qualifying (`Q1`, `Q2`, combined qualifying)
+- Qualifying (`Q1`, `Q2`, combined qualifying, legacy single `QP`)
+- **Sprint Qualifying** (`SQ` / `SPQ` — introduced in the 2027 weekend format to set the Sprint grid separately)
 - Sprint Race (`SPR`)
-- WarmUp (`WUP`)
-- Grand Prix Race (`RAC`)
+- WarmUp (`WUP` — historical & 2023–2026 seasons; removed for MotoGP in 2027+)
+- Pit Lane Sighting Laps (2027+ Sunday pre-GP shakedown window)
+- Grand Prix Race (`RAC`, plus multi-race classes such as MotoE `RAC1`/`RAC2`)
 - Pre-Season & Post-Season Official Tests (`TEST`, day-by-day test sessions)
-- Any additional/newly discovered session shortnames.
+- Any unknown or future session shortname (preserved verbatim so future regulation changes never break the app).
+
+### Grand Prix Weekend Formats (Historical, Current & 2027+)
+GPterm must natively adapt its weekend schedules, qualifying cutoff lines, and starting grid displays across all eras:
+- **Historical Pre-2013 & 2013–2022**: Single qualifying (pre-2013) or `FP1–FP3` (combined top 10 -> `Q2`), `FP4`, `Q1` (top 2 -> `Q2`), `Q2`, `WUP`, `RAC` (no Sprint).
+- **Sprint Era v1 (2023–2026)**: Friday `FP1` + `PR` (top 10 -> `Q2`); Saturday `FP2`, `Q1` (top 2 -> `Q2`), `Q2` (**unified grid** for both Sprint and Grand Prix), `SPR`; Sunday `WUP` + `RAC`.
+- **Sprint Era v2 (2027+ / 850cc Regulations)**:
+  - **Friday**: `FP1` (45 min), `FP2` (30 min, non-qualifying), and dedicated **Sprint Qualifying** (15 min, all riders -> **sets Saturday's Tissot Sprint grid only**).
+  - **Saturday**: `FP3` (20 min), **GP Qualifying** (`Q1` 15 min with **all riders**, top 12 advance -> `Q2` 15 min -> **sets Sunday's Grand Prix grid only**), and the **Tissot Sprint**.
+  - **Sunday**: Support races (`Moto3`, `Moto2`), **no MotoGP WarmUp** (replaced by 10-minute Pit Lane Sighting Laps), followed by the **MotoGP Grand Prix**.
+- **Other Classes & Future Changes**: Moto2/Moto3 (no Sprint), MotoE (double races), Pre/Post-Season Tests, and any post-2027 format changes handled dynamically from API session lists.
 
 ### Data Domains Beyond Live Timing
 1. **Seasons & Calendars**: Browse any historical or current season calendar, Grand Prix weekends, session schedules (local track time + user local timezone), circuit details, and weather/track metadata.
 2. **Standings**:
-   - Riders World Championship
-   - Constructors Championship
-   - Teams Championship
+   - Riders World Championship *(v2 `/motogp/v2/results/world-standings`)*
+   - Constructors Championship *(v2 native with historical fallback)*
+   - Teams Championship *(v2 native with historical fallback)*
    - Independent Riders / Teams & Rookies standings (when exposed)
    - **BMW M Award** (Qualifying Standings: `/results/standings/bmwaward?seasonUuid={seasonId}`)
 3. **Session Results & Analysis**:
    - Full session classifications (position, rider number, name, team, bike/constructor, best lap, gap to first/prev, laps completed, top speed, status `CL`/`DNF`/`DNS`/`DSQ`/`NC`, points).
    - Detailed lap-by-lap analysis, sector times, and links/references to official PDF/timing documents when exposed by the API.
 4. **Riders, Teams & Circuits (Broadcast API)**:
-   - Rider profiles (number, nationality, team, manufacturer, official colors, portrait asset, stats).
-   - Circuit information (country flag, length, corners, lap records, track layout asset).
-   - Broadcast metadata & regional TV broadcasters (when exposed).
+   - Historical per-season rider rosters (built from Broadcast `/teams?categoryUuid=...&seasonYear=...` since `/riders` ignores `seasonYear`) with number, nationality, team, manufacturer, official colors, portrait asset, and **Previous Championships** history across all GP classes via `/riders/{legacyId}/statistics` (handling Moto2/Moto3 rookies and multi-year paddock gaps).
+   - Team rosters with official colors, clickable rider lineups, and **Previous Championships** history (bridging Broadcast `legacy_id` + canonical MotoGP franchise matching across sponsor changes).
+   - Circuit information (country flag, length, corners, track layout SVG/PNG asset, `z` fullscreen zoom with specs & sector legend).
+   - Cross-view clickable `↗` links inside `Details & Visuals` backed by multi-step Back navigation history (`Backspace`, `Alt+←`, right-click, `⌫ Back`).
 
 ---
 
@@ -56,8 +69,8 @@ Support every session type returned by the API, including:
 GPterm ships a single binary (`gpterm`) supporting both interactive TUI exploration and scriptable CLI usage:
 
 1. **Default launch (`gpterm`)**:
-   - Opens the interactive TUI.
-   - If a live session is active, highlights/opens Live Timing; otherwise opens the current season dashboard / next Grand Prix.
+   - Opens the interactive TUI on the **Live** tab.
+   - Displays the active live session (when running, paused, delayed, or under red flag), or the latest finished session alongside the **Next Session / Next Event** banner and live countdown across all categories.
 2. **Subcommands Deep-Link into TUI by Default**:
    - Every API-backed data view is reachable via a clean CLI subcommand, e.g.:
      - `gpterm live [--category motogp]`
@@ -69,7 +82,8 @@ GPterm ships a single binary (`gpterm`) supporting both interactive TUI explorat
      - `gpterm event <event-slug-or-round> [--season 2025]`
      - `gpterm session <session-id-or-short> [--event ...] [--season 2025]`
      - `gpterm riders [--season 2025] [--category motogp]`
-     - `gpterm replay <recording.jsonl>`
+     - `gpterm teams [--season 2025] [--category motogp]`
+     - `gpterm replay <recording.jsonl>` *(Milestone 4)*
    - **By default, running any subcommand launches the TUI directly on that exact screen** (pre-loaded with the requested season/category/view).
 3. **Direct Stdout Mode (`--cli`, `--json`, `--format`)**:
    - Passing `--cli` prints a styled terminal table directly to stdout and exits (no TUI alternate screen).

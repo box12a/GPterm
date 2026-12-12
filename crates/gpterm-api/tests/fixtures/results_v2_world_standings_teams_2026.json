@@ -1,0 +1,519 @@
+{
+  "classification": {
+    "rider": null,
+    "constructor": null,
+    "team": [
+      {
+        "id": "3be6ffab-a530-476b-883e-9e3c00a17d00",
+        "position": 1,
+        "ordering": 1,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "Aprilia Racing",
+        "points": 835,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "3d81d61f-1492-4e6e-a970-46910a6150a2",
+        "position": 2,
+        "ordering": 2,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "Ducati Lenovo Team",
+        "points": 639,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "960f782c-826a-4c61-9a51-77cf0a95e5a2",
+        "position": 3,
+        "ordering": 3,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "SuperFile Trackhouse MotoGP Team",
+        "points": 633,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "0cf16684-5f79-463d-8d20-99b77bf4c7b2",
+        "position": 4,
+        "ordering": 4,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "Red Bull KTM Factory Racing",
+        "points": 463,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "60f65da5-cc01-45c6-b986-da5b8b3b06f0",
+        "position": 5,
+        "ordering": 5,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "Pertamina Enduro VR46 Racing Team",
+        "points": 381,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "8ee10996-6a49-4d73-b664-6eb6888ba275",
+        "position": 6,
+        "ordering": 6,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "BK8 Gresini Racing MotoGP",
+        "points": 374,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "4ae1ccea-fcef-490d-bede-e3d20d3b8b3b",
+        "position": 7,
+        "ordering": 7,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "Red Bull KTM Tech3",
+        "points": 195,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "676a5028-af62-4996-871c-17fff99afbc6",
+        "position": 8,
+        "ordering": 8,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "Honda HRC",
+        "points": 172,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "a6d95c52-2b96-4c98-a61d-39efb43e3470",
+        "position": 9,
+        "ordering": 9,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "LCR Honda",
+        "points": 148,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "04d52af7-308c-4cd7-b114-c64caeaf3b81",
+        "position": 10,
+        "ordering": 10,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "Monster Energy Yamaha MotoGP Team",
+        "points": 118,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      },
+      {
+        "id": "eff086f0-d5c7-49e2-8568-8b123166cf1d",
+        "position": 11,
+        "ordering": 11,
+        "season": {
+          "id": "e88b4e43-2209-47aa-8e83-0e0b1cedde6e",
+          "year": 2026,
+          "current": false,
+          "active": true
+        },
+        "category": {
+          "id": "e8c110ad-64aa-4e8e-8a86-f2f152f6a942",
+          "legacy_id": 3,
+          "name": "MotoGP™"
+        },
+        "session": {
+          "id": "64959be5-20eb-4477-8a6d-ae6cad3463f8",
+          "type": "RAC",
+          "number": null,
+          "date": "2026-11-29T14:00:00+00:00",
+          "status": "FINISHED"
+        },
+        "team": "Prima Pramac Yamaha MotoGP",
+        "points": 52,
+        "event": {
+          "id": "723031d1-27bd-4467-b59c-4cb8f7e081ab",
+          "name": "GRAND PRIX OF VALENCIA",
+          "sponsored_name": "MOTUL GRAND PRIX OF VALENCIA",
+          "short_name": "VAL",
+          "test": false,
+          "season": "2026",
+          "circuit": {
+            "id": "664c40ff-8deb-4613-91cd-62c945f95e1e",
+            "name": "Circuit Ricardo Tormo",
+            "legacy_id": 77,
+            "place": "Cheste",
+            "nation": "SPA",
+            "events_id": null
+          },
+          "country": {
+            "iso": "ES",
+            "name": "Spain",
+            "region_iso": "VC"
+          }
+        }
+      }
+    ]
+  },
+  "files": {
+    "pdf": "https://resources.motogp.com/files/results/2026/VAL/MotoGP/RAC/worldstanding.pdf",
+    "xml": "https://resources.motogp.com/files/results/2026/VAL/MotoGP/RAC/worldstanding.XML"
+  },
+  "official": true
+}

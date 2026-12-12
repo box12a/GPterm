@@ -1,0 +1,286 @@
+[
+  {
+    "country": {
+      "iso": "TH",
+      "name": "Thailand",
+      "region_iso": ""
+    },
+    "event_files": {
+      "circuit_information": {
+        "url": "https://resources.motogp.com/files/results/2025/THA/CircuitInformation.pdf",
+        "menu_position": 1
+      },
+      "podiums": {
+        "url": "https://resources.motogp.com/files/results/2025/THA/Podiums.pdf",
+        "menu_position": 2
+      },
+      "pole_positions": {
+        "url": "https://resources.motogp.com/files/results/2025/THA/PolePositions.pdf",
+        "menu_position": 2
+      },
+      "nations_statistics": {
+        "url": "https://resources.motogp.com/files/results/2025/THA/table2.pdf",
+        "menu_position": 2
+      },
+      "riders_all_time": {
+        "url": "https://resources.motogp.com/files/results/2025/THA/table4.pdf",
+        "menu_position": 2
+      }
+    },
+    "circuit": {
+      "id": "a8bd93f8-8e7e-4669-ae1c-1f3f5156b4e7",
+      "name": "Chang International Circuit",
+      "legacy_id": 106,
+      "place": "Buriram",
+      "nation": "THA",
+      "events_id": null
+    },
+    "test": false,
+    "sponsored_name": "PT Grand Prix of Thailand",
+    "date_end": "2025-03-02",
+    "toad_api_uuid": "3361d50e-1ba0-4d71-83a6-99f6b49daafa",
+    "date_start": "2025-02-28",
+    "additional_name": "THAILAND",
+    "name": "GRAND PRIX OF THAILAND",
+    "legacy_id": [
+      {
+        "categoryId": 3,
+        "eventId": 1
+      },
+      {
+        "categoryId": 2,
+        "eventId": 1
+      },
+      {
+        "categoryId": 1,
+        "eventId": 1
+      }
+    ],
+    "season": {
+      "id": "ae6c6f0d-c652-44f8-94aa-420fc5b3dab4",
+      "year": 2025,
+      "current": false,
+      "active": true
+    },
+    "short_name": "THA",
+    "id": "b84b9bd0-3ef3-4367-90cb-2840350673ca",
+    "status": "FINISHED"
+  },
+  {
+    "country": {
+      "iso": "AR",
+      "name": "Argentina",
+      "region_iso": ""
+    },
+    "event_files": {
+      "circuit_information": {
+        "url": "https://resources.motogp.com/files/results/2025/ARG/CircuitInformation.pdf",
+        "menu_position": 1
+      },
+      "podiums": {
+        "url": "https://resources.motogp.com/files/results/2025/ARG/Podiums.pdf",
+        "menu_position": 2
+      },
+      "pole_positions": {
+        "url": "https://resources.motogp.com/files/results/2025/ARG/PolePositions.pdf",
+        "menu_position": 2
+      },
+      "nations_statistics": {
+        "url": "https://resources.motogp.com/files/results/2025/ARG/table2.pdf",
+        "menu_position": 2
+      },
+      "riders_all_time": {
+        "url": "https://resources.motogp.com/files/results/2025/ARG/table4.pdf",
+        "menu_position": 2
+      }
+    },
+    "circuit": {
+      "id": "536d88a0-b7b9-4312-a5f1-f196e8228991",
+      "name": "Termas de Río Hondo",
+      "legacy_id": 102,
+      "place": "Termas de Río Hondo",
+      "nation": "ARG",
+      "events_id": null
+    },
+    "test": false,
+    "sponsored_name": "Gran Premio YPF Energía de Argentina",
+    "date_end": "2025-03-16",
+    "toad_api_uuid": "fa358f87-a0e1-4bcb-86e5-a4ef603dbee8",
+    "date_start": "2025-03-14",
+    "additional_name": "ARGENTINA",
+    "name": "GRAN PREMIO DE LA REPÚBLICA ARGENTINA",
+    "legacy_id": [
+      {
+        "categoryId": 3,
+        "eventId": 2
+      },
+      {
+        "categoryId": 2,
+        "eventId": 2
+      },
+      {
+        "categoryId": 1,
+        "eventId": 2
+      }
+    ],
+    "season": {
+      "id": "ae6c6f0d-c652-44f8-94aa-420fc5b3dab4",
+      "year": 2025,
+      "current": false,
+      "active": true
+    },
+    "short_name": "ARG",
+    "id": "0ecbb0a9-a732-4c4f-9a3c-9e5628defa3b",
+    "status": "FINISHED"
+  },
+  {
+    "country": {
+      "iso": "US",
+      "name": "United States of America",
+      "region_iso": ""
+    },
+    "event_files": {
+      "circuit_information": {
+        "url": "https://resources.motogp.com/files/results/2025/AME/CircuitInformation.pdf",
+        "menu_position": 1
+      },
+      "podiums": {
+        "url": "https://resources.motogp.com/files/results/2025/AME/Podiums.pdf",
+        "menu_position": 2
+      },
+      "pole_positions": {
+        "url": "https://resources.motogp.com/files/results/2025/AME/PolePositions.pdf",
+        "menu_position": 2
+      },
+      "nations_statistics": {
+        "url": "https://resources.motogp.com/files/results/2025/AME/table2.pdf",
+        "menu_position": 2
+      },
+      "riders_all_time": {
+        "url": "https://resources.motogp.com/files/results/2025/AME/table4.pdf",
+        "menu_position": 2
+      }
+    },
+    "circuit": {
+      "id": "5b97d826-e527-43e9-b696-09f61cf4559c",
+      "name": "Circuit Of The Americas",
+      "legacy_id": 101,
+      "place": "Austin",
+      "nation": "USA",
+      "events_id": null
+    },
+    "test": false,
+    "sponsored_name": "Red Bull Grand Prix of The Americas",
+    "date_end": "2025-03-30",
+    "toad_api_uuid": "7e8d279d-900f-4a5a-a6f8-d51ae072d708",
+    "date_start": "2025-03-28",
+    "additional_name": "USA",
+    "name": "GRAND PRIX OF THE AMERICAS",
+    "legacy_id": [
+      {
+        "categoryId": 3,
+        "eventId": 3
+      },
+      {
+        "categoryId": 2,
+        "eventId": 3
+      },
+      {
+        "categoryId": 1,
+        "eventId": 3
+      }
+    ],
+    "season": {
+      "id": "ae6c6f0d-c652-44f8-94aa-420fc5b3dab4",
+      "year": 2025,
+      "current": false,
+      "active": true
+    },
+    "short_name": "AME",
+    "id": "71a99aab-984f-4d71-aaa2-a0cd2899810e",
+    "status": "FINISHED"
+  },
+  {
+    "country": {
+      "iso": "ES",
+      "name": "Spain",
+      "region_iso": "CT"
+    },
+    "event_files": {
+      "circuit_information": {
+        "url": "",
+        "menu_position": 1
+      },
+      "podiums": {
+        "url": "",
+        "menu_position": 2
+      },
+      "pole_positions": {
+        "url": "",
+        "menu_position": 2
+      },
+      "nations_statistics": {
+        "url": "",
+        "menu_position": 2
+      },
+      "riders_all_time": {
+        "url": "",
+        "menu_position": 2
+      }
+    },
+    "circuit": {
+      "id": "2218098d-ab2d-498b-a633-1a4a39119e9e",
+      "name": "Circuit de Barcelona-Catalunya",
+      "legacy_id": 13,
+      "place": "Barcelona",
+      "nation": "SPA",
+      "events_id": null
+    },
+    "test": true,
+    "sponsored_name": "BARCELONA MOTOGP TEST",
+    "date_end": "2024-11-19",
+    "toad_api_uuid": "3e3dfeb5-1f48-4ab7-8148-345be8d08a63",
+    "date_start": "2024-11-19",
+    "additional_name": "BARCELONA MOTOGP TEST",
+    "name": "BARCELONA MOTOGP TEST",
+    "legacy_id": [
+      {
+        "categoryId": 3,
+        "eventId": 600
+      },
+      {
+        "categoryId": 3,
+        "eventId": 600
+      },
+      {
+        "categoryId": 3,
+        "eventId": 600
+      },
+      {
+        "categoryId": 3,
+        "eventId": 600
+      },
+      {
+        "categoryId": 3,
+        "eventId": 600
+      },
+      {
+        "categoryId": 3,
+        "eventId": 600
+      },
+      {
+        "categoryId": 3,
+        "eventId": 600
+      }
+    ],
+    "season": {
+      "id": "ae6c6f0d-c652-44f8-94aa-420fc5b3dab4",
+      "year": 2025,
+      "current": false,
+      "active": true
+    },
+    "short_name": "BCN",
+    "id": "3e3dfeb5-1f48-4ab7-8148-345be8d08a63",
+    "status": "FINISHED"
+  }
+]
