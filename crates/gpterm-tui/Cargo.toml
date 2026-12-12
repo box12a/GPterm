@@ -13,9 +13,11 @@ workspace = true
 [dependencies]
 chrono.workspace = true
 crossterm.workspace = true
+futures-util.workspace = true
 gpterm-api.workspace = true
 gpterm-core.workspace = true
 image.workspace = true
+open.workspace = true
 ratatui.workspace = true
 ratatui-image.workspace = true
 resvg.workspace = true

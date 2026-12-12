@@ -6,9 +6,10 @@
 
 use std::collections::BTreeSet;
 use std::io::{self, Stdout, Write};
+use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crossterm::cursor::MoveTo;
+use crossterm::cursor::{MoveTo, Show};
 use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::style::{Attribute, SetAttribute};
 use crossterm::terminal::{
@@ -459,7 +460,8 @@ impl Drop for TerminalGuard {
     }
 }
 
-/// Best-effort restoration of normal terminal mode (safe to call from `Drop` or panic hooks).
+/// Best-effort restoration of normal terminal mode (safe to call from `Drop`, signal
+/// handlers, or panic hooks). Always re-enables cursor visibility and leaves the alternate screen.
 pub fn restore_terminal_best_effort() {
     if TERMINAL_ACTIVE.swap(false, Ordering::SeqCst) {
         let disable_mouse = MOUSE_CAPTURE_ACTIVE.swap(false, Ordering::SeqCst);
@@ -469,20 +471,25 @@ pub fn restore_terminal_best_effort() {
             let _ = stdout.write_all(OSC22_RESET);
             let _ = execute!(
                 stdout,
+                Show,
                 DisableMouseCapture,
                 EndSynchronizedUpdate,
                 LeaveAlternateScreen
             );
         } else {
-            let _ = execute!(stdout, EndSynchronizedUpdate, LeaveAlternateScreen);
+            let _ = execute!(stdout, Show, EndSynchronizedUpdate, LeaveAlternateScreen);
         }
     }
 }
 
+static PANIC_HOOK_ONCE: Once = Once::new();
+
 fn install_panic_hook() {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |panic_info| {
-        restore_terminal_best_effort();
-        previous(panic_info);
-    }));
+    PANIC_HOOK_ONCE.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic_info| {
+            restore_terminal_best_effort();
+            previous(panic_info);
+        }));
+    });
 }

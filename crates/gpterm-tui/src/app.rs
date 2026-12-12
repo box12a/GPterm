@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use crossterm::event::{self, Event, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, EventStream, MouseButton, MouseEvent, MouseEventKind};
+use futures_util::{FutureExt, StreamExt};
 use gpterm_api::{MotoGpClient, SeasonYear};
 use gpterm_core::domain::{
     BmwAwardStandings, Category, ChampionshipHistoryEntry, CircuitSpecs, EventDetail, EventSummary,
@@ -1931,6 +1932,11 @@ where
 
     let mut last_live_poll = Instant::now();
     let mut last_live_second = i64::MIN;
+    let mut event_stream = EventStream::new();
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let shutdown = wait_for_shutdown_signal();
+    tokio::pin!(shutdown);
 
     loop {
         sync_frame_state(
@@ -1951,61 +1957,150 @@ where
         if enable_mouse {
             guard.set_pointer_shape(app.pointer_shape)?;
         }
-
         if app.should_quit {
             break;
         }
 
-        let poll_wait = if app.is_loading || !app.pending_images.is_empty() {
-            Duration::from_millis(25)
-        } else if app.active_tab == Tab::Live {
-            Duration::from_millis(100)
-        } else {
-            Duration::from_millis(120)
-        };
-
-        if event::poll(poll_wait)? {
-            let triggered_fetch = process_terminal_events(
-                &mut app,
-                &service,
-                &tx,
-                &mut last_live_poll,
-                &mut active_fetch_handle,
-                &mut loaded_categories_season,
-            )?;
-            if app.should_quit {
-                break;
-            }
-            if triggered_fetch {
-                coalesce_bg_response(
-                    &mut app,
-                    &service,
-                    &tx,
-                    &mut rx,
-                    picker.as_ref(),
-                    &mut active_fetch_handle,
-                    &mut loaded_categories_season,
-                )
-                .await;
-            }
-        }
-
-        maybe_trigger_live_poll(
+        let continue_loop = step_tui_events(
             &mut app,
             &service,
             &tx,
+            &mut rx,
+            picker.as_ref(),
             poll_interval,
+            &mut event_stream,
+            &mut tick,
+            shutdown.as_mut(),
             &mut last_live_poll,
             &mut active_fetch_handle,
             &mut loaded_categories_season,
-        );
+        )
+        .await?;
+        if !continue_loop {
+            break;
+        }
     }
 
+    drop(event_stream);
     if let Some(handle) = active_fetch_handle.take() {
         handle.abort();
     }
 
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn step_tui_events<C>(
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+    rx: &mut mpsc::UnboundedReceiver<BgMessage>,
+    picker: Option<&Picker>,
+    poll_interval: Duration,
+    event_stream: &mut EventStream,
+    tick: &mut tokio::time::Interval,
+    shutdown: std::pin::Pin<&mut impl std::future::Future<Output = ()>>,
+    last_live_poll: &mut Instant,
+    active_fetch_handle: &mut Option<JoinHandle<()>>,
+    loaded_categories_season: &mut Option<SeasonYear>,
+) -> TuiResult<bool>
+where
+    C: MotoGpClient + Clone + 'static,
+{
+    tokio::select! {
+        biased;
+        () = shutdown => {
+            app.should_quit = true;
+            return Ok(false);
+        }
+        maybe_ev = event_stream.next() => {
+            let Some(ev_res) = maybe_ev else {
+                return Ok(false);
+            };
+            let triggered_fetch = handle_terminal_event_burst(
+                ev_res?,
+                event_stream,
+                app,
+                service,
+                tx,
+                last_live_poll,
+                active_fetch_handle,
+                loaded_categories_season,
+            )?;
+            if app.should_quit {
+                return Ok(false);
+            }
+            if triggered_fetch {
+                coalesce_bg_response(
+                    app,
+                    service,
+                    tx,
+                    rx,
+                    picker,
+                    active_fetch_handle,
+                    loaded_categories_season,
+                )
+                .await;
+            }
+        }
+        Some(msg) = rx.recv() => {
+            if handle_bg_message(app, msg, picker, loaded_categories_season) {
+                replace_active_fetch(
+                    active_fetch_handle,
+                    trigger_active_fetch(app, service, tx, loaded_categories_season),
+                );
+            }
+        }
+        _ = tick.tick() => {
+            maybe_trigger_live_poll(
+                app,
+                service,
+                tx,
+                poll_interval,
+                last_live_poll,
+                active_fetch_handle,
+                loaded_categories_season,
+            );
+        }
+    }
+    Ok(true)
+}
+
+/// Resolves when the OS requests graceful termination (`Ctrl+C` everywhere, plus `SIGTERM` and
+/// `SIGHUP` on Unix/macOS/BSD) so [`TerminalGuard::drop`] always restores the terminal cleanly.
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        let mut sighup = signal(SignalKind::hangup()).ok();
+        let term_fut = async {
+            match sigterm.as_mut() {
+                Some(s) => {
+                    let _ = s.recv().await;
+                }
+                None => std::future::pending::<()>().await,
+            }
+        };
+        let hup_fut = async {
+            match sighup.as_mut() {
+                Some(s) => {
+                    let _ = s.recv().await;
+                }
+                None => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            () = term_fut => {}
+            () = hup_fut => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 /// Brief coalesce window (12ms) so instant local disk-cache hits resolve in a single
@@ -2119,7 +2214,10 @@ fn replace_active_fetch(slot: &mut Option<JoinHandle<()>>, next: JoinHandle<()>)
     }
 }
 
-fn process_terminal_events<C>(
+#[allow(clippy::too_many_arguments)]
+fn handle_terminal_event_burst<C>(
+    first_event: Event,
+    event_stream: &mut EventStream,
     app: &mut TuiApp,
     service: &MotoGpService<C>,
     tx: &mpsc::UnboundedSender<BgMessage>,
@@ -2130,69 +2228,95 @@ fn process_terminal_events<C>(
 where
     C: MotoGpClient + Clone + 'static,
 {
-    let mut triggered_fetch = false;
-    for _ in 0..16 {
-        match event::read()? {
-            Event::Resize(_, _) => {
-                app.mark_dirty();
-            }
-            Event::Key(key) => {
-                if let Some(cmd) = map_key_event(key, app.show_help, app.show_circuit_zoom) {
-                    if cmd == TuiCommand::OpenVisualExternally
-                        && let Some(url) = app.openable_visual_url().map(str::to_owned)
-                    {
-                        app.last_error = None;
-                        app.mark_dirty();
-                        spawn_external_visual_open(service, url, tx);
-                    }
-                    let needs_fetch = app.apply_command(cmd);
-                    if app.should_quit {
-                        break;
-                    }
-                    if needs_fetch {
-                        replace_active_fetch(
-                            active_fetch_handle,
-                            trigger_active_fetch(app, service, tx, loaded_categories_season),
-                        );
-                        if app.active_tab == Tab::Live {
-                            *last_live_poll = Instant::now();
-                        }
-                        triggered_fetch = true;
-                        break;
-                    }
-                }
-            }
-            Event::Mouse(mouse) => {
-                let outcome = app.apply_mouse_event(mouse);
-                if outcome.open_external
-                    && let Some(url) = app.openable_visual_url().map(str::to_owned)
-                {
-                    app.last_error = None;
-                    app.mark_dirty();
-                    spawn_external_visual_open(service, url, tx);
-                }
-                if app.should_quit {
-                    break;
-                }
-                if outcome.needs_fetch {
-                    replace_active_fetch(
-                        active_fetch_handle,
-                        trigger_active_fetch(app, service, tx, loaded_categories_season),
-                    );
-                    if app.active_tab == Tab::Live {
-                        *last_live_poll = Instant::now();
-                    }
-                    triggered_fetch = true;
-                    break;
-                }
-            }
-            _ => {}
+    let mut current = first_event;
+    for idx in 0..16 {
+        let triggered_fetch = handle_single_terminal_event(
+            &current,
+            app,
+            service,
+            tx,
+            last_live_poll,
+            active_fetch_handle,
+            loaded_categories_season,
+        );
+        if app.should_quit || triggered_fetch {
+            return Ok(triggered_fetch);
         }
-        if !event::poll(Duration::ZERO)? {
+        if idx + 1 >= 16 {
             break;
         }
+        let Some(Some(next_res)) = event_stream.next().now_or_never() else {
+            break;
+        };
+        current = next_res?;
     }
-    Ok(triggered_fetch)
+    Ok(false)
+}
+
+fn handle_single_terminal_event<C>(
+    ev: &Event,
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+    last_live_poll: &mut Instant,
+    active_fetch_handle: &mut Option<JoinHandle<()>>,
+    loaded_categories_season: &mut Option<SeasonYear>,
+) -> bool
+where
+    C: MotoGpClient + Clone + 'static,
+{
+    match ev {
+        Event::Resize(_, _) => {
+            app.mark_dirty();
+            false
+        }
+        Event::Key(key) => {
+            let Some(cmd) = map_key_event(*key, app.show_help, app.show_circuit_zoom) else {
+                return false;
+            };
+            if cmd == TuiCommand::OpenVisualExternally
+                && let Some(url) = app.openable_visual_url().map(str::to_owned)
+            {
+                app.last_error = None;
+                app.mark_dirty();
+                spawn_external_visual_open(service, url, tx);
+            }
+            let needs_fetch = app.apply_command(cmd);
+            if !app.should_quit && needs_fetch {
+                replace_active_fetch(
+                    active_fetch_handle,
+                    trigger_active_fetch(app, service, tx, loaded_categories_season),
+                );
+                if app.active_tab == Tab::Live {
+                    *last_live_poll = Instant::now();
+                }
+                return true;
+            }
+            false
+        }
+        Event::Mouse(mouse) => {
+            let outcome = app.apply_mouse_event(*mouse);
+            if outcome.open_external
+                && let Some(url) = app.openable_visual_url().map(str::to_owned)
+            {
+                app.last_error = None;
+                app.mark_dirty();
+                spawn_external_visual_open(service, url, tx);
+            }
+            if !app.should_quit && outcome.needs_fetch {
+                replace_active_fetch(
+                    active_fetch_handle,
+                    trigger_active_fetch(app, service, tx, loaded_categories_season),
+                );
+                if app.active_tab == Tab::Live {
+                    *last_live_poll = Instant::now();
+                }
+                return true;
+            }
+            false
+        }
+        _ => false,
+    }
 }
 
 fn spawn_metadata_fetch<C>(

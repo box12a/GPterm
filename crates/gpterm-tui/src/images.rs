@@ -4,7 +4,6 @@
 
 use std::borrow::Cow;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use image::{DynamicImage, Rgb, RgbImage, RgbaImage};
 use ratatui::layout::Rect;
@@ -52,38 +51,17 @@ pub const fn graphics_protocol_label(protocol: Option<ProtocolType>) -> &'static
 }
 
 /// Opens a local cached image file in the operating system's default image viewer
-/// (`xdg-open` on Linux/BSD, `open` on macOS, `cmd /C start` on Windows) without writing
-/// any child process output into the active TUI alternate screen.
+/// (`ShellExecuteW` on Windows without `cmd.exe`, `open` on macOS, detached `xdg-open`/`gio`/`wslview`
+/// on Linux/BSD with zero `<defunct>` zombie processes) without writing any output into the active TUI.
 pub fn open_file_in_system_viewer(path: &Path) -> TuiResult<()> {
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = Command::new("open");
-        c.arg(path);
-        c
-    };
-
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", ""]).arg(path);
-        c
-    };
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let mut cmd = {
-        let mut c = Command::new("xdg-open");
-        c.arg(path);
-        c
-    };
-
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|err| {
-            TuiError::ExternalViewer(format!("failed to launch system viewer: {err}"))
-        })?;
-    Ok(())
+    if !path.exists() {
+        return Err(TuiError::ExternalViewer(format!(
+            "visual asset file not found: {}",
+            path.display()
+        )));
+    }
+    open::that_detached(path)
+        .map_err(|err| TuiError::ExternalViewer(format!("failed to launch system viewer: {err}")))
 }
 
 /// Decodes raw image bytes (`PNG`, `JPG`, `WebP`, or `SVG`) into an [`image::DynamicImage`].
