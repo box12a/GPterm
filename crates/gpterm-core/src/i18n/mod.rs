@@ -362,6 +362,10 @@ pub enum TextKey {
     StatusInPit,
     /// Live rider track status when out on track (`On Track` / `En piste`).
     StatusOnTrack,
+    /// Contextual Live footer toggle label when auto-refresh is enabled (`Space Auto` / `Espace Auto`).
+    FooterAutoRefreshOn,
+    /// Contextual Live footer toggle label when switched to manual refresh (`Space Manual` / `Espace Manuel`).
+    FooterAutoRefreshOff,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -714,5 +718,9 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::StatusInPit) => "Aux stands",
         (Locale::En, TextKey::StatusOnTrack) => "On Track",
         (Locale::Fr, TextKey::StatusOnTrack) => "En piste",
+        (Locale::En, TextKey::FooterAutoRefreshOn) => "Space Auto",
+        (Locale::Fr, TextKey::FooterAutoRefreshOn) => "Espace Auto",
+        (Locale::En, TextKey::FooterAutoRefreshOff) => "Space Manual",
+        (Locale::Fr, TextKey::FooterAutoRefreshOff) => "Espace Manuel",
     }
 }

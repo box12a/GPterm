@@ -270,11 +270,17 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
 /// Returns the contextual bottom keybinding hint tailored strictly to the active tab and view.
 pub fn contextual_footer_bar(app: &TuiApp) -> &'static str {
     match (app.locale, app.active_tab, &app.calendar_drill) {
-        (Locale::En, Tab::Live, _) => {
+        (Locale::En, Tab::Live, _) if app.auto_refresh => {
             "1-5/Tab Tabs  ↑↓/jk Nav  z Circuit  o HD  r Refresh  Space Auto  L Lang  ? Help  q Quit"
         }
-        (Locale::Fr, Tab::Live, _) => {
+        (Locale::En, Tab::Live, _) => {
+            "1-5/Tab Tabs  ↑↓/jk Nav  z Circuit  o HD  r Refresh  Space Manual  L Lang  ? Help  q Quit"
+        }
+        (Locale::Fr, Tab::Live, _) if app.auto_refresh => {
             "1-5/Tab Onglets  ↑↓/jk Nav  z Circuit  o HD  r Actu  Espace Auto  L Lang  ? Aide  q Quitter"
+        }
+        (Locale::Fr, Tab::Live, _) => {
+            "1-5/Tab Onglets  ↑↓/jk Nav  z Circuit  o HD  r Actu  Espace Manuel  L Lang  ? Aide  q Quitter"
         }
         (Locale::En, Tab::Standings, _) => {
             "1-5/Tab Tabs  ↑↓/jk Nav  ←→/hl Sub  [ Prev Season  ] Next Season  c Cat  r Refresh  L Lang  ? Help  q Quit"
@@ -451,7 +457,17 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         if !allow_cat && cmd == Some(TuiCommand::CycleCategory) {
             continue;
         }
-        items.push((label, cmd));
+        let resolved_label = if cmd == Some(TuiCommand::ToggleAutoRefresh) {
+            let key = if app.auto_refresh {
+                TextKey::FooterAutoRefreshOn
+            } else {
+                TextKey::FooterAutoRefreshOff
+            };
+            app.locale.t(key)
+        } else {
+            label
+        };
+        items.push((resolved_label, cmd));
     }
     let has_status_row = app.last_error.is_some() || app.active_info_banner().is_some();
     let footer_y = if has_status_row {
@@ -485,6 +501,8 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         }
         let style = if is_hovered {
             theme.hover_item()
+        } else if cmd == Some(TuiCommand::ToggleAutoRefresh) && !app.auto_refresh {
+            theme.manual_refresh_indicator()
         } else {
             theme.muted()
         };
