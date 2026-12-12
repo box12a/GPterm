@@ -34,7 +34,7 @@ pub struct Cli {
     #[arg(long, global = true, conflicts_with = "refresh")]
     pub offline: bool,
 
-    /// Bypass cached reads and force a fresh fetch from the MotoGP API.
+    /// Bypass disk cache reads and force a fresh fetch from the MotoGP API (startup fetch in TUI mode).
     #[arg(long, global = true)]
     pub refresh: bool,
 

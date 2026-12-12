@@ -27,7 +27,7 @@ Everything below is **implemented, tested, and ready to use today**:
 
 ### 🏁 Live Timing Tower & Smart Standby
 - **Real-time session tracking** across all active classes (`MotoGP™`, `Moto2™`, `Moto3™`, `MotoE™`, official tests) with highlighted session states (`LIVE`, `FINISHED`, `RED FLAG`, `INTERRUPTED`, `DELAYED`), `PIT` badges, clean grouping for non-classified riders (`DNF`, `NC`, `DNS`, `DSQ`), and enriched `Details & Visuals` telemetry (session date/distance, rider bike, best lap number `Lap X/Y`, leader & previous gaps, live Pit/Track status).
-- **Smart auto-refresh**: polls only during live track sessions or starting 2 minutes before session start (switching to standby automatically between sessions to avoid hammering the API), with a `Space` toggle that highlights `Space Manual` in red when paused.
+- **Smart auto-refresh**: stays active during `LIVE`, `RED FLAG`, `INTERRUPTED`, and `DELAYED` sessions — as well as across `[start - 2 min, end + 15 min]` wake-up windows for delayed starts — and automatically drops to standby once the session is confirmed finished (with a `Space` toggle that highlights `Space Manual` in red when paused).
 - **Next Session & Next Event banner + countdown**: automatically discovers the next upcoming session across **all** categories (or the next Grand Prix / Test event with country flag, circuit, participating categories, and dual 24h **client + track local time**).
 
 ### 🏆 World Standings (API v2 Native)
@@ -48,7 +48,7 @@ Everything below is **implemented, tested, and ready to use today**:
 
 ### 🎨 Official Visual Identity, HD Images & Mouse Ergonomics
 - **Official 24-bit TrueColor** team & rider badges (with 256-color and `--no-color` fallbacks) on a transparent terminal background (`Color::Reset`).
-- **Adaptive graphics**: native HD inline circuit maps, rider portraits, and team photos on **Kitty / Sixel / iTerm2** terminals, with high-resolution **2×4 Unicode Braille** fallbacks on text-only terminals, **`z` fullscreen zoom** (with circuit specs & sector legend), and **`o` OS HD viewer** (`xdg-open` / `open` / `start`).
+- **Adaptive graphics**: native HD inline circuit maps, rider portraits, and team photos on **Kitty / Sixel / iTerm2** terminals, with high-resolution **2×4 Unicode Braille** fallbacks on text-only terminals, **`z` fullscreen zoom** (with circuit specs & sector legend), and **`o` native OS HD viewer** (Linux/BSD, macOS, Windows).
 - **`btop`/`htop`-style interaction**: clickable tabs, sub-tabs, rows, footer buttons, and underlined **`↗` cross-view links** inside `Details & Visuals` (Event → Calendar, Rider ↔ Team, Past Season → Standings) backed by multi-step **Back history** (`Backspace`, `Alt+←`, right-click, `⌫ Back`), hover highlights, OSC 22 hand cursor (where supported), and native `Shift + drag` + `Ctrl+Shift+C` text copy.
 - **Developer Mode (`D` / `--dev`)**: live API & disk-cache request inspector with response latency, cache/ETag hit status, and detected terminal graphics protocol.
 

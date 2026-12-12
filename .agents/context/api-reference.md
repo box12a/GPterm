@@ -99,8 +99,9 @@
    - Circuit layout SVGs & PNGs: `live_timing.event.circuit.asset` (e.g., `val44-info.svg`) and Broadcast `events[].circuit.tracks[].assets` (`{"info": {...SVG...}, "simple": {...PNG...}}`).
    - Rider profiles/bikes/helmets: `riders[].current_career_step.pictures.*`.
    - Team banners/pictures: `teams[].background_picture` and `teams[].picture`.
-8. **PHP/Symfony Empty-Map-as-Array & Explicit `null` Quirk (2026-12-01)**:
+8. **PHP/Symfony Empty-Map-as-Array & Explicit `null` Quirk (2026-12-01, hardened 2026-12-12)**:
    - Map fields such as `events[].circuit.tracks[].assets` are emitted as JSON objects (`{"info": ..., "simple": ...}`) when non-empty, but as an empty JSON array (`[]`) when empty; other map fields such as `classification.files` may be explicitly `null`. All map fields in `gpterm-api` use `deserialize_map_or_empty_seq` (implemented via a custom `serde::de::Visitor` to preserve exact field error diagnostics).
+   - Non-`Option` DTO blocks and scalar fields (such as `head`, `classification`, `rider`, `options`, booleans, and numeric stat counters across `live_timing.rs`, `results.rs`, and `broadcast.rs`) may also be emitted as explicit `null` during session resets or pre-season windows; all such fields use `#[serde(default, deserialize_with = "deserialize_null_default")]`.
 9. **Negative Position Sentinel (`pos: -1`) in Live Timing (2026-12-01)**:
    - `/timing-gateway/livetiming-lite` emits `"pos": -1` (and omits `last_lap`) for unclassified (`status_name: "NC"`) riders who have not yet set a lap time. Parsed via `deserialize_opt_positive_u32` so `pos <= 0` maps cleanly to `None`.
 10. **Polymorphic `session_files` Values on Official Tests vs. Grands Prix (2026-12-01)**:
