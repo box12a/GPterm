@@ -17,9 +17,10 @@ use crate::input::NavTarget;
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, compute_circuit_box_height, dual_time_detail_lines,
     format_country_prefix, format_weather_compact, invert_visual_row_map, push_detail_link_line,
-    render_circuit_with_legend, render_scrollable_details, render_scrollable_details_with_links,
-    render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
-    split_main_and_side, style_row_hover, truncate_with_ellipsis, weather_detail_lines,
+    render_circuit_with_caption_and_legend, render_scrollable_details,
+    render_scrollable_details_with_links, render_table_scrollbar, render_table_section_headers,
+    resolve_table_col_widths, split_main_and_side, style_row_hover, truncate_with_ellipsis,
+    weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -490,10 +491,11 @@ fn render_event_side_panel(
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
+    let has_title = !detail.event.circuit_name.trim().is_empty() && inner.height >= 8;
     let max_img_h = u16::try_from(u32::from(inner.height) * 42 / 100)
         .unwrap_or(10)
         .max(4)
-        .min(inner.height.saturating_sub(5));
+        .min(inner.height.saturating_sub(if has_title { 7 } else { 5 }));
     let img_h = compute_circuit_box_height(
         app,
         detail.circuit_image_url.as_deref(),
@@ -501,19 +503,21 @@ fn render_event_side_panel(
         max_img_h,
     );
     let legend_rows = u16::from(img_h >= 3 && inner.width >= 8);
+    let title_rows = u16::from(has_title && legend_rows > 0);
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(img_h.saturating_add(legend_rows)),
+            Constraint::Length(img_h.saturating_add(title_rows).saturating_add(legend_rows)),
             Constraint::Length(1),
             Constraint::Min(3),
         ])
         .split(inner);
 
-    render_circuit_with_legend(
+    render_circuit_with_caption_and_legend(
         frame,
         sections[0],
         app,
+        has_title.then_some(detail.event.circuit_name.as_str()),
         detail.circuit_image_url.as_deref(),
         &detail.event.circuit_name,
     );
@@ -986,25 +990,33 @@ fn render_session_side_panel(
         .event_detail
         .as_ref()
         .and_then(|d| d.circuit_image_url.clone());
+    let circuit_name = app
+        .event_detail
+        .as_ref()
+        .map(|d| d.event.circuit_name.clone())
+        .filter(|s| !s.trim().is_empty());
+    let has_title = circuit_name.is_some() && inner.height >= 8;
     let max_img_h = u16::try_from(u32::from(inner.height) * 40 / 100)
         .unwrap_or(10)
         .max(4)
-        .min(inner.height.saturating_sub(5));
+        .min(inner.height.saturating_sub(if has_title { 7 } else { 5 }));
     let img_h = compute_circuit_box_height(app, circuit_url.as_deref(), inner.width, max_img_h);
     let legend_rows = u16::from(img_h >= 3 && inner.width >= 8);
+    let title_rows = u16::from(has_title && legend_rows > 0);
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(img_h.saturating_add(legend_rows)),
+            Constraint::Length(img_h.saturating_add(title_rows).saturating_add(legend_rows)),
             Constraint::Length(1),
             Constraint::Min(3),
         ])
         .split(inner);
 
-    render_circuit_with_legend(
+    render_circuit_with_caption_and_legend(
         frame,
         sections[0],
         app,
+        has_title.then_some(circuit_name.as_deref()).flatten(),
         circuit_url.as_deref(),
         &cls.event_name,
     );

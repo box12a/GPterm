@@ -62,8 +62,6 @@ pub enum TuiCommand {
     OpenVisualExternally,
     /// Toggle Developer Mode request trace drawer (`D`).
     ToggleDevMode,
-    /// Toggle terminal mouse capture on/off (`m`) for native terminal text selection.
-    ToggleMouseCapture,
     /// Force a full screen redraw (`Ctrl+L`).
     ForceRedraw,
 }
@@ -140,7 +138,6 @@ pub fn map_key_event(
         KeyCode::Char('z') => Some(TuiCommand::ToggleCircuitZoom),
         KeyCode::Char('o') => Some(TuiCommand::OpenVisualExternally),
         KeyCode::Char('D') => Some(TuiCommand::ToggleDevMode),
-        KeyCode::Char('m') => Some(TuiCommand::ToggleMouseCapture),
         KeyCode::Char('?') => Some(TuiCommand::ToggleHelp),
         _ => None,
     }

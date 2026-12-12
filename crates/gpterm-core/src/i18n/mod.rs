@@ -336,12 +336,6 @@ pub enum TextKey {
     InfoRiderNotInSeason,
     /// Temporary info notice prefix when a linked team is absent from the target season roster.
     InfoTeamNotInSeason,
-    /// Temporary info notice after copying selected text to clipboard via OSC 52.
-    InfoCopiedClipboard,
-    /// Temporary info notice when mouse capture is disabled via `m` for native terminal selection.
-    InfoMouseCaptureOff,
-    /// Temporary info notice when mouse capture is re-enabled via `m`.
-    InfoMouseCaptureOn,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -668,19 +662,5 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::InfoRiderNotInSeason) => "Pilote absent de la grille",
         (Locale::En, TextKey::InfoTeamNotInSeason) => "Team not found on the grid for",
         (Locale::Fr, TextKey::InfoTeamNotInSeason) => "Équipe absente de la grille",
-        (Locale::En, TextKey::InfoCopiedClipboard) => "Copied selection to clipboard",
-        (Locale::Fr, TextKey::InfoCopiedClipboard) => "Sélection copiée dans le presse-papiers",
-        (Locale::En, TextKey::InfoMouseCaptureOff) => {
-            "Mouse capture paused (native terminal selection active) — press 'm' to re-enable"
-        }
-        (Locale::Fr, TextKey::InfoMouseCaptureOff) => {
-            "Capture souris en pause (sélection native active) — appuyez sur 'm' pour réactiver"
-        }
-        (Locale::En, TextKey::InfoMouseCaptureOn) => {
-            "Mouse capture re-enabled (clicks, hover, drag-to-copy active)"
-        }
-        (Locale::Fr, TextKey::InfoMouseCaptureOn) => {
-            "Capture souris réactivée (clics, survol, glisser-copier actifs)"
-        }
     }
 }
