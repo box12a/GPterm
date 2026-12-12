@@ -510,6 +510,9 @@ pub struct GroupStandings {
 pub struct RiderProfile {
     /// Broadcast rider UUID.
     pub id: Option<RiderUuid>,
+    /// Legacy numeric rider ID used for `/riders/{legacyId}/statistics`.
+    #[serde(default)]
+    pub legacy_id: Option<u64>,
     /// Full name.
     pub full_name: String,
     /// Racing number.
@@ -549,6 +552,27 @@ pub struct TeamProfile {
     pub rider_names: Vec<String>,
     /// Team picture / banner URL.
     pub picture_url: Option<String>,
+}
+
+/// Single historical championship season finish for a rider or team.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChampionshipHistoryEntry {
+    /// Championship season year (e.g., `2026`, `2025`, `2021`).
+    pub season_year: SeasonYear,
+    /// Human-readable championship category name (e.g., `"MotoGP™"`, `"Moto2™"`, `"Moto3™"`).
+    pub category_name: String,
+    /// Normalized category query slug for Standings deep-linking (e.g., `"motogp"`, `"moto2"`, `"moto3"`).
+    pub category_slug: String,
+    /// Final championship position (`None` when unranked / `NC`).
+    pub position: Option<u32>,
+    /// Total championship points scored in that season.
+    pub points: f64,
+    /// Optional constructor / bike manufacturer for that season.
+    pub constructor_name: Option<String>,
+    /// Grand Prix starts recorded in that season (when available).
+    pub starts: Option<u32>,
+    /// Grand Prix race victories in that season.
+    pub wins: u32,
 }
 
 /// Live timing rider row normalized with official colors and flags.

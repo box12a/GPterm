@@ -303,3 +303,11 @@ where
 {
     Ok(deserialize_opt_u32_lossy(deserializer)?.filter(|&v| v > 0))
 }
+
+/// Deserializes an optional `u16` from either a JSON integer or a string (e.g., `"2026"`).
+pub(crate) fn deserialize_opt_u16_lossy<'de, D>(deserializer: D) -> Result<Option<u16>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(deserialize_opt_u32_lossy(deserializer)?.and_then(|v| u16::try_from(v).ok()))
+}

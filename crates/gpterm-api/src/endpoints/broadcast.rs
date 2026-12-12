@@ -2,7 +2,9 @@
 
 use crate::client::MotoGpHttpClient;
 use crate::error::ApiResult;
-use crate::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto};
+use crate::models::broadcast::{
+    BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto, RiderSeasonStatDto,
+};
 use crate::types::{CategoryUuid, EventUuid, RiderUuid, SeasonYear};
 
 impl MotoGpHttpClient {
@@ -42,6 +44,16 @@ impl MotoGpHttpClient {
         rider_uuid: &RiderUuid,
     ) -> ApiResult<BroadcastRiderDto> {
         let path = format!("riders/{}", rider_uuid.as_str());
+        self.get_json(&path, &[]).await
+    }
+
+    /// Fetches season-by-season career championship statistics across all categories
+    /// (`GET /riders/{legacyId}/statistics`).
+    pub async fn fetch_rider_statistics(
+        &self,
+        legacy_id: u64,
+    ) -> ApiResult<Vec<RiderSeasonStatDto>> {
+        let path = format!("riders/{legacy_id}/statistics");
         self.get_json(&path, &[]).await
     }
 

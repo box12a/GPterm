@@ -26,11 +26,11 @@ use crate::cache::{
     HISTORICAL_TTL, METADATA_TTL,
 };
 use crate::domain::{
-    BmwAwardRow, BmwAwardStandings, Category, CircuitSpecs, ClassificationRow, EventDetail,
-    EventSummary, GridEntry, GroupStandingRow, GroupStandings, LiveRiderRow, LiveTimingSnapshot,
-    RiderProfile, RiderStandingRow, RiderStandings, Season, SessionClassification, SessionSummary,
-    SpeedKind, TeamProfile, TrackWeather, UpcomingSchedule, WeekendFormat,
-    normalize_classification_status, parse_iso_fixed_offset,
+    BmwAwardRow, BmwAwardStandings, Category, ChampionshipHistoryEntry, CircuitSpecs,
+    ClassificationRow, EventDetail, EventSummary, GridEntry, GroupStandingRow, GroupStandings,
+    LiveRiderRow, LiveTimingSnapshot, RiderProfile, RiderStandingRow, RiderStandings, Season,
+    SessionClassification, SessionSummary, SpeedKind, TeamProfile, TrackWeather, UpcomingSchedule,
+    WeekendFormat, normalize_classification_status, parse_iso_fixed_offset,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::trace::{RequestSource, RequestTrace, RequestTracer};
@@ -963,6 +963,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
 
                 Some(RiderProfile {
                     id: dto.id,
+                    legacy_id: dto.legacy_id,
                     full_name,
                     number: step.and_then(|s| s.number),
                     country_iso: iso,
@@ -983,6 +984,104 @@ impl<C: MotoGpClient> MotoGpService<C> {
 
         profiles.sort_by_key(|r| (r.number.unwrap_or(u32::MAX), r.full_name.clone()));
         Ok((season.year, profiles))
+    }
+
+    /// Fetches up to `limit` most recent completed GP championship seasons for a rider across
+    /// **all** categories (`MotoGP™`, `Moto2™`, `Moto3™`, `MotoE™`, …) strictly prior to
+    /// `before_season` via `GET /riders/{legacyId}/statistics`.
+    ///
+    /// Automatically handles rookies promoted from Moto2/Moto3 (returning their exact lower-class
+    /// category slugs for Standings deep-linking) as well as riders returning after multi-year
+    /// gaps outside Grand Prix racing, while skipping zero-start reserve listings.
+    pub async fn rider_championship_history(
+        &self,
+        legacy_id: u64,
+        before_season: SeasonYear,
+        limit: usize,
+    ) -> CoreResult<Vec<ChampionshipHistoryEntry>> {
+        let key = format!("broadcast:rider-stats:{legacy_id}");
+        let stats = self
+            .cached_fetch(&key, METADATA_TTL, || {
+                self.client.rider_statistics(legacy_id)
+            })
+            .await?;
+
+        let mut entries: Vec<ChampionshipHistoryEntry> = stats
+            .into_iter()
+            .filter_map(|row| {
+                let year = row.season?;
+                if year >= before_season.value() {
+                    return None;
+                }
+                let points = row.points.unwrap_or(0.0);
+                // Skip reserve/test entries with zero starts, zero points, and no ranking.
+                if row.starts == 0 && row.position.is_none() && points <= 0.0 {
+                    return None;
+                }
+                let category_name = row.category.unwrap_or_else(|| "MotoGP™".to_owned());
+                let category_slug = normalize_category_slug(&category_name);
+                Some(ChampionshipHistoryEntry {
+                    season_year: SeasonYear::new(year),
+                    category_name,
+                    category_slug,
+                    position: row.position,
+                    points,
+                    constructor_name: row.constructor,
+                    starts: Some(row.starts),
+                    wins: row.first_position,
+                })
+            })
+            .collect();
+
+        entries.sort_by_key(|a| std::cmp::Reverse(a.season_year.value()));
+        let mut seen = std::collections::HashSet::new();
+        entries.retain(|e| seen.insert((e.season_year.value(), e.category_slug.clone())));
+        entries.truncate(limit);
+        Ok(entries)
+    }
+
+    /// Fetches up to `limit` most recent previous team championship finishes for `team_name`
+    /// in `category_query` strictly prior to `before_season`, using disk-cached historical
+    /// v2 team standings and sponsor-resilient name matching.
+    pub async fn team_championship_history(
+        &self,
+        team_name: &str,
+        category_query: Option<&str>,
+        before_season: SeasonYear,
+        limit: usize,
+    ) -> CoreResult<Vec<ChampionshipHistoryEntry>> {
+        let seasons = self.seasons().await?;
+        let mut prior_years: Vec<SeasonYear> = seasons
+            .into_iter()
+            .map(|s| s.year)
+            .filter(|y| y.value() < before_season.value())
+            .collect();
+        prior_years.sort_by_key(|a| std::cmp::Reverse(a.value()));
+        prior_years.dedup();
+
+        let mut results = Vec::new();
+        for year in prior_years.into_iter().take(limit.saturating_add(2)) {
+            if results.len() >= limit {
+                break;
+            }
+            let Ok(standings) = self.team_standings(Some(year), category_query).await else {
+                continue;
+            };
+            if let Some(row) = find_matching_team_row(&standings.rows, team_name) {
+                let category_slug = normalize_category_slug(&standings.category_name);
+                results.push(ChampionshipHistoryEntry {
+                    season_year: standings.season_year,
+                    category_name: standings.category_name,
+                    category_slug,
+                    position: Some(row.position),
+                    points: row.points,
+                    constructor_name: row.subtitle.clone(),
+                    starts: None,
+                    wins: row.race_wins,
+                });
+            }
+        }
+        Ok(results)
     }
 
     /// Fetches official teams roster from Broadcast API (with official hex colors and riders).
@@ -2052,4 +2151,72 @@ fn is_different_event(current_short: Option<&str>, candidate_short: Option<&str>
         (Some(cur), Some(cand)) => !cur.trim().eq_ignore_ascii_case(cand.trim()),
         _ => true,
     }
+}
+
+fn team_identity_tokens(raw: &str) -> Vec<String> {
+    const GENERIC: &[&str] = &[
+        "team",
+        "racing",
+        "motogp",
+        "moto2",
+        "moto3",
+        "motoe",
+        "factory",
+        "official",
+        "motorsport",
+        "squadra",
+        "corse",
+    ];
+    raw.split(|c: char| !c.is_ascii_alphanumeric())
+        .map(str::to_ascii_lowercase)
+        .filter(|tok| tok.len() >= 3 && !GENERIC.contains(&tok.as_str()))
+        .collect()
+}
+
+fn find_matching_team_row<'a>(
+    rows: &'a [GroupStandingRow],
+    team_name: &str,
+) -> Option<&'a GroupStandingRow> {
+    let target = team_name.trim();
+    if target.is_empty() {
+        return None;
+    }
+
+    // 1. Exact case-insensitive match
+    if let Some(row) = rows
+        .iter()
+        .find(|r| r.name.trim().eq_ignore_ascii_case(target))
+    {
+        return Some(row);
+    }
+
+    // 2. Substring match on normalized alphanumeric forms
+    let target_norm = normalize_category_slug(target);
+    if !target_norm.is_empty()
+        && let Some(row) = rows.iter().find(|r| {
+            let cand = normalize_category_slug(&r.name);
+            cand == target_norm || cand.contains(&target_norm) || target_norm.contains(&cand)
+        })
+    {
+        return Some(row);
+    }
+
+    // 3. Sponsor-resilient distinctive token overlap (e.g., "VR46", "Pramac", "Gresini", "Trackhouse")
+    let target_tokens = team_identity_tokens(target);
+    if target_tokens.is_empty() {
+        return None;
+    }
+    rows.iter()
+        .filter_map(|row| {
+            let cand_tokens = team_identity_tokens(&row.name);
+            let shared = target_tokens
+                .iter()
+                .filter(|t| cand_tokens.contains(t))
+                .count();
+            let strong = shared >= 2
+                || (shared == 1 && (target_tokens.len() == 1 || cand_tokens.len() == 1));
+            strong.then_some((shared, row))
+        })
+        .max_by_key(|(shared, _)| *shared)
+        .map(|(_, row)| row)
 }

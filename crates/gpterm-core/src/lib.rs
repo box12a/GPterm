@@ -23,9 +23,9 @@ pub use cache::{
 };
 pub use config::AppConfig;
 pub use domain::{
-    CircuitSpecs, DualTimeDisplay, GridTarget, LiveSessionState, NonClassifiedGroup,
-    QualifyingCutoff, TrackWeather, UpcomingSchedule, WeekendFormat, classify_rider_group,
-    format_countdown, format_dual_time_at, parse_iso_fixed_offset,
+    ChampionshipHistoryEntry, CircuitSpecs, DualTimeDisplay, GridTarget, LiveSessionState,
+    NonClassifiedGroup, QualifyingCutoff, TrackWeather, UpcomingSchedule, WeekendFormat,
+    classify_rider_group, format_countdown, format_dual_time_at, parse_iso_fixed_offset,
 };
 pub use error::{CoreError, CoreResult};
 pub use i18n::{Locale, TextKey, translate};

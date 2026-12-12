@@ -54,8 +54,12 @@ const HELP_ENTRIES_EN: &[(&str, &str)] = &[
         "Open selected Grand Prix weekend or Session classification",
     ),
     (
-        "Esc / Backspace",
-        "Navigate back (Session → Event → Calendar)",
+        "Esc",
+        "Close popup or go up one level (Session → Event → Calendar)",
+    ),
+    (
+        "Backspace / Alt+←",
+        "Go back to previous view in navigation history (or up in Calendar)",
     ),
     ("[", "Switch to previous (older) season"),
     ("]", "Switch to next (newer) season"),
@@ -84,7 +88,7 @@ const HELP_ENTRIES_EN: &[(&str, &str)] = &[
     ("q / Ctrl+C", "Quit GPterm"),
     (
         "Mouse (Click / 2×)",
-        "Click tabs, sub-tabs, rows, circuit/photo, footer; double-click opens GP/Session",
+        "Click tabs, rows, ↗ links in Details, visuals, footer; 2× opens GP/Session",
     ),
     (
         "Wheel / Right-click",
@@ -116,8 +120,12 @@ const HELP_ENTRIES_FR: &[(&str, &str)] = &[
         "Ouvrir le Grand Prix ou le classement de session sélectionné",
     ),
     (
-        "Échap / Retour",
-        "Revenir en arrière (Session → Événement → Calendrier)",
+        "Échap",
+        "Fermer une popup ou remonter (Session → Événement → Calendrier)",
+    ),
+    (
+        "Retour / Alt+←",
+        "Revenir à la vue précédente dans l'historique (ou remonter dans Calendrier)",
     ),
     ("[", "Saison précédente (plus ancienne)"),
     ("]", "Saison suivante (plus récente)"),
@@ -149,7 +157,7 @@ const HELP_ENTRIES_FR: &[(&str, &str)] = &[
     ("q / Ctrl+C", "Quitter GPterm"),
     (
         "Souris (Clic / 2×)",
-        "Cliquer onglets, sous-onglets, lignes, visuels, pied de page ; double-clic ouvre GP/Session",
+        "Cliquer onglets, lignes, liens ↗ (Détails), visuels, pied ; 2× ouvre GP/Session",
     ),
     (
         "Molette / Clic droit",

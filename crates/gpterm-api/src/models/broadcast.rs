@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::common::{
     CountryDto, MeasurementUnitsDto, MediaAssetDto, deserialize_map_or_empty_seq,
-    deserialize_null_default, deserialize_opt_string_from_any,
+    deserialize_null_default, deserialize_opt_f64_from_any, deserialize_opt_positive_u32,
+    deserialize_opt_string_from_any, deserialize_opt_u16_lossy,
 };
 use crate::models::results::SeasonDto;
 use crate::types::{CategoryUuid, CircuitUuid, ConstructorUuid, EventUuid, RiderUuid, TeamUuid};
@@ -398,4 +399,38 @@ pub struct BroadcastTeamDto {
     /// Social media profile links keyed by platform name.
     #[serde(deserialize_with = "deserialize_map_or_empty_seq")]
     pub social_media: BTreeMap<String, Option<String>>,
+}
+
+/// Season-by-season career championship statistics entry returned by
+/// `GET /riders/{legacyId}/statistics`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RiderSeasonStatDto {
+    /// Championship season year (emitted by Pulselive as a string like `"2026"`).
+    #[serde(deserialize_with = "deserialize_opt_u16_lossy")]
+    pub season: Option<u16>,
+    /// Championship category name (e.g., `"MotoGP™"`, `"Moto2™"`, `"Moto3™"`).
+    pub category: Option<String>,
+    /// Rider full name.
+    pub rider: Option<String>,
+    /// Constructor name for that season (e.g., `"Ducati"`, `"Kalex"`, `"CFMOTO"`).
+    pub constructor: Option<String>,
+    /// Number of Grand Prix race starts in that season.
+    pub starts: u32,
+    /// Race victories (`1st` place finishes).
+    pub first_position: u32,
+    /// Second-place finishes.
+    pub second_position: u32,
+    /// Third-place finishes.
+    pub third_position: u32,
+    /// Total Grand Prix podiums.
+    pub podiums: u32,
+    /// Pole positions.
+    pub poles: u32,
+    /// Total championship points (may be fractional, e.g., `154.5`).
+    #[serde(deserialize_with = "deserialize_opt_f64_from_any")]
+    pub points: Option<f64>,
+    /// Final championship position (`None` when Pulselive emits `0` for unranked/non-starter).
+    #[serde(deserialize_with = "deserialize_opt_positive_u32")]
+    pub position: Option<u32>,
 }

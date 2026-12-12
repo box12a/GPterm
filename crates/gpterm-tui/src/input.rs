@@ -1,6 +1,7 @@
 //! Keyboard-first and mouse-friendly (`btop`/`htop`-style) input mapping and hit-testing for `gpterm-tui`.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use gpterm_api::SeasonYear;
 use gpterm_core::StandingsKind;
 use ratatui::layout::{Position, Rect};
 
@@ -35,8 +36,10 @@ pub enum TuiCommand {
     NextSubTab,
     /// Open or drill down into the highlighted item (`Enter`).
     Enter,
-    /// Navigate back one level (`Esc` / `Backspace`).
+    /// Navigate back one level (`Esc`).
     Back,
+    /// Navigate back in cross-view jump history (`Backspace` / `Alt+←`), falling back to [`Self::Back`].
+    NavBack,
     /// Switch to the older season (`[`).
     PrevSeason,
     /// Switch to the newer season (`]`).
@@ -119,10 +122,12 @@ pub fn map_key_event(
         KeyCode::Down | KeyCode::Char('j') => Some(TuiCommand::MoveDown),
         KeyCode::Home | KeyCode::Char('g') => Some(TuiCommand::MoveTop),
         KeyCode::End | KeyCode::Char('G') => Some(TuiCommand::MoveBottom),
+        KeyCode::Left if event.modifiers.contains(KeyModifiers::ALT) => Some(TuiCommand::NavBack),
         KeyCode::Left | KeyCode::Char('h') => Some(TuiCommand::PrevSubTab),
         KeyCode::Right | KeyCode::Char('l') => Some(TuiCommand::NextSubTab),
         KeyCode::Enter => Some(TuiCommand::Enter),
-        KeyCode::Esc | KeyCode::Backspace => Some(TuiCommand::Back),
+        KeyCode::Esc => Some(TuiCommand::Back),
+        KeyCode::Backspace => Some(TuiCommand::NavBack),
         KeyCode::Char('[') => Some(TuiCommand::PrevSeason),
         KeyCode::Char(']') => Some(TuiCommand::NextSeason),
         KeyCode::Char('c') => Some(TuiCommand::CycleCategory),
@@ -138,6 +143,49 @@ pub fn map_key_event(
     }
 }
 
+/// Cross-view deep-link destination triggered by clicking a link inside `Details & Visuals`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NavTarget {
+    /// Jump to Calendar → Grand Prix Weekend detail for an event.
+    CalendarEvent {
+        /// Event short code or name query (e.g., `"THA"`, `"VAL"`).
+        event_query: String,
+        /// Optional season year to target.
+        season: Option<SeasonYear>,
+        /// Optional category slug (e.g., `"motogp"`).
+        category: Option<String>,
+    },
+    /// Jump to the Riders tab and auto-select the matching rider.
+    Rider {
+        /// Rider display name to highlight once loaded.
+        name: String,
+        /// Optional season year to target.
+        season: Option<SeasonYear>,
+        /// Optional category slug (e.g., `"motogp"`, `"moto2"`).
+        category: Option<String>,
+    },
+    /// Jump to the Teams tab and auto-select the matching team.
+    Team {
+        /// Team name to highlight once loaded.
+        name: String,
+        /// Optional season year to target.
+        season: Option<SeasonYear>,
+        /// Optional category slug (e.g., `"motogp"`).
+        category: Option<String>,
+    },
+    /// Jump to Standings (Riders or Teams) for a specific historical season & category.
+    Standings {
+        /// Target standings sub-tab (`Riders` or `Teams`).
+        kind: StandingsKind,
+        /// Season year to open.
+        season: SeasonYear,
+        /// Category slug (e.g., `"motogp"`, `"moto2"`, `"moto3"`).
+        category: String,
+        /// Rider or team name to auto-select once loaded.
+        highlight_name: String,
+    },
+}
+
 /// Semantic action associated with a clickable UI region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitAction {
@@ -147,6 +195,8 @@ pub enum HitAction {
     SelectSubTab(StandingsKind),
     /// Select a specific logical row index in the active main table.
     SelectTableRow(usize),
+    /// Follow a cross-view [`NavTarget`] indexed in [`HitMap::nav_target`].
+    Navigate(usize),
 }
 
 /// Scrollable region targeted by a mouse wheel event.
@@ -178,6 +228,7 @@ struct TableHitRegion {
 #[derive(Debug, Clone, Default)]
 pub struct HitMap {
     click_zones: Vec<(Rect, HitAction)>,
+    nav_targets: Vec<NavTarget>,
     table: Option<TableHitRegion>,
     details_panel: Option<Rect>,
     active_popup: Option<Rect>,
@@ -187,6 +238,7 @@ impl HitMap {
     /// Clears all recorded regions before rendering the next frame.
     pub fn clear(&mut self) {
         self.click_zones.clear();
+        self.nav_targets.clear();
         self.table = None;
         self.details_panel = None;
         self.active_popup = None;
@@ -197,6 +249,21 @@ impl HitMap {
         if rect.width > 0 && rect.height > 0 {
             self.click_zones.push((rect, action));
         }
+    }
+
+    /// Registers a clickable cross-view hyperlink rectangle targeting `target`.
+    pub fn push_nav(&mut self, rect: Rect, target: NavTarget) {
+        if rect.width > 0 && rect.height > 0 {
+            let idx = self.nav_targets.len();
+            self.nav_targets.push(target);
+            self.click_zones.push((rect, HitAction::Navigate(idx)));
+        }
+    }
+
+    /// Looks up a registered cross-view [`NavTarget`] by its [`HitAction::Navigate`] index.
+    #[must_use]
+    pub fn nav_target(&self, index: usize) -> Option<&NavTarget> {
+        self.nav_targets.get(index)
     }
 
     /// Registers a standard 1:1 bordered Ratatui table (1-row top border + 1-row header + data rows).

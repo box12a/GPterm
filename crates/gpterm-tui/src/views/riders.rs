@@ -1,7 +1,7 @@
 //! Official Riders Roster view (`Tab::Riders`) with team color badges, width-safe ISO tags,
 //! ellipsis truncation, and adaptive portrait/profile side panel.
 
-use gpterm_core::TextKey;
+use gpterm_core::{StandingsKind, TextKey};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
@@ -9,9 +9,11 @@ use ratatui::widgets::{Block, Borders, Cell, Row, Table};
 
 use crate::app::TuiApp;
 use crate::images::PhotoCrop;
+use crate::input::NavTarget;
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, push_card_accent_bar, push_open_hd_photo_hint,
-    render_photo_box, render_scrollable_details, render_table_scrollbar, resolve_table_col_widths,
+    TABLE_COL_SPACING, format_country_prefix, format_history_lines, push_card_accent_bar,
+    push_detail_link_line, push_open_hd_photo_hint, render_photo_box,
+    render_scrollable_details_with_links, render_table_scrollbar, resolve_table_col_widths,
     split_main_and_side, style_row_hover, truncate_with_ellipsis,
 };
 
@@ -125,69 +127,8 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
-    let idx = app.riders_table.selected().unwrap_or(0);
-    let (img_url, caption, lines) = if let Some(rider) = app.riders.get(idx) {
-        let badge = Span::styled(
-            format!(" #{} ", rider.number.unwrap_or(0)),
-            theme.official_badge(rider.color),
-        );
-        let tag = format_country_prefix(
-            app.emoji_flags,
-            rider.flag_emoji.as_deref(),
-            rider.country_iso.as_deref(),
-        );
-        let mut details = Vec::new();
-        if !show_photo_panel {
-            push_card_accent_bar(&mut details, inner.width, rider.color, theme);
-        }
-        details.push(Line::from(vec![
-            Span::raw("  "),
-            badge,
-            Span::raw(format!(" {tag}{}", rider.full_name)),
-        ]));
-        details.push(Line::default());
-        if let Some(cat) = &rider.category_name {
-            details.push(Line::from(format!("  {cat}")));
-        }
-        if let Some(team) = &rider.team_name {
-            details.push(Line::from(format!(
-                "  {}: {team}",
-                locale.t(TextKey::ColTeam)
-            )));
-        }
-        if let Some(ctor) = &rider.constructor_name {
-            details.push(Line::from(format!(
-                "  {}: {ctor}",
-                locale.t(TextKey::ColConstructor)
-            )));
-        }
-        if let Some(color) = rider.color {
-            details.push(Line::from(vec![
-                Span::styled(
-                    format!("  {}: ", locale.t(TextKey::ColColor)),
-                    theme.muted(),
-                ),
-                Span::styled(
-                    format!(" {} ", color.background.to_hex()),
-                    theme.official_badge(Some(color)),
-                ),
-            ]));
-        }
-        let photo_url = rider
-            .portrait_url
-            .clone()
-            .or_else(|| rider.flag_url.clone());
-        if !show_photo_panel && photo_url.is_some() {
-            push_open_hd_photo_hint(&mut details, locale, theme);
-        }
-        (photo_url, rider.full_name.clone(), details)
-    } else {
-        (
-            None,
-            locale.t(TextKey::TitleRiders).to_owned(),
-            vec![Line::from(locale.t(TextKey::MsgNoData))],
-        )
-    };
+    let (img_url, caption, lines, nav_links) =
+        build_rider_side_content(app, inner.width, show_photo_panel);
 
     if show_photo_panel {
         let sections = Layout::default()
@@ -204,8 +145,105 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             PhotoCrop::HeadAndShoulders,
             true,
         );
-        render_scrollable_details(frame, area, sections[1], app, lines);
+        render_scrollable_details_with_links(frame, area, sections[1], app, lines, &nav_links);
     } else {
-        render_scrollable_details(frame, area, inner, app, lines);
+        render_scrollable_details_with_links(frame, area, inner, app, lines, &nav_links);
     }
+}
+
+fn build_rider_side_content(
+    app: &TuiApp,
+    inner_width: u16,
+    show_photo_panel: bool,
+) -> (
+    Option<String>,
+    String,
+    Vec<Line<'static>>,
+    Vec<crate::views::DetailLineLink>,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let idx = app.riders_table.selected().unwrap_or(0);
+    let Some(rider) = app.riders.get(idx) else {
+        return (
+            None,
+            locale.t(TextKey::TitleRiders).to_owned(),
+            vec![Line::from(locale.t(TextKey::MsgNoData))],
+            Vec::new(),
+        );
+    };
+
+    let badge = Span::styled(
+        format!(" #{} ", rider.number.unwrap_or(0)),
+        theme.official_badge(rider.color),
+    );
+    let tag = format_country_prefix(
+        app.emoji_flags,
+        rider.flag_emoji.as_deref(),
+        rider.country_iso.as_deref(),
+    );
+    let mut details = Vec::new();
+    let mut nav_links = Vec::new();
+    if !show_photo_panel {
+        push_card_accent_bar(&mut details, inner_width, rider.color, theme);
+    }
+    details.push(Line::from(vec![
+        Span::raw("  "),
+        badge,
+        Span::raw(format!(" {tag}{}", rider.full_name)),
+    ]));
+    details.push(Line::default());
+    if let Some(cat) = &rider.category_name {
+        details.push(Line::from(format!("  {cat}")));
+    }
+    if let Some(team) = &rider.team_name {
+        push_detail_link_line(
+            &mut details,
+            &mut nav_links,
+            vec![Span::raw(format!("  {}: ", locale.t(TextKey::ColTeam)))],
+            team.clone(),
+            NavTarget::Team {
+                name: team.clone(),
+                season: app.active_season_year(),
+                category: Some(app.selected_category.clone()),
+            },
+            app,
+        );
+    }
+    if let Some(ctor) = &rider.constructor_name {
+        details.push(Line::from(format!(
+            "  {}: {ctor}",
+            locale.t(TextKey::ColConstructor)
+        )));
+    }
+    if let Some(color) = rider.color {
+        details.push(Line::from(vec![
+            Span::styled(
+                format!("  {}: ", locale.t(TextKey::ColColor)),
+                theme.muted(),
+            ),
+            Span::styled(
+                format!(" {} ", color.background.to_hex()),
+                theme.official_badge(Some(color)),
+            ),
+        ]));
+    }
+    format_history_lines(
+        app.highlighted_rider_history(),
+        app.is_loading_highlighted_rider_history(),
+        TextKey::MsgRookieNoHistory,
+        StandingsKind::Riders,
+        &rider.full_name,
+        app,
+        &mut details,
+        &mut nav_links,
+    );
+    let photo_url = rider
+        .portrait_url
+        .clone()
+        .or_else(|| rider.flag_url.clone());
+    if !show_photo_panel && photo_url.is_some() {
+        push_open_hd_photo_hint(&mut details, locale, theme);
+    }
+    (photo_url, rider.full_name.clone(), details, nav_links)
 }

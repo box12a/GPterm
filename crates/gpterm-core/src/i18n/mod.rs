@@ -318,6 +318,14 @@ pub enum TextKey {
     HintOpenHdPhoto,
     /// Short informational note when inline HD photos require a graphics-capable terminal.
     NoteGraphicsTerminalPhotos,
+    /// Section heading for previous championship seasons on Riders / Teams details.
+    SectionPrevChampionships,
+    /// Empty-state note when a rookie rider has no prior GP championship standings.
+    MsgRookieNoHistory,
+    /// Empty-state note when no recent historical standings were found for a team.
+    MsgTeamNoHistory,
+    /// Compact contextual footer button when cross-view navigation history is non-empty.
+    FooterNavBack,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -614,5 +622,13 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::NoteGraphicsTerminalPhotos) => {
             "Photos HD intégrées automatiques sur Kitty, Ghostty, WezTerm ou Foot."
         }
+        (Locale::En, TextKey::SectionPrevChampionships) => "Previous Championships",
+        (Locale::Fr, TextKey::SectionPrevChampionships) => "Championnats précédents",
+        (Locale::En, TextKey::MsgRookieNoHistory) => "Rookie — no previous GP standings",
+        (Locale::Fr, TextKey::MsgRookieNoHistory) => "Rookie — aucun classement GP précédent",
+        (Locale::En, TextKey::MsgTeamNoHistory) => "No previous team standings found",
+        (Locale::Fr, TextKey::MsgTeamNoHistory) => "Aucun classement équipe précédent trouvé",
+        (Locale::En, TextKey::FooterNavBack) => "⌫ Back",
+        (Locale::Fr, TextKey::FooterNavBack) => "⌫ Retour",
     }
 }
