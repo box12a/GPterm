@@ -32,9 +32,13 @@ pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
 /// Uniform horizontal spacing (in cells) between adjacent table columns.
 pub const TABLE_COL_SPACING: u16 = 2;
 
-/// High-quality anti-aliased scaling mode used for all native terminal graphics protocols
-/// (`Kitty`, `Sixel`, `iTerm2`) instead of `ratatui-image`'s default `FilterType::Nearest`.
-const HD_IMAGE_RESIZE: Resize = Resize::Scale(Some(FilterType::Lanczos3));
+/// Smooth halo-free bilinear scaling used for high-resolution vector circuit maps so they
+/// fill zoomed terminal viewports cleanly without `Lanczos3` ringing artifacts.
+const HD_CIRCUIT_RESIZE: Resize = Resize::Scale(Some(FilterType::Triangle));
+
+/// Smooth halo-free bilinear fit used for raster rider portraits and team photos so low-res
+/// photos stay crisp and centered without upscaling artifacts or ringing halos.
+const HD_PHOTO_RESIZE: Resize = Resize::Fit(Some(FilterType::Triangle));
 
 /// Renders the entire GPterm TUI frame (header tabs, active view, optional Developer Mode console,
 /// footer bar, and optional circuit zoom / help overlays).
@@ -647,7 +651,32 @@ pub fn render_image_box(
     url: Option<&str>,
     fallback_caption: &str,
 ) {
+    render_image_box_with_resize(
+        frame,
+        area,
+        app,
+        url,
+        fallback_caption,
+        HD_CIRCUIT_RESIZE,
+        false,
+    );
+}
+
+fn render_image_box_with_resize(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    url: Option<&str>,
+    fallback_caption: &str,
+    resize: Resize,
+    is_zoom_popup: bool,
+) {
     if area.height < 3 || area.width < 6 {
+        return;
+    }
+    // Avoid encoding occluded background side-panel graphics while the fullscreen zoom popup is
+    // open, which would otherwise re-encode the same `StatefulProtocol` twice per frame.
+    if app.show_circuit_zoom && !is_zoom_popup {
         return;
     }
     let theme = app.theme;
@@ -667,7 +696,6 @@ pub fn render_image_box(
     if let Some(asset_url) = url
         && let Some(proto) = app.images.get_mut(asset_url)
     {
-        let resize = HD_IMAGE_RESIZE;
         let fitted = proto.size_for(
             resize.clone(),
             ratatui::layout::Size::new(area.width, area.height),
@@ -763,7 +791,15 @@ pub fn render_photo_box(
         let lines = render_braille_photo(raw_img, img_area, app.theme, crop);
         frame.render_widget(Paragraph::new(lines).style(app.theme.base()), img_area);
     } else {
-        render_image_box(frame, img_area, app, url, fallback_caption);
+        render_image_box_with_resize(
+            frame,
+            img_area,
+            app,
+            url,
+            fallback_caption,
+            HD_PHOTO_RESIZE,
+            false,
+        );
     }
 
     if url.is_some() {
@@ -814,9 +850,10 @@ pub fn render_photo_box(
     }
 }
 
-/// Renders a circuit layout using high-resolution colored Unicode Braille (`2×4` subpixels/cell)
-/// when operating in Halfblocks mode, or native HD `ratatui-image` pixels on Kitty/Sixel/iTerm2.
-pub fn render_circuit_image_box(
+/// Renders a zoomed rider portrait or team photo inside the fullscreen `z` overlay using
+/// halo-free bilinear `Resize::Fit` (never upscaling low-resolution raster photos past native
+/// pixel dimensions) or dual-color 2×4 Braille on text terminals.
+pub(crate) fn render_zoomed_photo_box(
     frame: &mut Frame<'_>,
     area: Rect,
     app: &mut TuiApp,
@@ -831,11 +868,74 @@ pub fn render_circuit_image_box(
         && let Some(asset_url) = url
         && let Some(raw_img) = app.raw_images.get(asset_url)
     {
+        let lines = render_braille_photo(raw_img, area, app.theme, PhotoCrop::Full);
+        frame.render_widget(Paragraph::new(lines).style(app.theme.base()), area);
+        return;
+    }
+    render_image_box_with_resize(
+        frame,
+        area,
+        app,
+        url,
+        fallback_caption,
+        HD_PHOTO_RESIZE,
+        true,
+    );
+}
+
+/// Renders a circuit layout using high-resolution colored Unicode Braille (`2×4` subpixels/cell)
+/// when operating in Halfblocks mode, or native HD `ratatui-image` pixels on Kitty/Sixel/iTerm2.
+pub fn render_circuit_image_box(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    url: Option<&str>,
+    fallback_caption: &str,
+) {
+    render_circuit_image_box_inner(frame, area, app, url, fallback_caption, false);
+}
+
+/// Renders a zoomed circuit map inside the fullscreen `z` overlay using halo-free bilinear
+/// `Resize::Scale` on 1920px SVG rasters (or 2×4 Braille on text terminals).
+pub(crate) fn render_zoomed_circuit_image_box(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    url: Option<&str>,
+    fallback_caption: &str,
+) {
+    render_circuit_image_box_inner(frame, area, app, url, fallback_caption, true);
+}
+
+fn render_circuit_image_box_inner(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    url: Option<&str>,
+    fallback_caption: &str,
+    is_zoom_popup: bool,
+) {
+    if area.height < 3 || area.width < 6 {
+        return;
+    }
+    if app.show_images
+        && app.use_braille_circuits
+        && let Some(asset_url) = url
+        && let Some(raw_img) = app.raw_images.get(asset_url)
+    {
         let lines = render_braille_circuit(raw_img, area, app.theme);
         frame.render_widget(Paragraph::new(lines).style(app.theme.base()), area);
         return;
     }
-    render_image_box(frame, area, app, url, fallback_caption);
+    render_image_box_with_resize(
+        frame,
+        area,
+        app,
+        url,
+        fallback_caption,
+        HD_CIRCUIT_RESIZE,
+        is_zoom_popup,
+    );
 }
 
 /// Computes the exact terminal row height occupied by a circuit image inside `width × max_height`
@@ -861,7 +961,7 @@ pub fn compute_circuit_box_height(
         && let Some(proto) = app.images.get(asset_url)
     {
         let fitted = proto.size_for(
-            HD_IMAGE_RESIZE,
+            HD_CIRCUIT_RESIZE,
             ratatui::layout::Size::new(width, max_height),
         );
         return fitted.height.clamp(3, max_height);

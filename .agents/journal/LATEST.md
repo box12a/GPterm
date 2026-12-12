@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#039] Switch to halo-free `FilterType::Triangle` (`Scale` for SVG circuits, `Fit` for photos), eliminate zoom background double-encode, and document Cargo `PATH` in `README.md`
+
+- **Timestamp (UTC)**: 2026-12-12T14:44:01Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-bilinear-zoom-and-readme-path`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#039`
+
+### Summary
+Replaced `FilterType::Lanczos3` (which introduced ringing halos/noise when enlarged) with halo-free bilinear `FilterType::Triangle`, using `Resize::Scale(Some(FilterType::Triangle))` for 1920px SVG circuit maps and `Resize::Fit(Some(FilterType::Triangle))` for rider portraits and team photos so low-resolution photos stay crisp without upscaling past native dimensions. Skipped occluded background side-panel `StatefulProtocol` encoding while the `z` zoom overlay is active (preventing twice-per-frame re-encoding), added a regression test verifying single-encode zoom caching, and documented `export PATH="$HOME/.cargo/bin:$PATH"` in `README.md`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/views/{circuit_zoom.rs,mod.rs}`, `crates/gpterm-tui/tests/tui_render.rs`, `README.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (79 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#038] Use `FilterType::Lanczos3` anti-aliased image scaling and 1920px SVG rasterization
 
 - **Timestamp (UTC)**: 2026-12-12T14:31:10Z
@@ -204,28 +226,6 @@ Added deduplicated OSC 22 mouse pointer shape updates (`PointerShape::Pointer` h
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (70 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#029] Add full `btop`/`htop`-style mouse interaction (clickable tabs, sub-tabs, rows, visuals, footer, double-click drill-down, contextual wheel, right-click back, and `--no-mouse`)
-
-- **Timestamp (UTC)**: 2026-12-11T20:03:35Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-mouse-interaction`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#029`
-
-### Summary
-Added full `btop`/`htop`-style mouse support powered by a render-time `HitMap`: clickable header tabs, Standings sub-tabs, table rows (including mapped Live/Session non-classified groups), circuit/photo previews (`z` / `o`), and footer actions; double-click drill-down on Calendar & Event Sessions; contextual left/right wheel scrolling; right-click back / popup close + outside-popup click dismiss; panic-safe `EnableMouseCapture`/`DisableMouseCapture` in `TerminalGuard`; and `--no-mouse` CLI opt-out.
-
-### Files Changed
-- `[MOD]` `crates/gpterm/src/{cli,runner}.rs`, `crates/gpterm-tui/src/{app,input,lib,terminal}.rs`, `crates/gpterm-tui/src/views/{calendar,circuit_zoom,help,live,mod,riders,standings,teams}.rs`, tests, `docs/{cli-reference,tui-guide}.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (69 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
