@@ -914,73 +914,120 @@ impl<C: MotoGpClient> MotoGpService<C> {
         })
     }
 
-    /// Fetches official riders roster from Broadcast API (with flags, official team colors, and portraits).
+    /// Fetches official riders roster for `season_year` and `category_query`.
+    ///
+    /// Because Pulselive's `GET /riders?seasonYear=...` endpoint ignores `seasonYear` and always
+    /// returns the current active grid, GPterm builds historical per-season rosters from
+    /// `GET /teams?categoryUuid=...&seasonYear=...` (which embeds complete `BroadcastRiderDto`
+    /// entries with exact season teams, bikes, and official colors) and falls back to `/riders`
+    /// only when `/teams` has no entries for that season.
     pub async fn riders(
         &self,
         season_year: Option<SeasonYear>,
         category_query: Option<&str>,
     ) -> CoreResult<(SeasonYear, Vec<RiderProfile>)> {
         let season = self.resolve_season(season_year).await?;
-        let key = format!("broadcast:riders:{}", season.year);
         let ttl = season_ttl(&season);
-        let dtos = self
-            .cached_fetch(&key, ttl, || self.client.broadcast_riders(season.year))
-            .await?;
 
-        let filter = category_query.map(normalize_category_slug);
-        let mut profiles: Vec<RiderProfile> = dtos
-            .into_iter()
-            .filter_map(|dto| {
-                let step = dto.current_career_step.as_ref();
-                let cat_name = step
-                    .and_then(|s| s.category.as_ref())
-                    .and_then(|c| c.name.clone());
-                if let Some(target) = filter.as_deref() {
-                    let actual = cat_name.as_deref().map(normalize_category_slug)?;
-                    if actual != target && !actual.contains(target) {
-                        return None;
-                    }
-                }
-                let full_name = format!(
-                    "{} {}",
-                    dto.name.as_deref().unwrap_or_default().trim(),
-                    dto.surname.as_deref().unwrap_or_default().trim()
-                )
-                .trim()
-                .to_owned();
-                let iso = dto.country.as_ref().and_then(|c| c.iso.clone());
-                let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
-                let flag_url = dto.country.as_ref().and_then(|c| c.flag.clone());
-                let team = step.and_then(|s| s.team.as_ref());
-                let color = team.and_then(|t| {
-                    OfficialColorPair::from_api_hex(t.color.as_deref(), t.text_color.as_deref())
-                });
-                let portrait_url = step.and_then(|s| s.pictures.as_ref()).and_then(|p| {
-                    p.portrait
-                        .clone()
-                        .or_else(|| p.profile.as_ref().and_then(|pr| pr.main.clone()))
-                });
-
-                Some(RiderProfile {
-                    id: dto.id,
-                    legacy_id: dto.legacy_id,
-                    full_name,
-                    number: step.and_then(|s| s.number),
-                    country_iso: iso,
-                    flag_emoji,
-                    flag_url,
-                    category_name: cat_name,
-                    team_name: team
-                        .and_then(|t| t.name.clone())
-                        .or_else(|| step.and_then(|s| s.sponsored_team.clone())),
-                    constructor_name: team
-                        .and_then(|t| t.constructor.as_ref())
-                        .and_then(|c| c.name.clone()),
-                    color,
-                    portrait_url,
+        let target_cats: Vec<(String, CategoryUuid)> = if let Some(q) = category_query {
+            let cat = self.resolve_category(&season, Some(q)).await?;
+            default_broadcast_category_uuid(cat.legacy_id)
+                .map(|uuid| vec![(cat.name, uuid)])
+                .unwrap_or_default()
+        } else {
+            self.categories(&season)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|cat| {
+                    default_broadcast_category_uuid(cat.legacy_id).map(|uuid| (cat.name, uuid))
                 })
-            })
-            .collect();
+                .collect()
+        };
+
+        let mut profiles = Vec::new();
+        let mut seen_keys = std::collections::HashSet::new();
+        for (cat_name, broadcast_cat_id) in &target_cats {
+            let key = format!("broadcast:teams:{}:{}", broadcast_cat_id, season.year);
+            let Ok(team_dtos) = self
+                .cached_fetch(&key, ttl, || {
+                    self.client.broadcast_teams(broadcast_cat_id, season.year)
+                })
+                .await
+            else {
+                continue;
+            };
+            for team_dto in team_dtos {
+                let team_color = OfficialColorPair::from_api_hex(
+                    team_dto.color.as_deref(),
+                    team_dto.text_color.as_deref(),
+                );
+                let team_name = team_dto.name.clone();
+                let team_ctor = team_dto.constructor.as_ref().and_then(|c| c.name.clone());
+                let team_cat = team_dto
+                    .category
+                    .as_ref()
+                    .and_then(|c| c.name.clone())
+                    .or_else(|| Some(cat_name.clone()));
+
+                for rider_dto in team_dto.riders {
+                    let full_name = format!(
+                        "{} {}",
+                        rider_dto.name.as_deref().unwrap_or_default().trim(),
+                        rider_dto.surname.as_deref().unwrap_or_default().trim()
+                    )
+                    .trim()
+                    .to_owned();
+                    if full_name.is_empty() {
+                        continue;
+                    }
+                    let dedup_key = rider_dto.legacy_id.map_or_else(
+                        || normalize_lookup_key(&full_name),
+                        |lid| format!("lid:{lid}"),
+                    );
+                    if !seen_keys.insert(dedup_key) {
+                        continue;
+                    }
+                    let step = rider_dto
+                        .career
+                        .iter()
+                        .find(|c| c.season == Some(season.year.value()))
+                        .or(rider_dto.current_career_step.as_ref());
+                    let iso = rider_dto.country.as_ref().and_then(|c| c.iso.clone());
+                    let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
+                    let flag_url = rider_dto.country.as_ref().and_then(|c| c.flag.clone());
+                    let portrait_url = step.and_then(|s| s.pictures.as_ref()).and_then(|p| {
+                        p.portrait
+                            .clone()
+                            .or_else(|| p.profile.as_ref().and_then(|pr| pr.main.clone()))
+                    });
+
+                    profiles.push(RiderProfile {
+                        id: rider_dto.id,
+                        legacy_id: rider_dto.legacy_id,
+                        full_name,
+                        number: step.and_then(|s| s.number),
+                        country_iso: iso,
+                        flag_emoji,
+                        flag_url,
+                        category_name: team_cat.clone(),
+                        team_name: team_name.clone(),
+                        constructor_name: team_ctor.clone(),
+                        color: team_color,
+                        portrait_url,
+                    });
+                }
+            }
+        }
+
+        // Fallback to `/riders` only when Broadcast `/teams` has no entries for this season/category.
+        if profiles.is_empty() {
+            let key = format!("broadcast:riders:{}", season.year);
+            let dtos = self
+                .cached_fetch(&key, ttl, || self.client.broadcast_riders(season.year))
+                .await?;
+            profiles = map_broadcast_riders_fallback(dtos, category_query);
+        }
 
         profiles.sort_by_key(|r| (r.number.unwrap_or(u32::MAX), r.full_name.clone()));
         Ok((season.year, profiles))
@@ -1029,6 +1076,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
                     constructor_name: row.constructor,
                     starts: Some(row.starts),
                     wins: row.first_position,
+                    matched_name: row.rider,
                 })
             })
             .collect();
@@ -1041,11 +1089,13 @@ impl<C: MotoGpClient> MotoGpService<C> {
     }
 
     /// Fetches up to `limit` most recent previous team championship finishes for `team_name`
-    /// in `category_query` strictly prior to `before_season`, using disk-cached historical
-    /// v2 team standings and sponsor-resilient name matching.
+    /// in `category_query` strictly prior to `before_season`, bridging Broadcast `legacy_id` across
+    /// seasons when available (e.g., `Trackhouse` ↔ `CryptoDATA RNF` via `legacy_id: 46`) and
+    /// falling back to canonical MotoGP franchise & sponsor-resilient matching.
     pub async fn team_championship_history(
         &self,
         team_name: &str,
+        team_legacy_id: Option<u32>,
         category_query: Option<&str>,
         before_season: SeasonYear,
         limit: usize,
@@ -1067,7 +1117,19 @@ impl<C: MotoGpClient> MotoGpService<C> {
             let Ok(standings) = self.team_standings(Some(year), category_query).await else {
                 continue;
             };
-            if let Some(row) = find_matching_team_row(&standings.rows, team_name) {
+            // First try matching via Broadcast `legacy_id` for that exact season (survives full
+            // title-sponsor renames like `CryptoDATA RNF` -> `Trackhouse` on legacy_id 46).
+            let legacy_name = if let Some(lid) = team_legacy_id {
+                self.lookup_broadcast_team_name_by_legacy_id(year, category_query, lid)
+                    .await
+            } else {
+                None
+            };
+            let matched = legacy_name
+                .as_deref()
+                .and_then(|hist_name| find_matching_team_row(&standings.rows, hist_name))
+                .or_else(|| find_matching_team_row(&standings.rows, team_name));
+            if let Some(row) = matched {
                 let category_slug = normalize_category_slug(&standings.category_name);
                 results.push(ChampionshipHistoryEntry {
                     season_year: standings.season_year,
@@ -1078,10 +1140,33 @@ impl<C: MotoGpClient> MotoGpService<C> {
                     constructor_name: row.subtitle.clone(),
                     starts: None,
                     wins: row.race_wins,
+                    matched_name: Some(row.name.clone()),
                 });
             }
         }
         Ok(results)
+    }
+
+    async fn lookup_broadcast_team_name_by_legacy_id(
+        &self,
+        season_year: SeasonYear,
+        category_query: Option<&str>,
+        legacy_id: u32,
+    ) -> Option<String> {
+        let season = self.resolve_season(Some(season_year)).await.ok()?;
+        let category = self.resolve_category(&season, category_query).await.ok()?;
+        let broadcast_cat_id = default_broadcast_category_uuid(category.legacy_id)?;
+        let key = format!("broadcast:teams:{}:{}", broadcast_cat_id, season.year);
+        let ttl = season_ttl(&season);
+        let dtos = self
+            .cached_fetch(&key, ttl, || {
+                self.client.broadcast_teams(&broadcast_cat_id, season.year)
+            })
+            .await
+            .ok()?;
+        dtos.into_iter()
+            .find(|t| t.legacy_id == Some(legacy_id))
+            .and_then(|t| t.name)
     }
 
     /// Fetches official teams roster from Broadcast API (with official hex colors and riders).
@@ -1126,6 +1211,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
                     .collect();
                 TeamProfile {
                     id: dto.id,
+                    legacy_id: dto.legacy_id,
                     name: dto.name.unwrap_or_default(),
                     constructor_name: dto.constructor.and_then(|c| c.name),
                     team_type: dto.team_type,
@@ -2153,6 +2239,65 @@ fn is_different_event(current_short: Option<&str>, candidate_short: Option<&str>
     }
 }
 
+fn map_broadcast_riders_fallback(
+    dtos: Vec<gpterm_api::models::broadcast::BroadcastRiderDto>,
+    category_query: Option<&str>,
+) -> Vec<RiderProfile> {
+    let filter = category_query.map(normalize_category_slug);
+    dtos.into_iter()
+        .filter_map(|dto| {
+            let step = dto.current_career_step.as_ref();
+            let cat_name = step
+                .and_then(|s| s.category.as_ref())
+                .and_then(|c| c.name.clone());
+            if let Some(target) = filter.as_deref() {
+                let actual = cat_name.as_deref().map(normalize_category_slug)?;
+                if actual != target && !actual.contains(target) {
+                    return None;
+                }
+            }
+            let full_name = format!(
+                "{} {}",
+                dto.name.as_deref().unwrap_or_default().trim(),
+                dto.surname.as_deref().unwrap_or_default().trim()
+            )
+            .trim()
+            .to_owned();
+            let iso = dto.country.as_ref().and_then(|c| c.iso.clone());
+            let flag_emoji = iso.as_deref().and_then(flag_emoji_from_iso);
+            let flag_url = dto.country.as_ref().and_then(|c| c.flag.clone());
+            let team = step.and_then(|s| s.team.as_ref());
+            let color = team.and_then(|t| {
+                OfficialColorPair::from_api_hex(t.color.as_deref(), t.text_color.as_deref())
+            });
+            let portrait_url = step.and_then(|s| s.pictures.as_ref()).and_then(|p| {
+                p.portrait
+                    .clone()
+                    .or_else(|| p.profile.as_ref().and_then(|pr| pr.main.clone()))
+            });
+
+            Some(RiderProfile {
+                id: dto.id,
+                legacy_id: dto.legacy_id,
+                full_name,
+                number: step.and_then(|s| s.number),
+                country_iso: iso,
+                flag_emoji,
+                flag_url,
+                category_name: cat_name,
+                team_name: team
+                    .and_then(|t| t.name.clone())
+                    .or_else(|| step.and_then(|s| s.sponsored_team.clone())),
+                constructor_name: team
+                    .and_then(|t| t.constructor.as_ref())
+                    .and_then(|c| c.name.clone()),
+                color,
+                portrait_url,
+            })
+        })
+        .collect()
+}
+
 fn team_identity_tokens(raw: &str) -> Vec<String> {
     const GENERIC: &[&str] = &[
         "team",
@@ -2171,6 +2316,37 @@ fn team_identity_tokens(raw: &str) -> Vec<String> {
         .map(str::to_ascii_lowercase)
         .filter(|tok| tok.len() >= 3 && !GENERIC.contains(&tok.as_str()))
         .collect()
+}
+
+/// Identifies canonical MotoGP team franchises whose title sponsor or factory name changed
+/// across seasons without sharing a `legacy_id` in Pulselive (e.g., `Repsol Honda Team` ↔
+/// `Honda HRC Castrol` ↔ `Honda HRC`, never colliding with `LCR Honda`).
+fn canonical_team_franchise(raw: &str) -> Option<&'static str> {
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("vr46") {
+        return Some("vr46");
+    }
+    if lower.contains("pramac") {
+        return Some("pramac");
+    }
+    if lower.contains("gresini") {
+        return Some("gresini");
+    }
+    if lower.contains("tech3") || lower.contains("tech 3") {
+        return Some("tech3");
+    }
+    if lower.contains("trackhouse") {
+        return Some("trackhouse");
+    }
+    if lower.contains("lcr") {
+        return Some("lcr");
+    }
+    if lower.contains("honda")
+        && (lower.contains("repsol") || lower.contains("hrc") || lower.contains("castrol"))
+    {
+        return Some("factory_honda");
+    }
+    None
 }
 
 fn find_matching_team_row<'a>(
@@ -2201,7 +2377,16 @@ fn find_matching_team_row<'a>(
         return Some(row);
     }
 
-    // 3. Sponsor-resilient distinctive token overlap (e.g., "VR46", "Pramac", "Gresini", "Trackhouse")
+    // 3. Canonical franchise match (handles Repsol Honda <-> Honda HRC, VR46, Tech3, Pramac, etc.)
+    if let Some(franchise) = canonical_team_franchise(target)
+        && let Some(row) = rows
+            .iter()
+            .find(|r| canonical_team_franchise(&r.name) == Some(franchise))
+    {
+        return Some(row);
+    }
+
+    // 4. Sponsor-resilient distinctive token overlap
     let target_tokens = team_identity_tokens(target);
     if target_tokens.is_empty() {
         return None;

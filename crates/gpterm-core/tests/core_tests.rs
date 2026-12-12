@@ -1150,12 +1150,27 @@ async fn fetches_rider_and_team_previous_championship_history_handling_gaps_and_
     assert_eq!(history[2].category_slug, "moto2");
     assert_eq!(history[2].position, Some(20));
 
-    // 2. Team history matches across previous seasons (even across sponsor variations)
+    // 2. Team history matches across previous seasons (even across sponsor variations & legacy_id)
     let team_hist = service
-        .team_championship_history("Aprilia Racing", Some("motogp"), SeasonYear::new(2027), 3)
+        .team_championship_history(
+            "Aprilia Racing",
+            None,
+            Some("motogp"),
+            SeasonYear::new(2027),
+            3,
+        )
         .await
         .expect("team history");
     assert!(!team_hist.is_empty());
     assert_eq!(team_hist[0].category_slug, "motogp");
     assert!(team_hist[0].position.is_some());
+    assert_eq!(team_hist[0].matched_name.as_deref(), Some("Aprilia Racing"));
+
+    // 3. Seasonal riders roster is built from `/teams` (respecting `seasonYear`) with team colors
+    let (_, riders_2025) = service
+        .riders(Some(SeasonYear::new(2025)), Some("motogp"))
+        .await
+        .expect("seasonal riders from teams");
+    assert!(!riders_2025.is_empty());
+    assert!(riders_2025.iter().all(|r| r.team_name.is_some()));
 }

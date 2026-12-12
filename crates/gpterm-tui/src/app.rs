@@ -172,13 +172,56 @@ impl Default for TuiOptions {
     }
 }
 
+/// Active drag-to-select text range in terminal cell coordinates (`(column, row)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextSelection {
+    /// Starting cell where the left mouse button was pressed.
+    pub anchor: (u16, u16),
+    /// Current cell under the dragged mouse cursor.
+    pub current: (u16, u16),
+}
+
+impl TextSelection {
+    /// Returns `(start, end)` sorted in reading order (`(row, col)` ascending).
+    #[must_use]
+    pub const fn ordered(self) -> ((u16, u16), (u16, u16)) {
+        if self.anchor.1 < self.current.1
+            || (self.anchor.1 == self.current.1 && self.anchor.0 <= self.current.0)
+        {
+            (self.anchor, self.current)
+        } else {
+            (self.current, self.anchor)
+        }
+    }
+
+    /// Returns `true` when `(col, row)` falls inside the highlighted text selection.
+    #[must_use]
+    pub const fn contains(self, col: u16, row: u16) -> bool {
+        let (start, end) = self.ordered();
+        if row < start.1 || row > end.1 {
+            return false;
+        }
+        if start.1 == end.1 {
+            col >= start.0 && col <= end.0
+        } else if row == start.1 {
+            col >= start.0
+        } else if row == end.1 {
+            col <= end.0
+        } else {
+            true
+        }
+    }
+}
+
 /// Outcome returned by [`TuiApp::apply_mouse_event`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MouseOutcome {
     /// Whether the active view requires a fresh async data fetch from [`MotoGpService`].
     pub needs_fetch: bool,
     /// Whether the user clicked an `Open HD` action (`o`) to open the cached visual externally.
     pub open_external: bool,
+    /// Text extracted from a completed drag-to-select gesture to copy via OSC 52.
+    pub copied_text: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,6 +357,16 @@ pub struct TuiApp {
     pub is_loading: bool,
     /// Recoverable error banner message if the last request failed.
     pub last_error: Option<String>,
+    /// Temporary non-error informational notice shown above the footer (auto-clears after ~4s).
+    pub info_banner: Option<(String, Instant)>,
+    /// Whether Crossterm mouse capture is currently active (`m` toggles on/off at runtime).
+    pub mouse_capture_enabled: bool,
+    /// Active mouse drag-to-select text highlight range.
+    pub text_selection: Option<TextSelection>,
+    /// Starting cell of an active left-button press for drag-to-select detection.
+    mouse_down_pos: Option<(u16, u16)>,
+    /// Snapshot of rendered cell symbols from the last frame (used for drag-to-copy extraction).
+    pub last_frame_grid: Vec<Vec<String>>,
     /// Decoded & protocol-wrapped terminal images keyed by asset URL.
     pub images: HashMap<String, StatefulProtocol>,
     /// Decoded normalized RGB images cached for 2×4 Braille circuit rendering and zoom popup.
@@ -403,6 +456,11 @@ impl TuiApp {
             },
             is_loading: false,
             last_error: None,
+            info_banner: None,
+            mouse_capture_enabled: options.enable_mouse,
+            text_selection: None,
+            mouse_down_pos: None,
+            last_frame_grid: Vec::new(),
             images: HashMap::new(),
             raw_images: HashMap::new(),
             pending_images: HashSet::new(),
@@ -720,7 +778,7 @@ impl TuiApp {
     #[allow(clippy::too_many_lines)]
     pub fn apply_command(&mut self, cmd: TuiCommand) -> bool {
         let native_hd = self.supports_native_hd_images();
-        let mut ui_changed = false;
+        let mut ui_changed = self.info_banner.take().is_some();
         let needs_fetch = match cmd {
             TuiCommand::Quit => {
                 self.should_quit = true;
@@ -728,6 +786,21 @@ impl TuiApp {
             }
             TuiCommand::ForceRedraw => {
                 self.needs_clear = true;
+                ui_changed = true;
+                false
+            }
+            TuiCommand::ToggleMouseCapture => {
+                self.mouse_capture_enabled = !self.mouse_capture_enabled;
+                self.text_selection = None;
+                self.mouse_down_pos = None;
+                self.hovered_action = None;
+                self.pointer_shape = PointerShape::Default;
+                let key = if self.mouse_capture_enabled {
+                    gpterm_core::TextKey::InfoMouseCaptureOn
+                } else {
+                    gpterm_core::TextKey::InfoMouseCaptureOff
+                };
+                self.show_info(self.locale.t(key));
                 ui_changed = true;
                 false
             }
@@ -871,6 +944,74 @@ impl TuiApp {
             self.needs_redraw = true;
         }
         needs_fetch
+    }
+
+    /// Sets a temporary non-error informational notice shown above the footer bar.
+    pub fn show_info(&mut self, msg: impl Into<String>) {
+        self.info_banner = Some((msg.into(), Instant::now()));
+        self.needs_redraw = true;
+    }
+
+    /// Returns the currently active informational notice text if it has not expired yet.
+    #[must_use]
+    pub fn active_info_banner(&self) -> Option<&str> {
+        self.info_banner.as_ref().map(|(msg, _)| msg.as_str())
+    }
+
+    /// Expires [`Self::info_banner`] once 4 seconds have elapsed, returning `true` if cleared.
+    pub fn expire_info_banner(&mut self) -> bool {
+        const INFO_TTL: Duration = Duration::from_secs(4);
+        if self
+            .info_banner
+            .as_ref()
+            .is_some_and(|(_, shown_at)| shown_at.elapsed() >= INFO_TTL)
+        {
+            self.info_banner = None;
+            self.needs_redraw = true;
+            return true;
+        }
+        false
+    }
+
+    /// Returns `true` when more than one championship category is available (or categories have
+    /// not loaded yet) so `c Cat` can be displayed in the contextual footer.
+    #[must_use]
+    pub fn can_cycle_category(&self) -> bool {
+        self.categories.len() != 1
+    }
+
+    /// Extracts plain text covered by `selection` from [`Self::last_frame_grid`].
+    #[must_use]
+    pub fn extract_selected_text(&self, selection: TextSelection) -> String {
+        let (start, end) = selection.ordered();
+        let mut lines = Vec::new();
+        for row_idx in usize::from(start.1)..=usize::from(end.1) {
+            let Some(row) = self.last_frame_grid.get(row_idx) else {
+                continue;
+            };
+            let col_start = if row_idx == usize::from(start.1) {
+                usize::from(start.0)
+            } else {
+                0
+            };
+            let col_end = if row_idx == usize::from(end.1) {
+                usize::from(end.0).min(row.len().saturating_sub(1))
+            } else {
+                row.len().saturating_sub(1)
+            };
+            if col_start >= row.len() || col_start > col_end {
+                lines.push(String::new());
+                continue;
+            }
+            let mut line = String::new();
+            for sym in &row[col_start..=col_end] {
+                if !sym.is_empty() {
+                    line.push_str(sym);
+                }
+            }
+            lines.push(line.trim_end().to_owned());
+        }
+        lines.join("\n").trim().to_owned()
     }
 
     /// Returns `true` when cross-view navigation history contains at least one previous page.
@@ -1143,6 +1284,7 @@ impl TuiApp {
                 MouseOutcome {
                     needs_fetch: self.apply_command(cmd),
                     open_external: false,
+                    copied_text: None,
                 }
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
@@ -1170,10 +1312,47 @@ impl TuiApp {
                 MouseOutcome {
                     needs_fetch: self.apply_command(cmd),
                     open_external: false,
+                    copied_text: None,
                 }
             }
             MouseEventKind::Down(MouseButton::Left) => {
+                self.mouse_down_pos = Some((event.column, event.row));
+                if self.text_selection.take().is_some() {
+                    self.needs_redraw = true;
+                }
                 self.handle_left_click(event.column, event.row)
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                let anchor = self.mouse_down_pos.unwrap_or((event.column, event.row));
+                if (event.column, event.row) != anchor || self.text_selection.is_some() {
+                    self.text_selection = Some(TextSelection {
+                        anchor,
+                        current: (event.column, event.row),
+                    });
+                    self.needs_redraw = true;
+                }
+                MouseOutcome::default()
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                self.mouse_down_pos = None;
+                if let Some(sel) = self.text_selection.take() {
+                    self.needs_redraw = true;
+                    let text = self.extract_selected_text(sel);
+                    if !text.is_empty() {
+                        let msg = format!(
+                            "{} ({} chars)",
+                            self.locale.t(gpterm_core::TextKey::InfoCopiedClipboard),
+                            text.chars().count()
+                        );
+                        self.show_info(msg);
+                        return MouseOutcome {
+                            needs_fetch: false,
+                            open_external: false,
+                            copied_text: Some(text),
+                        };
+                    }
+                }
+                MouseOutcome::default()
             }
             MouseEventKind::Moved => {
                 self.update_mouse_hover(event.column, event.row);
@@ -1231,12 +1410,14 @@ impl TuiApp {
                 return MouseOutcome {
                     needs_fetch: self.apply_command(cmd),
                     open_external: false,
+                    copied_text: None,
                 };
             }
             if let Some((HitAction::Command(cmd), _)) = self.hit_map.resolve_click(col, row) {
                 return MouseOutcome {
                     needs_fetch: self.apply_command(cmd),
                     open_external: cmd == TuiCommand::OpenVisualExternally,
+                    copied_text: None,
                 };
             }
             return MouseOutcome::default();
@@ -1252,6 +1433,7 @@ impl TuiApp {
                 MouseOutcome {
                     needs_fetch: self.apply_command(cmd),
                     open_external: cmd == TuiCommand::OpenVisualExternally,
+                    copied_text: None,
                 }
             }
             HitAction::SelectSubTab(kind) => {
@@ -1259,6 +1441,7 @@ impl TuiApp {
                 MouseOutcome {
                     needs_fetch: self.select_sub_tab(kind),
                     open_external: false,
+                    copied_text: None,
                 }
             }
             HitAction::Navigate(idx) => {
@@ -1271,6 +1454,7 @@ impl TuiApp {
                 MouseOutcome {
                     needs_fetch,
                     open_external: false,
+                    copied_text: None,
                 }
             }
             HitAction::SelectTableRow(logical_idx) => {
@@ -1287,6 +1471,7 @@ impl TuiApp {
                     MouseOutcome {
                         needs_fetch: self.apply_command(TuiCommand::Enter),
                         open_external: false,
+                        copied_text: None,
                     }
                 } else {
                     self.last_row_click = Some(LastRowClick {
@@ -1483,7 +1668,11 @@ impl TuiApp {
     ///
     /// Disabled on [`Tab::Live`], which is locked to the active/latest live session.
     fn step_season(&mut self, delta: isize) -> bool {
-        if self.active_tab == Tab::Live || self.seasons.is_empty() {
+        if self.active_tab == Tab::Live {
+            self.show_info(self.locale.t(gpterm_core::TextKey::InfoLiveLocked));
+            return false;
+        }
+        if self.seasons.is_empty() {
             return false;
         }
         let current_year = self.selected_season.or(self.resolved_season_year);
@@ -1515,10 +1704,15 @@ impl TuiApp {
     }
 
     fn cycle_category(&mut self) -> bool {
-        if self.active_tab == Tab::Live
-            || (self.active_tab == Tab::Calendar
-                && matches!(self.calendar_drill, CalendarDrill::List))
-        {
+        if self.active_tab == Tab::Live {
+            self.show_info(self.locale.t(gpterm_core::TextKey::InfoLiveLocked));
+            return false;
+        }
+        if self.active_tab == Tab::Calendar && matches!(self.calendar_drill, CalendarDrill::List) {
+            self.show_info(
+                self.locale
+                    .t(gpterm_core::TextKey::InfoCalendarCategoryLocked),
+            );
             return false;
         }
         let candidates: Vec<String> = if self.categories.is_empty() {
@@ -1527,6 +1721,17 @@ impl TuiApp {
             self.categories.iter().map(|c| c.name.clone()).collect()
         };
         if candidates.len() <= 1 {
+            let only_cat = candidates
+                .first()
+                .map_or("MotoGP", String::as_str)
+                .replace('™', "");
+            let season_str = self
+                .active_season_year()
+                .map_or_else(String::new, |y| format!(" ({y})"));
+            self.show_info(format!(
+                "{}: {only_cat}{season_str}",
+                self.locale.t(gpterm_core::TextKey::InfoOnlyOneCategory)
+            ));
             return false;
         }
         let current_norm = normalize_cat(&self.selected_category);
@@ -1661,16 +1866,22 @@ where
             }
         }
 
+        if app.expire_info_banner() {
+            app.mark_dirty();
+        }
+
         if let Some(sec) = app.next_countdown_second(last_live_second) {
             last_live_second = sec;
             app.mark_dirty();
         }
 
+        guard.set_mouse_capture(app.mouse_capture_enabled)?;
+
         if app.take_needs_redraw() {
             let full_clear = app.take_needs_clear();
             guard.draw_frame(full_clear, |frame| views::render(frame, &mut app))?;
         }
-        if enable_mouse {
+        if app.mouse_capture_enabled {
             guard.set_pointer_shape(app.pointer_shape)?;
         }
 
@@ -1688,7 +1899,7 @@ where
 
         if event::poll(poll_wait)? {
             let triggered_fetch =
-                process_terminal_events(&mut app, &service, &tx, &mut last_live_poll)?;
+                process_terminal_events(&mut app, &mut guard, &service, &tx, &mut last_live_poll)?;
             if app.should_quit {
                 break;
             }
@@ -1717,6 +1928,7 @@ where
 
 fn process_terminal_events<C>(
     app: &mut TuiApp,
+    guard: &mut TerminalGuard,
     service: &MotoGpService<C>,
     tx: &mpsc::UnboundedSender<BgMessage>,
     last_live_poll: &mut Instant,
@@ -1755,6 +1967,9 @@ where
             }
             Event::Mouse(mouse) => {
                 let outcome = app.apply_mouse_event(mouse);
+                if let Some(ref copied) = outcome.copied_text {
+                    let _ = guard.copy_to_clipboard(copied);
+                }
                 if outcome.open_external
                     && let Some(url) = app.openable_visual_url().map(str::to_owned)
                 {
@@ -2083,7 +2298,9 @@ fn maybe_spawn_history_fetch<C>(
         }
         Tab::Teams => {
             let idx = app.teams_table.selected().unwrap_or(0);
-            let Some(team_name) = app.teams.get(idx).map(|t| t.name.clone()) else {
+            let Some((team_name, team_legacy_id)) =
+                app.teams.get(idx).map(|t| (t.name.clone(), t.legacy_id))
+            else {
                 return;
             };
             let category = app.selected_category.clone();
@@ -2096,7 +2313,13 @@ fn maybe_spawn_history_fetch<C>(
             let tx = tx.clone();
             tokio::spawn(async move {
                 let result = svc
-                    .team_championship_history(&team_name, Some(&category), season, 3)
+                    .team_championship_history(
+                        &team_name,
+                        team_legacy_id,
+                        Some(&category),
+                        season,
+                        3,
+                    )
                     .await
                     .map_err(|e| e.to_string());
                 let _ = tx.send(BgMessage::TeamHistory { key, result });
@@ -2235,13 +2458,25 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
                 },
                 |a, (year, riders)| {
                     a.resolved_season_year = Some(year);
-                    let idx =
-                        resolve_pending_index(a.pending_select.take(), riders.len(), |name| {
-                            riders
-                                .iter()
-                                .position(|r| names_match_fuzzy(&r.full_name, name))
-                        })
-                        .unwrap_or(0);
+                    let pending = a.pending_select.take();
+                    let missing_name = match &pending {
+                        Some(PendingSelect::RiderName(n)) => Some(n.clone()),
+                        _ => None,
+                    };
+                    let matched = resolve_pending_index(pending, riders.len(), |name| {
+                        riders
+                            .iter()
+                            .position(|r| names_match_fuzzy(&r.full_name, name))
+                    });
+                    if matched.is_none()
+                        && let Some(target) = missing_name
+                    {
+                        a.show_info(format!(
+                            "{} {year}: {target}",
+                            a.locale.t(gpterm_core::TextKey::InfoRiderNotInSeason)
+                        ));
+                    }
+                    let idx = matched.unwrap_or(0);
                     a.riders_table.select((!riders.is_empty()).then_some(idx));
                     a.riders = riders;
                 },
@@ -2259,10 +2494,23 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
                 },
                 |a, (year, _cat, teams)| {
                     a.resolved_season_year = Some(year);
-                    let idx = resolve_pending_index(a.pending_select.take(), teams.len(), |name| {
+                    let pending = a.pending_select.take();
+                    let missing_name = match &pending {
+                        Some(PendingSelect::TeamName(n)) => Some(n.clone()),
+                        _ => None,
+                    };
+                    let matched = resolve_pending_index(pending, teams.len(), |name| {
                         teams.iter().position(|t| names_match_fuzzy(&t.name, name))
-                    })
-                    .unwrap_or(0);
+                    });
+                    if matched.is_none()
+                        && let Some(target) = missing_name
+                    {
+                        a.show_info(format!(
+                            "{} {year}: {target}",
+                            a.locale.t(gpterm_core::TextKey::InfoTeamNotInSeason)
+                        ));
+                    }
+                    let idx = matched.unwrap_or(0);
                     a.teams_table.select((!teams.is_empty()).then_some(idx));
                     a.teams = teams;
                 },

@@ -16,8 +16,8 @@ pub mod theme;
 pub mod views;
 
 pub use app::{
-    CalendarDrill, MouseOutcome, NavSnapshot, PendingSelect, StandingsData, Tab, TuiApp,
-    TuiOptions, ZoomTarget, names_match_fuzzy, run_tui,
+    CalendarDrill, MouseOutcome, NavSnapshot, PendingSelect, StandingsData, Tab, TextSelection,
+    TuiApp, TuiOptions, ZoomTarget, names_match_fuzzy, run_tui,
 };
 pub use error::{TuiError, TuiResult};
 pub use images::{
@@ -26,7 +26,7 @@ pub use images::{
     render_quadrant_image,
 };
 pub use input::{HitAction, HitMap, NavTarget, ScrollTarget, TuiCommand, map_key_event};
-pub use terminal::{FlagSafeBackend, PointerShape};
+pub use terminal::{FlagSafeBackend, PointerShape, osc52_clipboard_bytes};
 pub use theme::{ColorMode, TuiTheme};
 pub use views::render;
 

@@ -326,6 +326,22 @@ pub enum TextKey {
     MsgTeamNoHistory,
     /// Compact contextual footer button when cross-view navigation history is non-empty.
     FooterNavBack,
+    /// Temporary info notice when only a single category exists for the selected season.
+    InfoOnlyOneCategory,
+    /// Temporary info notice when the user attempts a locked season/category shortcut on Live.
+    InfoLiveLocked,
+    /// Temporary info notice when the user presses `c` on the Calendar season list.
+    InfoCalendarCategoryLocked,
+    /// Temporary info notice prefix when a linked rider is absent from the target season roster.
+    InfoRiderNotInSeason,
+    /// Temporary info notice prefix when a linked team is absent from the target season roster.
+    InfoTeamNotInSeason,
+    /// Temporary info notice after copying selected text to clipboard via OSC 52.
+    InfoCopiedClipboard,
+    /// Temporary info notice when mouse capture is disabled via `m` for native terminal selection.
+    InfoMouseCaptureOff,
+    /// Temporary info notice when mouse capture is re-enabled via `m`.
+    InfoMouseCaptureOn,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -630,5 +646,41 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::MsgTeamNoHistory) => "Aucun classement équipe précédent trouvé",
         (Locale::En, TextKey::FooterNavBack) => "⌫ Back",
         (Locale::Fr, TextKey::FooterNavBack) => "⌫ Retour",
+        (Locale::En, TextKey::InfoOnlyOneCategory) => {
+            "Only one category is available for this season"
+        }
+        (Locale::Fr, TextKey::InfoOnlyOneCategory) => {
+            "Une seule catégorie est disponible pour cette saison"
+        }
+        (Locale::En, TextKey::InfoLiveLocked) => {
+            "Live view is locked to the active session (switch tab to browse seasons)"
+        }
+        (Locale::Fr, TextKey::InfoLiveLocked) => {
+            "La vue Direct est figée sur la session en cours (changez d'onglet pour naviguer)"
+        }
+        (Locale::En, TextKey::InfoCalendarCategoryLocked) => {
+            "Open a Grand Prix event (Enter) before switching category"
+        }
+        (Locale::Fr, TextKey::InfoCalendarCategoryLocked) => {
+            "Ouvrez un Grand Prix (Entrée) avant de changer de catégorie"
+        }
+        (Locale::En, TextKey::InfoRiderNotInSeason) => "Rider not on the grid for",
+        (Locale::Fr, TextKey::InfoRiderNotInSeason) => "Pilote absent de la grille",
+        (Locale::En, TextKey::InfoTeamNotInSeason) => "Team not found on the grid for",
+        (Locale::Fr, TextKey::InfoTeamNotInSeason) => "Équipe absente de la grille",
+        (Locale::En, TextKey::InfoCopiedClipboard) => "Copied selection to clipboard",
+        (Locale::Fr, TextKey::InfoCopiedClipboard) => "Sélection copiée dans le presse-papiers",
+        (Locale::En, TextKey::InfoMouseCaptureOff) => {
+            "Mouse capture paused (native terminal selection active) — press 'm' to re-enable"
+        }
+        (Locale::Fr, TextKey::InfoMouseCaptureOff) => {
+            "Capture souris en pause (sélection native active) — appuyez sur 'm' pour réactiver"
+        }
+        (Locale::En, TextKey::InfoMouseCaptureOn) => {
+            "Mouse capture re-enabled (clicks, hover, drag-to-copy active)"
+        }
+        (Locale::Fr, TextKey::InfoMouseCaptureOn) => {
+            "Capture souris réactivée (clics, survol, glisser-copier actifs)"
+        }
     }
 }

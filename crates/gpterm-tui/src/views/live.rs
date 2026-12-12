@@ -17,8 +17,8 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 use crate::app::TuiApp;
 use crate::input::NavTarget;
 use crate::views::{
-    DetailLineLink, GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines,
-    format_country_prefix, invert_visual_row_map, push_detail_link_line,
+    DetailLineLink, GroupedRiderIndices, TABLE_COL_SPACING, compute_circuit_box_height,
+    dual_time_detail_lines, format_country_prefix, invert_visual_row_map, push_detail_link_line,
     render_circuit_with_legend, render_scrollable_details_with_links, render_table_scrollbar,
     render_table_section_headers, resolve_table_col_widths, split_main_and_side, style_row_hover,
     truncate_with_ellipsis, weather_detail_lines,
@@ -27,14 +27,14 @@ use crate::views::{
 /// Renders the Live Timing Tower tab.
 pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let (main_area, side_area) = split_main_and_side(area);
-    render_live_table(frame, main_area, app);
+    render_live_table(frame, main_area, app, side_area.is_some());
 
     if let Some(side) = side_area {
         render_side_panel(frame, side, app);
     }
 }
 
-fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
+fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp, has_side_panel: bool) {
     let locale = app.locale;
     let theme = app.theme;
 
@@ -62,7 +62,7 @@ fn render_live_table(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .constraints([Constraint::Length(banner_height), Constraint::Min(5)])
         .split(area);
 
-    render_live_banner(frame, layout[0], app, &snapshot);
+    render_live_banner(frame, layout[0], app, &snapshot, !has_side_panel);
 
     let widths = [
         Constraint::Length(4),
@@ -151,6 +151,7 @@ fn render_live_banner(
     area: Rect,
     app: &TuiApp,
     snapshot: &gpterm_core::domain::LiveTimingSnapshot,
+    include_next_schedule: bool,
 ) {
     let locale = app.locale;
     let theme = app.theme;
@@ -215,7 +216,7 @@ fn render_live_banner(
 
     if let (Some(next), Some(lbl)) = (&snapshot.next_up, next_label) {
         let next_gap = usize::from(left_col_w.saturating_sub(next_label_w)) + 2;
-        let body = format_upcoming_banner_body(app, next);
+        let body = format_upcoming_banner_body(app, next, include_next_schedule);
         let fitted_body = if desc_max_w >= 8 {
             truncate_with_ellipsis(&body, desc_max_w)
         } else {
@@ -240,7 +241,11 @@ fn render_live_banner(
     frame.render_widget(banner, area);
 }
 
-fn format_upcoming_banner_body(app: &TuiApp, next: &UpcomingSchedule) -> String {
+fn format_upcoming_banner_body(
+    app: &TuiApp,
+    next: &UpcomingSchedule,
+    include_schedule: bool,
+) -> String {
     let locale = app.locale;
     let mut target = Vec::new();
     if next.is_next_event && !next.event_name.is_empty() {
@@ -271,15 +276,17 @@ fn format_upcoming_banner_body(app: &TuiApp, next: &UpcomingSchedule) -> String 
     {
         let _ = write!(summary, " • {circuit}");
     }
-    let now = app.current_utc();
-    if let Some(dual) = next.dual_start_time_at(now) {
-        let compact = dual.compact_banner(locale.t(TextKey::SuffixTrackShort));
-        let _ = write!(summary, " ({compact})");
-    } else if let Some(local_start) = next.formatted_local_start_at(now) {
-        let _ = write!(summary, " ({local_start})");
-    }
-    if let Some(secs) = next.seconds_until_start(now) {
-        let _ = write!(summary, " • {}", format_countdown(secs, locale));
+    if include_schedule {
+        let now = app.current_utc();
+        if let Some(dual) = next.dual_start_time_at(now) {
+            let compact = dual.compact_banner(locale.t(TextKey::SuffixTrackShort));
+            let _ = write!(summary, " ({compact})");
+        } else if let Some(local_start) = next.formatted_local_start_at(now) {
+            let _ = write!(summary, " ({local_start})");
+        }
+        if let Some(secs) = next.seconds_until_start(now) {
+            let _ = write!(summary, " • {}", format_countdown(secs, locale));
+        }
     }
     summary
 }
@@ -433,26 +440,65 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(36), Constraint::Percentage(64)])
-        .split(inner);
+    let (asset_url, circuit_caption, info_lines, nav_links) =
+        build_live_side_content(app, inner.width);
 
-    let (asset_url, circuit_caption, info_lines, nav_links) = build_live_side_content(app);
+    let has_title = !circuit_caption.trim().is_empty() && inner.height >= 8;
+    let max_img_h = u32::from(inner.height) * 40 / 100;
+    let max_img_h = u16::try_from(max_img_h)
+        .unwrap_or(10)
+        .max(4)
+        .min(inner.height.saturating_sub(if has_title { 7 } else { 5 }));
+    let img_h = compute_circuit_box_height(app, asset_url.as_deref(), inner.width, max_img_h);
+    let legend_rows = u16::from(img_h >= 3 && inner.width >= 8);
+    let circuit_block_h = img_h.saturating_add(legend_rows);
+
+    let (title_area, circuit_area, details_area) = if has_title {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(1),
+                Constraint::Length(circuit_block_h),
+                Constraint::Length(1),
+                Constraint::Min(3),
+            ])
+            .split(inner);
+        (Some(chunks[0]), chunks[1], chunks[3])
+    } else {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(circuit_block_h),
+                Constraint::Length(1),
+                Constraint::Min(3),
+            ])
+            .split(inner);
+        (None, chunks[0], chunks[2])
+    };
+
+    if let Some(t_area) = title_area {
+        let title_line = Line::from(Span::styled(
+            truncate_with_ellipsis(&circuit_caption, t_area.width),
+            theme.table_header(),
+        ))
+        .centered();
+        frame.render_widget(Paragraph::new(title_line).style(theme.base()), t_area);
+    }
 
     render_circuit_with_legend(
         frame,
-        sections[0],
+        circuit_area,
         app,
         asset_url.as_deref(),
         &circuit_caption,
     );
 
-    render_scrollable_details_with_links(frame, area, sections[1], app, info_lines, &nav_links);
+    render_scrollable_details_with_links(frame, area, details_area, app, info_lines, &nav_links);
 }
 
 fn build_live_side_content(
     app: &TuiApp,
+    inner_width: u16,
 ) -> (
     Option<String>,
     String,
@@ -483,10 +529,20 @@ fn build_live_side_content(
     let mut nav_links = Vec::new();
 
     if !snapshot.event_name.trim().is_empty() {
+        let ev_flag = format_country_prefix(
+            app.emoji_flags,
+            snapshot.flag_emoji.as_deref(),
+            snapshot.country_iso.as_deref(),
+        );
+        let prefix = if ev_flag.is_empty() {
+            Vec::new()
+        } else {
+            vec![Span::raw(ev_flag)]
+        };
         push_detail_link_line(
             &mut lines,
             &mut nav_links,
-            Vec::new(),
+            prefix,
             snapshot.event_name.clone(),
             NavTarget::CalendarEvent {
                 event_query: snapshot.event_name.clone(),
@@ -496,19 +552,11 @@ fn build_live_side_content(
             app,
         );
     }
-    lines.push(Line::from(Span::styled(
-        snapshot.circuit_name.clone(),
-        theme.muted(),
-    )));
     lines.extend(format_live_detail_refresh_lines(app, snapshot));
 
     if let Some(weather) = snapshot.weather.as_ref().filter(|w| !w.is_empty()) {
         lines.push(Line::default());
         lines.extend(weather_detail_lines(app, weather));
-    }
-
-    if let Some(next) = &snapshot.next_up {
-        append_live_next_lines(&mut lines, &mut nav_links, app, next);
     }
 
     let grouped = group_live_riders(snapshot);
@@ -519,6 +567,13 @@ fn build_live_side_content(
         .and_then(|&orig| snapshot.riders.get(orig))
     {
         append_live_rider_lines(&mut lines, &mut nav_links, app, rider, live_cat_slug);
+    }
+
+    if let Some(next) = &snapshot.next_up {
+        lines.push(Line::default());
+        let sep_w = usize::from(inner_width.saturating_sub(2)).clamp(8, 36);
+        lines.push(Line::from(Span::styled("─".repeat(sep_w), theme.border())));
+        append_live_next_lines(&mut lines, &mut nav_links, app, next);
     }
 
     (
@@ -590,7 +645,6 @@ fn append_live_next_lines(
     let locale = app.locale;
     let theme = app.theme;
 
-    lines.push(Line::default());
     let heading = if next.is_next_event {
         locale.t(TextKey::LabelNextEvent)
     } else {

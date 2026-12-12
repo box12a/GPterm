@@ -15,8 +15,8 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, 
 use crate::app::{CalendarDrill, TuiApp};
 use crate::input::NavTarget;
 use crate::views::{
-    GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    format_weather_compact, invert_visual_row_map, push_detail_link_line,
+    GroupedRiderIndices, TABLE_COL_SPACING, compute_circuit_box_height, dual_time_detail_lines,
+    format_country_prefix, format_weather_compact, invert_visual_row_map, push_detail_link_line,
     render_circuit_with_legend, render_scrollable_details, render_scrollable_details_with_links,
     render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
     split_main_and_side, style_row_hover, truncate_with_ellipsis, weather_detail_lines,
@@ -490,9 +490,24 @@ fn render_event_side_panel(
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
+    let max_img_h = u16::try_from(u32::from(inner.height) * 42 / 100)
+        .unwrap_or(10)
+        .max(4)
+        .min(inner.height.saturating_sub(5));
+    let img_h = compute_circuit_box_height(
+        app,
+        detail.circuit_image_url.as_deref(),
+        inner.width,
+        max_img_h,
+    );
+    let legend_rows = u16::from(img_h >= 3 && inner.width >= 8);
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
+        .constraints([
+            Constraint::Length(img_h.saturating_add(legend_rows)),
+            Constraint::Length(1),
+            Constraint::Min(3),
+        ])
         .split(inner);
 
     render_circuit_with_legend(
@@ -560,7 +575,7 @@ fn render_event_side_panel(
         }
     }
 
-    render_scrollable_details(frame, area, sections[1], app, lines);
+    render_scrollable_details(frame, area, sections[2], app, lines);
 }
 
 fn append_full_starting_grid(
@@ -946,6 +961,7 @@ fn build_single_classification_row(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn render_session_side_panel(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -966,15 +982,25 @@ fn render_session_side_panel(
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
-        .split(inner);
-
     let circuit_url = app
         .event_detail
         .as_ref()
         .and_then(|d| d.circuit_image_url.clone());
+    let max_img_h = u16::try_from(u32::from(inner.height) * 40 / 100)
+        .unwrap_or(10)
+        .max(4)
+        .min(inner.height.saturating_sub(5));
+    let img_h = compute_circuit_box_height(app, circuit_url.as_deref(), inner.width, max_img_h);
+    let legend_rows = u16::from(img_h >= 3 && inner.width >= 8);
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(img_h.saturating_add(legend_rows)),
+            Constraint::Length(1),
+            Constraint::Min(3),
+        ])
+        .split(inner);
+
     render_circuit_with_legend(
         frame,
         sections[0],
@@ -1050,5 +1076,5 @@ fn render_session_side_panel(
         }
     }
 
-    render_scrollable_details_with_links(frame, area, sections[1], app, lines, &nav_links);
+    render_scrollable_details_with_links(frame, area, sections[2], app, lines, &nav_links);
 }
