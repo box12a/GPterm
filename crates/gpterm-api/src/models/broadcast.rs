@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::models::common::{
     CountryDto, MeasurementUnitsDto, MediaAssetDto, deserialize_map_or_empty_seq,
     deserialize_null_default, deserialize_opt_f64_from_any, deserialize_opt_positive_u32,
-    deserialize_opt_string_from_any, deserialize_opt_u16_lossy,
+    deserialize_opt_string_from_any, deserialize_opt_u16_lossy, deserialize_opt_u32_lossy,
 };
 use crate::models::results::SeasonDto;
 use crate::types::{CategoryUuid, CircuitUuid, ConstructorUuid, EventUuid, RiderUuid, TeamUuid};
@@ -25,8 +25,10 @@ pub struct BroadcastCategoryDto {
     /// Whether the category is active.
     pub active: Option<bool>,
     /// Shared numeric timing/legacy ID (`3` = MotoGP, `2` = Moto2, `1` = Moto3).
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub timing_id: Option<u32>,
-    /// Shared numeric legacy ID (used on rider/team career steps).
+    /// Shared numeric legacy ID (used on rider/team career steps; Pulselive emits `-1` for `500cc`).
+    #[serde(deserialize_with = "deserialize_opt_u32_lossy")]
     pub legacy_id: Option<u32>,
     /// Display priority order.
     pub priority: Option<u32>,

@@ -362,3 +362,43 @@ fn deserializes_v2_world_standings_riders_constructors_and_teams() {
     );
     assert_eq!(teams.classification.team[0].points, Some(835.0));
 }
+
+#[test]
+fn deserializes_negative_category_legacy_id_sentinels_cleanly() {
+    // Live Pulselive Broadcast API emits `"legacy_id": -1` on historical 500cc career steps
+    // (e.g., Valentino Rossi's 2000–2001 500cc seasons).
+    let rider: BroadcastRiderDto = serde_json::from_str(
+        r#"{
+            "id": "d6f009a8-5a57-49b1-8c68-a9c78349d500",
+            "name": "Valentino",
+            "surname": "Rossi",
+            "career": [
+                {
+                    "season": 2001,
+                    "number": 46,
+                    "category": {
+                        "id": "5a2a0bae-2060-475e-867d-3b6a34dbe370",
+                        "name": "500cc",
+                        "legacy_id": -1,
+                        "timing_id": -1
+                    }
+                }
+            ]
+        }"#,
+    )
+    .expect("500cc negative legacy_id sentinel should deserialize");
+    assert_eq!(rider.career.len(), 1);
+    let cat = rider.career[0]
+        .category
+        .as_ref()
+        .expect("career category present");
+    assert_eq!(cat.name.as_deref(), Some("500cc"));
+    assert_eq!(cat.legacy_id, None);
+    assert_eq!(cat.timing_id, None);
+
+    let res_cat: ResultsCategoryDto = serde_json::from_str(
+        r#"{"id":"5a2a0bae-2060-475e-867d-3b6a34dbe370","name":"500cc","legacy_id":-1}"#,
+    )
+    .expect("ResultsCategoryDto with negative legacy_id should deserialize");
+    assert_eq!(res_cat.legacy_id, None);
+}

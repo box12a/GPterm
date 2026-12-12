@@ -41,7 +41,7 @@ pub struct ResultsCategoryDto {
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub name: String,
     /// Shared numeric legacy identifier (e.g., `3` for MotoGP, `2` for Moto2, `1` for Moto3).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_opt_u32_lossy")]
     pub legacy_id: Option<u32>,
 }
 
