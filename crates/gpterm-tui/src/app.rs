@@ -1352,6 +1352,7 @@ impl TuiApp {
         if self.active_tab != Tab::Standings || self.standings_kind == kind {
             return false;
         }
+        self.pending_select = None;
         self.standings_kind = kind;
         self.standings = None;
         self.standings_table.select(None);
@@ -2676,7 +2677,11 @@ fn handle_bg_message(
             season_year,
             categories,
         } => {
+            let has_categories = !categories.is_empty();
             apply_metadata(app, seasons, season_year, categories);
+            if has_categories && season_year.is_some() {
+                *loaded_categories_season = season_year;
+            }
             return app.reconcile_selected_category() && app.active_tab_uses_category();
         }
         BgMessage::Categories {
@@ -2691,9 +2696,13 @@ fn handle_bg_message(
             }
         }
         BgMessage::CategoriesFailed { season_year } => {
-            if *loaded_categories_season == Some(season_year) {
-                *loaded_categories_season = None;
-            }
+            // Retain `loaded_categories_season` so `sync_frame_state` does not spin in an
+            // immediate 100% CPU retry loop under `--offline` or network outages.
+            // Pressing `r` (`Refresh`) or stepping seasons resets `loaded_categories_season`.
+            debug!(
+                %season_year,
+                "categories fetch failed; awaiting explicit Refresh or season switch"
+            );
         }
         BgMessage::Live { generation, result } => {
             apply_fetch_result(app, generation, result, |a, snapshot| {
@@ -3112,7 +3121,8 @@ mod tests {
         );
         assert!(app.failed_rider_history.contains(&key));
 
-        // Failed categories fetch clears loaded_categories_season so the loop can retry cleanly
+        // Failed categories fetch MUST retain `loaded_categories_season` so `sync_frame_state`
+        // does not hot-loop in `--offline` or network-down mode (only `r` Refresh / season switch retries).
         handle_bg_message(
             &mut app,
             BgMessage::CategoriesFailed {
@@ -3121,7 +3131,32 @@ mod tests {
             None,
             &mut loaded_cat_season,
         );
-        assert_eq!(loaded_cat_season, None);
+        assert_eq!(loaded_cat_season, Some(SeasonYear::new(2026)));
+
+        // Metadata with categories records `loaded_categories_season` to skip a duplicate startup fetch.
+        let mut startup_cat_season = None;
+        handle_bg_message(
+            &mut app,
+            BgMessage::Metadata {
+                seasons: vec![],
+                season_year: Some(SeasonYear::new(2026)),
+                categories: vec![Category {
+                    id: gpterm_api::CategoryUuid::new("cat-mgp"),
+                    name: "MotoGP™".to_owned(),
+                    legacy_id: Some(3),
+                }],
+            },
+            None,
+            &mut startup_cat_season,
+        );
+        assert_eq!(startup_cat_season, Some(SeasonYear::new(2026)));
+
+        // Mouse sub-tab click (`select_sub_tab`) clears any abandoned `pending_select`.
+        app.active_tab = Tab::Standings;
+        app.standings_kind = StandingsKind::Riders;
+        app.pending_select = Some(PendingSelect::StandingName("Marc MARQUEZ".to_owned()));
+        assert!(app.select_sub_tab(StandingsKind::Teams));
+        assert!(app.pending_select.is_none());
 
         // Explicit `r` Refresh clears failed caches and arms one-shot ForceRefresh
         app.failed_images

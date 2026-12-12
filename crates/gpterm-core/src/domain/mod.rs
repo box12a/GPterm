@@ -996,13 +996,16 @@ impl LiveTimingSnapshot {
         true
     }
 
-    /// Returns `true` when at least one rider has recorded a completed lap or lap time,
-    /// distinguishing a truly finished session from a pre-populated empty grid before lights out.
+    /// Returns `true` when at least one rider has recorded a completed lap or non-zero lap time,
+    /// distinguishing a truly finished session from a pre-populated empty grid before lights out
+    /// (where Pulselive emits `"lap_time": "0.000"` and `"num_lap": 0`).
     #[must_use]
     pub fn has_recorded_lap_activity(&self) -> bool {
         self.riders.iter().any(|r| {
             r.laps.is_some_and(|l| l > 0)
-                || r.best_lap.as_deref().is_some_and(|t| !t.trim().is_empty())
+                || r.best_lap
+                    .as_deref()
+                    .is_some_and(|t| t.trim().chars().any(|c| matches!(c, '1'..='9')))
         })
     }
 

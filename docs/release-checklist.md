@@ -77,18 +77,18 @@ cargo test --workspace -- --ignored --nocapture
 # Verify CLI subcommands across Table, JSON, CSV, and EN/FR locales
 ./target/release/gpterm live --cli
 ./target/release/gpterm live --json | head -n 40
-./target/release/gpterm standings --season 2025 --cli
-./target/release/gpterm standings --season 2025 --teams --cli
-./target/release/gpterm standings --season 2025 --constructors --cli
-./target/release/gpterm standings --season 2025 --bmw --cli
-./target/release/gpterm standings --season 2025 --format csv | head -n 10
+./target/release/gpterm standings riders --season 2025 --cli
+./target/release/gpterm standings teams --season 2025 --cli
+./target/release/gpterm standings constructors --season 2025 --cli
+./target/release/gpterm standings bmw --season 2025 --cli
+./target/release/gpterm standings riders --season 2025 --format csv | head -n 10
 ./target/release/gpterm calendar --season 2025 --tests --cli
 ./target/release/gpterm event THA --season 2025 --cli
 ./target/release/gpterm session RAC --event THA --season 2025 --cli
 ./target/release/gpterm riders --season 2025 --cli
 ./target/release/gpterm teams --season 2025 --cli
 ./target/release/gpterm teams --season 2025 --category MotoE --cli
-./target/release/gpterm --lang fr standings --season 2025 --cli
+./target/release/gpterm --lang fr standings riders --season 2025 --cli
 ```
 
 ---
@@ -98,15 +98,15 @@ cargo test --workspace -- --ignored --nocapture
 | ID | Scenario | Steps | Expected Result |
 | :-: | :--- | :--- | :--- |
 | **M1** | **Cold Startup Cache Race** | Run `gpterm cache clear`, then launch `gpterm`. | Zero `ENOENT` or corrupted JSON errors despite concurrent `Metadata` + initial view fetches; `gpterm cache info` reports populated entries. |
-| **M2** | **Strict Offline Mode** | After browsing Standings/Calendar/Riders, run `gpterm --offline standings --cli` and `gpterm --offline live --cli`. Also press `r` inside `gpterm --offline`. | Cached views succeed (exit `0`); `live --offline` returns a clean offline error; pressing `r` in `--offline` TUI never triggers network calls. |
-| **M3** | **One-Shot `r` vs `--refresh`** | Open `gpterm -d` (Dev Mode). Press `r` on Standings → observe `HTTP 200`, then switch tabs → observe `CACHE`. Next launch `gpterm --refresh -d` → initial load fetches `HTTP 200`, subsequent tab clicks reuse `CACHE`. | `r` forces a fresh fetch once (and retries failed images/history); `--refresh` no longer disables cache for the whole session. |
+| **M2** | **Strict Offline Mode** | After browsing Standings/Calendar/Riders, run `gpterm --offline standings riders --cli` and `gpterm --offline live --cli`. Also press `r` inside `gpterm --offline`. | Cached views succeed (exit `0`); `live --offline` returns a clean offline error; pressing `r` in `--offline` TUI never triggers network calls or CPU spikes. |
+| **M3** | **One-Shot `r` vs `--refresh`** | Open `gpterm --dev` (Dev Mode). Press `r` on Standings → observe `HTTP 200`, then switch tabs → observe `CACHE`. Next launch `gpterm --refresh --dev` → initial load fetches `HTTP 200`, subsequent tab clicks reuse `CACHE`. | `r` forces a fresh fetch once (and retries failed images/history); `--refresh` no longer disables cache for the whole session. |
 | **M4** | **Single-Category Season Step** | On `Standings` or `Riders` in `2026`, cycle `c` to `Moto2™`, then press `]` into `2027` (MotoGP-only). Repeat `2025 MotoE™ → 2026`. | Category reconciles automatically onto `MotoGP™` and reloads cleanly without getting trapped in `CategoryNotFound`. |
 | **M5** | **Live `↗` Cross-Links & Abandon** | Visit `Standings 2025`, return to `Live`, click the Event `↗` link, then press `Backspace`. Next click a Rider `↗` link and immediately press `2` (`Standings`) before it finishes loading. | Event link opens the exact Live GP in its real season; abandoned jump clears `pending_select` with no spurious `Rider not on the grid` banner. |
 | **M6** | **Bounded RAM & Idle CPU** | Browse 22 calendar circuits + 40+ rider portraits (both on a Kitty/Sixel/Rio HD terminal and a text/Braille terminal) while monitoring RSS and CPU (`htop` / Task Manager). | RSS plateaus cleanly (24-image LRU cap, single-mode storage); idle CPU on Live during 1s countdown and mouse hover remains near 0%. |
 | **M7** | **Live Polling Efficiency (`D`)** | On `Live` with Dev Mode (`D`) open, trigger `r` or watch active polling ticks. | Only `/timing-gateway/livetiming-lite` fires every 3s; zero `/grid` 404 storms and zero `/riders`/`/teams` palette reloads per tick. |
 | **M8** | **Graceful Signal Cleanup** | Launch `gpterm` in one terminal; from another terminal run `kill -TERM $(pgrep gpterm)` (and test `SIGHUP` via closing a tmux pane). | Process exits cleanly; raw mode disabled, main screen restored, cursor visible, mouse capture & OSC 22 reset. |
 | **M9** | **HD Zoom (`z`) & OS Viewer (`o`)** | Press `z` and `o` on `Live`, `Event`, `Riders`, and `Teams`. On Linux/macOS run `ps aux \| grep defunct`. | Image opens in default OS viewer without corrupting the TUI and with zero `<defunct>` zombie child processes. |
-| **M10** | **EN/FR i18n, Help & Piping** | Toggle `l` across all 5 tabs + `?` help overlay; run `gpterm standings --season 2025 \| cat` (non-TTY). | Zero untranslated/corrupted labels; piped stdout automatically switches to plain CLI mode. |
+| **M10** | **EN/FR i18n, Help & Piping** | Toggle `L` across all 5 tabs + `?` help overlay; run `gpterm standings riders --season 2025 \| cat` (non-TTY). | Zero untranslated/corrupted labels; piped stdout automatically switches to plain CLI mode. |
 
 ---
 
