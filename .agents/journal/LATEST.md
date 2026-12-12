@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#041] Toggle Live footer `Space Auto` / red `Space Manual` indicator and resolve Cargo manifest & yanked lockfile warnings
+
+- **Timestamp (UTC)**: 2026-12-12T15:07:56Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-manual-footer-and-cargo-warnings`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#041`
+
+### Summary
+Updated the contextual Live footer to toggle dynamically between `Space Auto` / `Espace Auto` and bold MotoGP-red `Space Manual` / `Espace Manuel` (`TuiTheme::manual_refresh_indicator`, routed through `gpterm-core` i18n `FooterAutoRefreshOn` / `FooterAutoRefreshOff`) when auto-refresh is paused. Fixed all new Cargo warnings after toolchain update: inherited `keywords.workspace = true` and `categories.workspace = true` in `crates/gpterm/Cargo.toml`, removed unused `chrono` dependency from `crates/gpterm-api/Cargo.toml`, and updated yanked `serde`/`serde_core`/`serde_derive` (`1.0.229 -> 1.0.230`) and `pin-project-lite` (`0.2.18 -> 0.2.19`) in `Cargo.lock`.
+
+### Files Changed
+- `[MOD]` `Cargo.lock`, `crates/gpterm/Cargo.toml`, `crates/gpterm-api/Cargo.toml`, `crates/gpterm-core/src/i18n/mod.rs`, `crates/gpterm-tui/src/{theme.rs,views/mod.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (81 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#040] Enrich Live `Details & Visuals` with session metadata (`session_name`, `date_formatted`, race `total_laps`) and selected rider telemetry (`bike_name`, best-lap number, leader/prev gap, pit/track status)
 
 - **Timestamp (UTC)**: 2026-12-12T15:01:12Z
@@ -204,28 +226,6 @@ Added a **Recommended Terminals** section to `README.md` and updated `docs/tui-g
 
 ### Verification
 - Docs-only change; verified markdown formatting and links.
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#031] Add subtle mouse-hover row background tint across all TUI tables
-
-- **Timestamp (UTC)**: 2026-12-11T20:21:59Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-table-row-hover`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#031`
-
-### Summary
-Added `TuiTheme::hover_row` (subtle dark slate tint, `UNDERLINED` in monochrome) and `style_row_hover` across all 8 TUI tables (Live, Standings Riders/BMW/Teams/Constructors, Calendar Events, Event Sessions, Session Classifications, Riders, Teams), keeping `selected_row` and `Details & Visuals` untouched until clicked and redrawing strictly when the hovered row changes.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/{app,theme}.rs`, `crates/gpterm-tui/src/views/{calendar,live,mod,riders,standings,teams}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (70 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

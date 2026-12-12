@@ -2925,3 +2925,48 @@ fn renders_enriched_live_session_and_rider_telemetry_in_en_and_fr() {
     assert!(fr.contains("Écart: +0.208 leader • +0.077 préc."));
     assert!(fr.contains("Piste: Aux stands"));
 }
+
+#[test]
+fn toggles_live_footer_between_auto_and_red_manual_indicator() {
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.theme = TuiTheme::new(ColorMode::TrueColor);
+    app.live = Some(sample_live_snapshot());
+
+    assert!(app.auto_refresh);
+    assert!(contextual_footer_bar(&app).contains("Space Auto"));
+    let auto_screen = render_to_string(&mut app, 128, 30);
+    assert!(auto_screen.contains("Space Auto"));
+    assert!(!auto_screen.contains("Space Manual"));
+
+    // Toggle to Manual mode -> label switches to Space Manual in MotoGP red + bold
+    assert!(!app.apply_command(TuiCommand::ToggleAutoRefresh));
+    assert!(!app.auto_refresh);
+    assert!(contextual_footer_bar(&app).contains("Space Manual"));
+
+    let backend = TestBackend::new(128, 30);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let _ = terminal.draw(|frame| render(frame, &mut app));
+    let buf = terminal.backend().buffer();
+    let (manual_x, manual_y) = (0..buf.area.height)
+        .find_map(|y| {
+            let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+            row.find("Space Manual").map(|byte_idx| {
+                let x = u16::try_from(row[..byte_idx].chars().count()).expect("x fits u16");
+                (x, y)
+            })
+        })
+        .expect("Space Manual present in footer");
+    let cell = &buf[(manual_x, manual_y)];
+    assert_eq!(cell.fg, Color::Rgb(225, 6, 0));
+    assert!(cell.modifier.contains(Modifier::BOLD));
+
+    // Verify French localization switches cleanly to `Espace Manuel`
+    app.locale = Locale::Fr;
+    assert!(contextual_footer_bar(&app).contains("Espace Manuel"));
+    let fr_screen = render_to_string(&mut app, 128, 30);
+    assert!(fr_screen.contains("Espace Manuel"));
+}

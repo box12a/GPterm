@@ -322,4 +322,14 @@ impl TuiTheme {
                 .add_modifier(Modifier::BOLD),
         }
     }
+
+    /// Highlighted red style for the Live footer `Space Manual` indicator when auto-refresh is paused.
+    pub fn manual_refresh_indicator(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::BOLD),
+            _ => Style::new()
+                .fg(self.rgb(Self::MOTOGP_RED))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
 }
