@@ -10,6 +10,7 @@ This document defines the modular Rust workspace architecture powering the TUI +
 GPterm/
 ├── Cargo.toml                      # Workspace root, shared dependencies & [workspace.lints]
 ├── Cargo.lock                      # Tracked (binary application)
+├── clippy.toml                     # Strict Clippy thresholds & pedantic settings
 ├── rustfmt.toml                    # Consistent formatting rules (Edition 2024)
 ├── AGENTS.md                       # Master agent governance
 ├── CLAUDE.md                       # Pointer to AGENTS.md
