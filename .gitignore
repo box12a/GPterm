@@ -7,10 +7,22 @@
 # Local environment & runtime artifacts
 .env
 .env.*
+.envrc
+.direnv/
 *.log
 *.jsonl.local
 /recordings/
 /cache/
+
+# Profiling, patch & temporary leftovers
+*.profraw
+*.profdata
+perf.data*
+flamegraph.svg
+*.orig
+*.rej
+*.bak
+*.tmp
 
 # OS & editor clutter
 .DS_Store

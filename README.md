@@ -26,8 +26,8 @@
 Everything below is **implemented, tested, and ready to use today**:
 
 ### 🏁 Live Timing Tower & Smart Standby
-- **Real-time session tracking** across all active classes (`MotoGP™`, `Moto2™`, `Moto3™`, `MotoE™`, official tests) with highlighted session states (`LIVE`, `FINISHED`, `RED FLAG`, `INTERRUPTED`, `DELAYED`), `PIT` badges, and clean grouping for non-classified riders (`DNF`, `NC`, `DNS`, `DSQ`).
-- **Smart auto-refresh**: polls only during live track sessions or starting 2 minutes before session start (switching to standby automatically between sessions to avoid hammering the API).
+- **Real-time session tracking** across all active classes (`MotoGP™`, `Moto2™`, `Moto3™`, `MotoE™`, official tests) with highlighted session states (`LIVE`, `FINISHED`, `RED FLAG`, `INTERRUPTED`, `DELAYED`), `PIT` badges, clean grouping for non-classified riders (`DNF`, `NC`, `DNS`, `DSQ`), and enriched `Details & Visuals` telemetry (session date/distance, rider bike, best lap number `Lap X/Y`, leader & previous gaps, live Pit/Track status).
+- **Smart auto-refresh**: polls only during live track sessions or starting 2 minutes before session start (switching to standby automatically between sessions to avoid hammering the API), with a `Space` toggle that highlights `Space Manual` in red when paused.
 - **Next Session & Next Event banner + countdown**: automatically discovers the next upcoming session across **all** categories (or the next Grand Prix / Test event with country flag, circuit, participating categories, and dual 24h **client + track local time**).
 
 ### 🏆 World Standings (API v2 Native)
@@ -79,27 +79,63 @@ Captured in **Rio Terminal** with native inline HD circuit maps, rider portraits
 
 ## Quick Start
 
-### Build & Run from Source
+Requires **Rust 1.85+** (Edition 2024). GPterm uses pure-Rust TLS (`rustls`), so **no system OpenSSL dependency** is required on any platform.
 
-Requires **Rust 1.85+** (Edition 2024). Pure-Rust TLS (`rustls`) — no system OpenSSL dependency required.
+### Linux *(tested on Arch Linux)*
+
+Install Rust via [`rustup`](https://rustup.rs/) (or on Arch Linux: `sudo pacman -S rustup && rustup default stable`), then build and install `gpterm`:
 
 ```bash
 git clone https://github.com/box12a/GPterm.git
 cd GPterm
-cargo run --release
-```
-
-Or install the `gpterm` binary locally into `~/.cargo/bin`:
-
-```bash
 cargo install --path crates/gpterm
 ```
 
-If `gpterm` is not found after installation, make sure Cargo's `bin` directory is in your `PATH` (add this line to `~/.bashrc`, `~/.zshrc`, or `~/.profile` to make it permanent):
+If `gpterm` is not found after installation, add Cargo's `bin` directory to your `PATH` (add the export line to `~/.bashrc`, `~/.zshrc`, or `~/.profile` to make it permanent — or run `fish_add_path ~/.cargo/bin` on Fish):
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 ```
+
+*(Prefer not to install? Run directly from the repository with `cargo run --release`.)*
+
+### Windows *(tested on Windows)*
+
+1. Install **Rust** via `winget` (or download [`rustup-init.exe`](https://rustup.rs/)). When prompted, ensure the **Visual Studio C++ Build Tools** workload is installed for the MSVC linker:
+   ```powershell
+   winget install Rustlang.Rustup
+   ```
+2. Open a new **PowerShell** window (so `%USERPROFILE%\.cargo\bin` is loaded into `PATH`), then clone and install:
+   ```powershell
+   git clone https://github.com/box12a/GPterm.git
+   cd GPterm
+   cargo install --path crates\gpterm
+   ```
+3. Launch `gpterm` inside **Rio Terminal**, **WezTerm**, or **Windows Terminal** for crisp TrueColor badges and emoji flags.
+
+### macOS *(supported — community-tested)*
+
+Install Rust via [`rustup`](https://rustup.rs/) (or Homebrew: `brew install rustup && rustup-init`), then build and install:
+
+```bash
+git clone https://github.com/box12a/GPterm.git
+cd GPterm
+cargo install --path crates/gpterm
+```
+
+If `gpterm` is not in your `PATH`, add `export PATH="$HOME/.cargo/bin:$PATH"` to `~/.zshrc` and restart your shell. Recommended terminals: **iTerm2**, **Rio Terminal**, **Ghostty**, **Kitty**, or **WezTerm**.
+
+### BSD — FreeBSD / OpenBSD / NetBSD *(supported — community-tested)*
+
+Because GPterm links pure-Rust `rustls` without native OpenSSL bindings, it builds cleanly on BSD systems with Rust 1.85+ (e.g., `pkg install rust` on FreeBSD):
+
+```sh
+git clone https://github.com/box12a/GPterm.git
+cd GPterm
+cargo install --path crates/gpterm
+```
+
+Ensure `$HOME/.cargo/bin` is included in your shell `PATH` (`export PATH="$HOME/.cargo/bin:$PATH"`).
 
 ### Interactive TUI (Deep-Linking by Default)
 

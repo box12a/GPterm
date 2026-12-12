@@ -657,10 +657,10 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
             "Appuyez sur 'o' pour ouvrir la photo HD dans la visionneuse"
         }
         (Locale::En, TextKey::NoteGraphicsTerminalPhotos) => {
-            "Inline HD photos auto-enable in Kitty, Ghostty, WezTerm, or Foot."
+            "Inline HD photos auto-enable in Rio, Kitty, Ghostty, WezTerm, or Foot."
         }
         (Locale::Fr, TextKey::NoteGraphicsTerminalPhotos) => {
-            "Photos HD intégrées automatiques sur Kitty, Ghostty, WezTerm ou Foot."
+            "Photos HD intégrées automatiques sur Rio, Kitty, Ghostty, WezTerm ou Foot."
         }
         (Locale::En, TextKey::SectionPrevChampionships) => "Previous Championships",
         (Locale::Fr, TextKey::SectionPrevChampionships) => "Championnats précédents",

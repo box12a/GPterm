@@ -35,8 +35,8 @@ Pass `--cli`, `--json`, or `--format table|json|csv` (or pipe stdout to another 
 
 | Key | Tab | Highlights |
 | :--- | :--- | :--- |
-| `1` | **Live** | Locked to the active/latest session (`LIVE`/`FINISHED`/`PIT`/`NC`), smart standby polling (active only during live sessions or T-2 min before start), **Next Session / Next Event** banner & live countdown across all categories, enriched **Track Weather**, and official circuit map |
-| `2` | **Standings** | Sub-tabs (`←`/`→` or `h`/`l`): **Riders**, **BMW M Award**, **Teams**, and **Constructors** (with official color swatches and derived standings notices) |
+| `1` | **Live** | Locked to the active/latest session (`LIVE`/`FINISHED`/`RED FLAG`/`PIT`/`NC`), smart standby polling (active only during live sessions or T-2 min before start; red `Space Manual` indicator when paused), **Next Session / Next Event** banner & live countdown across all categories, enriched **Track Weather**, session metadata & rider telemetry (`Bike`, `Best (Lap X/Y)`, `Gap leader + prev`, `Track: In Pit / On Track`), and official circuit map |
+| `2` | **Standings** | Powered natively by MotoGP's **API v2 World Standings** with sub-tabs (`←`/`→` or `h`/`l`): **Riders**, **BMW M Award**, **Teams**, and **Constructors** (with official color swatches and graceful fallback for historical seasons) |
 | `3` | **Calendar** | Season calendar (`t` toggles official tests) → `Enter` into **Grand Prix Weekend** (auto-detected multi-era format incl. 2027+, sessions, starting grid, circuit map, **Track Weather**) → `Enter` into **Session Classification** (qualifying cutoffs like `Top 10 → Q2` / `Top 12 → Q2`, `AVG KM/H` vs `TOP KM/H`, normalized `DNF` status, **Track Weather**) |
 | `4` | **Riders** | Official riders roster with nationalities, racing number badges, official hex colors, portrait panel, clickable Team link (`↗`), and **Previous Championships** history across all GP classes (handling rookies & multi-year paddock gaps) |
 | `5` | **Teams** | Official teams roster with hex color swatches, constructor tags, clickable rider lineup (`↗`), team banner panel, and clickable **Previous Championships** history |
@@ -73,7 +73,7 @@ Mouse click and scroll capture is **enabled by default** (hold **`Shift + drag`*
 | `c` | Cycle championship category *(Standings, Event, Session, Riders, Teams)* |
 | `t` | Toggle official pre-season / post-season tests on Calendar |
 | `r` | Force immediate data refresh |
-| `Space` | Pause / resume Live Timing smart auto-refresh *(Live tab only)* |
+| `Space` | Toggle Live Timing smart auto-refresh between `Space Auto` and red `Space Manual` *(Live tab only)* |
 | `z` | Zoom circuit map, rider portrait, or team photo fullscreen *(Live, Event, Session, Riders & Teams views)* |
 | `o` | Open the official HD rider photo, team photo, or circuit map in your OS default image viewer (`xdg-open` / `open` / `start`) |
 | `D` | Toggle Developer Mode drawer showing live API & disk-cache requests plus the detected terminal graphics protocol (`--dev` enables on startup) |
