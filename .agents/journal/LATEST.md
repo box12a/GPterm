@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#054] Clarify Windows 11 tested status in `README.md` Quick Start
+
+- **Timestamp (UTC)**: 2026-12-12T19:12:08Z
+- **Agent**: `Antigravity`
+- **Branch**: `docs/readme-windows-11`
+- **Scope**: `docs`
+- **Commit**: Linked via `Journal-Ref: 2026-12#054`
+
+### Summary
+Updated the Windows Quick Start heading in `README.md` from `Windows *(tested on Windows)*` to `Windows *(tested on Windows 11)*`.
+
+### Files Changed
+- `[MOD]` `README.md`
+
+### Verification
+- Docs-only change; verified exact heading replacement in `README.md`.
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#053] Document Broadcast `GET /categories?seasonYear={year}` in `.agents/context/api-reference.md`
 
 - **Timestamp (UTC)**: 2026-12-12T18:58:31Z
@@ -209,28 +231,3 @@ Resolved Lot 2 pre-v0.1.0 findings (P1-4, P1-5, P1-6, P2-6): unique PID+seq `ato
 
 ### Known Issues & Follow-ups
 - Proceed to Lot 3 (`fix/tui-memory-rendering`: P1-2, P1-3, P1-7, P2-4, P2-5).
-
----
-
-## [2026-12#044] Lot 1 pre-v0.1.0 fixes: live polling safety across Red Flag / delayed starts, UTF-8 hex guard, null-safe DTOs, and CLI live badges
-
-- **Timestamp (UTC)**: 2026-12-12T17:45:00Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/live-timing-safety`
-- **Scope**: `core`
-- **Commit**: Linked via `Journal-Ref: 2026-12#044`
-
-### Summary
-Resolved Lot 1 pre-v0.1.0 audit blockers (P0-1, P0-2, P0-3, P1-1): case-insensitive live status + polling maintained across `RedFlag`/`Interrupted`/`Delayed` + accurate CLI badges; decoupled `active_schedule_slot` (`[start - 2m, end + 15m]`) from `next_up` with smart post-flag Standby; ASCII guard in `RgbColor::parse_hex()` eliminating UTF-8 slice panics; and `deserialize_null_default` across all non-`Option` DTO fields in `gpterm-api`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-api/src/models/{live_timing.rs,results.rs,broadcast.rs}`, `crates/gpterm-api/tests/http_client.rs`
-- `[MOD]` `crates/gpterm-core/src/{assets/color.rs,domain/mod.rs,service.rs,lib.rs}`, `crates/gpterm-core/tests/core_tests.rs`
-- `[MOD]` `crates/gpterm-tui/src/app.rs`, `crates/gpterm-tui/tests/tui_render.rs`
-- `[MOD]` `crates/gpterm/src/output/{ansi.rs,table.rs}`, `crates/gpterm/tests/cli.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (86 passed, 1 ignored), `cargo doc` -> PASS
-
-### Known Issues & Follow-ups
-- Proceed to Lot 2 (`fix/cache-concurrency`: P1-4, P1-5, P1-6, P2-6).

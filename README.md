@@ -99,7 +99,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 *(Prefer not to install? Run directly from the repository with `cargo run --release`.)*
 
-### Windows *(tested on Windows)*
+### Windows *(tested on Windows 11)*
 
 1. Install **Rust** via `winget` (or download [`rustup-init.exe`](https://rustup.rs/)). When prompted, ensure the **Visual Studio C++ Build Tools** workload is installed for the MSVC linker:
    ```powershell
