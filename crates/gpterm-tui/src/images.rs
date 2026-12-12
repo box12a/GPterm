@@ -2,6 +2,7 @@
 //! and official MotoGP vector assets (`SVG` circuit maps and flags via `resvg`),
 //! rendered adaptively with `ratatui-image` (Kitty / Sixel / iTerm2 / Halfblocks).
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -308,7 +309,10 @@ pub fn render_braille_circuit(
         return Vec::new();
     }
 
-    let rgb = img.to_rgb8();
+    let rgb: Cow<'_, RgbImage> = match img.as_rgb8() {
+        Some(borrowed) => Cow::Borrowed(borrowed),
+        None => Cow::Owned(img.to_rgb8()),
+    };
     let (src_w, src_h) = rgb.dimensions();
     if src_w == 0 || src_h == 0 {
         return Vec::new();
@@ -683,7 +687,10 @@ pub fn render_braille_photo(
         return Vec::new();
     }
 
-    let rgb = img.to_rgb8();
+    let rgb: Cow<'_, RgbImage> = match img.as_rgb8() {
+        Some(borrowed) => Cow::Borrowed(borrowed),
+        None => Cow::Owned(img.to_rgb8()),
+    };
     let (src_w, src_h) = rgb.dimensions();
     if src_w == 0 || src_h == 0 {
         return Vec::new();
@@ -915,7 +922,10 @@ pub fn render_quadrant_image(
         return Vec::new();
     }
 
-    let rgb = img.to_rgb8();
+    let rgb: Cow<'_, RgbImage> = match img.as_rgb8() {
+        Some(borrowed) => Cow::Borrowed(borrowed),
+        None => Cow::Owned(img.to_rgb8()),
+    };
     let (src_w, src_h) = rgb.dimensions();
     if src_w == 0 || src_h == 0 {
         return Vec::new();

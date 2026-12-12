@@ -518,14 +518,20 @@ fn build_live_side_content(
         } else {
             vec![Span::raw(ev_flag)]
         };
+        let event_query = snapshot
+            .event_short_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| snapshot.event_name.clone(), ToOwned::to_owned);
         push_detail_link_line(
             &mut lines,
             &mut nav_links,
             prefix,
             snapshot.event_name.clone(),
             NavTarget::CalendarEvent {
-                event_query: snapshot.event_name.clone(),
-                season: None,
+                event_query,
+                season: snapshot.season_year,
                 category: live_cat_slug.clone(),
             },
             app,
@@ -546,7 +552,14 @@ fn build_live_side_content(
         .get(idx)
         .and_then(|&orig| snapshot.riders.get(orig))
     {
-        append_live_rider_lines(&mut lines, &mut nav_links, app, rider, live_cat_slug);
+        append_live_rider_lines(
+            &mut lines,
+            &mut nav_links,
+            app,
+            rider,
+            snapshot.season_year,
+            live_cat_slug,
+        );
     }
 
     if let Some(next) = &snapshot.next_up {
@@ -569,6 +582,7 @@ fn append_live_rider_lines(
     nav_links: &mut Vec<DetailLineLink>,
     app: &TuiApp,
     rider: &gpterm_core::domain::LiveRiderRow,
+    live_season: Option<gpterm_api::SeasonYear>,
     live_cat_slug: Option<String>,
 ) {
     let locale = app.locale;
@@ -590,7 +604,7 @@ fn append_live_rider_lines(
         rider.rider_name.clone(),
         NavTarget::Rider {
             name: rider.rider_name.clone(),
-            season: None,
+            season: live_season,
             category: live_cat_slug.clone(),
         },
         app,
@@ -603,7 +617,7 @@ fn append_live_rider_lines(
             team.clone(),
             NavTarget::Team {
                 name: team.clone(),
-                season: None,
+                season: live_season,
                 category: live_cat_slug,
             },
             app,

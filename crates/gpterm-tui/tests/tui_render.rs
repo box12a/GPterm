@@ -2395,7 +2395,7 @@ fn cross_view_detail_links_navigate_and_pop_history_with_backspace_and_footer_bu
     assert_eq!(app.pointer_shape, PointerShape::Pointer);
     assert!(matches!(
         app.hovered_nav_target(),
-        Some(NavTarget::CalendarEvent { event_query, .. }) if event_query == "VALENCIA TEST"
+        Some(NavTarget::CalendarEvent { event_query, .. }) if event_query == "VC1"
     ));
 
     // Clicking Event jumps to Calendar -> Event Detail and records Live in navigation history
@@ -2408,7 +2408,7 @@ fn cross_view_detail_links_navigate_and_pop_history_with_backspace_and_footer_bu
         &app.calendar_drill,
         CalendarDrill::Event {
             event_query: Some(q)
-        } if q == "VALENCIA TEST"
+        } if q == "VC1"
     ));
     assert!(app.can_nav_back());
 
@@ -3085,4 +3085,239 @@ fn tab_switch_clears_abandoned_pending_select_and_refresh_sets_one_shot_force_fl
     assert!(app.apply_command(TuiCommand::Refresh));
     assert!(app.take_force_refresh());
     assert!(!app.take_force_refresh());
+}
+
+#[test]
+fn stepping_from_moto2_2026_to_single_category_2027_does_not_trap_category_selection() {
+    use gpterm_api::{CategoryUuid, SeasonUuid};
+    use gpterm_core::domain::Category;
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Standings {
+            kind: StandingsKind::Riders,
+            season: Some(SeasonYear::new(2026)),
+            category: Some("Moto2™".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.seasons = vec![
+        Season {
+            id: SeasonUuid::new("s-2027"),
+            year: SeasonYear::new(2027),
+            is_current: true,
+        },
+        Season {
+            id: SeasonUuid::new("s-2026"),
+            year: SeasonYear::new(2026),
+            is_current: false,
+        },
+    ];
+
+    // Step from 2026 (Moto2) to 2027 (only MotoGP exists)
+    assert!(app.apply_command(TuiCommand::NextSeason));
+    assert_eq!(app.selected_season, Some(SeasonYear::new(2027)));
+
+    // Simulate 2027 categories arriving with only MotoGP™
+    app.categories = vec![Category {
+        id: CategoryUuid::new("cat-mgp"),
+        name: "MotoGP™".to_owned(),
+        legacy_id: Some(3),
+    }];
+
+    // 1. Automatic category reconciliation recovers onto MotoGP™ immediately
+    assert!(app.reconcile_selected_category());
+    assert_eq!(app.selected_category, "MotoGP™");
+    assert!(!app.reconcile_selected_category());
+
+    // 2. Manual `c` cycling also recovers if category ever drifted onto an unavailable class
+    app.selected_category = "Moto2™".to_owned();
+    assert!(app.apply_command(TuiCommand::CycleCategory));
+    assert_eq!(app.selected_category, "MotoGP™");
+}
+
+#[test]
+fn in_memory_image_cache_enforces_upper_bound_and_caches_braille_frames() {
+    use gpterm_tui::MAX_RAM_IMAGES;
+    use image::{DynamicImage, Rgb, RgbImage};
+
+    // 1. Braille mode: stores ONLY raw_images, strictly bounded <= MAX_RAM_IMAGES (24)
+    let mut braille_app = TuiApp::new(TuiOptions::default());
+    braille_app.use_braille_circuits = true;
+    let picker = ratatui_image::picker::Picker::halfblocks();
+
+    for idx in 0..60_usize {
+        let url = format!("https://photos.motogp.com/asset-{idx}.png");
+        let img = DynamicImage::ImageRgb8(RgbImage::from_pixel(64, 64, Rgb([200, 10, 10])));
+        braille_app.cache_decoded_image(url, img, Some(&picker));
+    }
+    assert!(
+        braille_app.raw_images.len() <= MAX_RAM_IMAGES,
+        "raw_images grew unbounded: {}",
+        braille_app.raw_images.len()
+    );
+    assert!(
+        braille_app.images.is_empty(),
+        "Braille mode must not retain duplicate protocol images"
+    );
+    assert!(braille_app.has_cached_image("https://photos.motogp.com/asset-59.png"));
+    assert!(!braille_app.has_cached_image("https://photos.motogp.com/asset-0.png"));
+
+    // Verify Braille frame rendering populates the memoized Braille cache
+    let mut live = sample_live_snapshot();
+    live.circuit_asset_url = Some("https://photos.motogp.com/asset-59.png".to_owned());
+    braille_app.live = Some(live);
+    let _ = render_to_string(&mut braille_app, 140, 40);
+    assert_eq!(braille_app.braille_cache_len(), 1);
+    let _ = render_to_string(&mut braille_app, 140, 40);
+    assert_eq!(braille_app.braille_cache_len(), 1);
+
+    // 2. Native HD mode: stores ONLY protocol images, strictly bounded <= MAX_RAM_IMAGES
+    let mut hd_app = TuiApp::new(TuiOptions::default());
+    hd_app.use_braille_circuits = false;
+    for idx in 0..60_usize {
+        let url = format!("https://photos.motogp.com/hd-{idx}.png");
+        let img = DynamicImage::ImageRgb8(RgbImage::from_pixel(32, 32, Rgb([20, 40, 200])));
+        hd_app.cache_decoded_image(url, img, Some(&picker));
+    }
+    assert!(hd_app.images.len() <= MAX_RAM_IMAGES);
+    assert!(
+        hd_app.raw_images.is_empty(),
+        "native HD mode must not duplicate uncompressed raw_images"
+    );
+    assert!(hd_app.has_cached_image("https://photos.motogp.com/hd-59.png"));
+    assert!(!hd_app.has_cached_image("https://photos.motogp.com/hd-0.png"));
+}
+
+#[test]
+fn flag_safe_backend_draw_scales_linearly_on_large_frame_and_preserves_flag_wipe() {
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    use gpterm_tui::FlagSafeBackend;
+    use ratatui::layout::Size;
+    use ratatui::text::Line;
+    use ratatui::widgets::Paragraph;
+
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+    impl io::Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("buf lock").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let sink = SharedBuf::default();
+    let backend = FlagSafeBackend::with_fixed_size(sink.clone(), Size::new(180, 50));
+    let mut terminal = Terminal::new(backend).expect("flag-safe terminal");
+
+    // Frame 1: seed a large 180x50 screen with flag emojis on several rows
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            let lines: Vec<Line<'_>> = (0..area.height)
+                .map(|y| {
+                    if y % 5 == 0 {
+                        Line::from(format!("🇪🇸 Row {y:02} {}", "x".repeat(160)))
+                    } else {
+                        Line::from(format!("   Row {y:02} {}", "y".repeat(160)))
+                    }
+                })
+                .collect();
+            frame.render_widget(Paragraph::new(lines), area);
+        })
+        .expect("frame 1");
+
+    // Frame 2: full screen redraw shifting flags to different rows — must stay linear O(N)
+    sink.0.lock().expect("clear buf").clear();
+    let started = std::time::Instant::now();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            let lines: Vec<Line<'_>> = (0..area.height)
+                .map(|y| {
+                    if y % 5 == 1 {
+                        Line::from(format!("🇫🇷 Shifted {y:02} {}", "z".repeat(155)))
+                    } else {
+                        Line::from(format!("   Clean   {y:02} {}", "w".repeat(155)))
+                    }
+                })
+                .collect();
+            frame.render_widget(Paragraph::new(lines), area);
+        })
+        .expect("frame 2");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "FlagSafeBackend::draw took too long: {:?}",
+        started.elapsed()
+    );
+    let frame2 = String::from_utf8(sink.0.lock().expect("read buf").clone()).expect("utf8");
+    assert!(
+        frame2.contains("\x1b[2K"),
+        "dirty flag rows must still receive surgical line wipes"
+    );
+    assert!(
+        !frame2.contains("\x1b[2J"),
+        "incremental flag wipes must not emit full-screen clears"
+    );
+}
+
+#[test]
+fn live_view_cross_links_use_event_short_name_and_live_season() {
+    use gpterm_tui::NavTarget;
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    // Simulate previously browsing 2025 before returning to 2027 Live
+    app.selected_season = Some(SeasonYear::new(2025));
+    app.live = Some(sample_live_snapshot());
+
+    let _ = render_to_string(&mut app, 140, 42);
+
+    let targets: Vec<NavTarget> = (0..16)
+        .filter_map(|i| app.hit_map.nav_target(i).cloned())
+        .collect();
+
+    let event_link = targets.iter().find_map(|target| {
+        if let NavTarget::CalendarEvent {
+            event_query,
+            season,
+            ..
+        } = target
+        {
+            Some((event_query.clone(), *season))
+        } else {
+            None
+        }
+    });
+    assert_eq!(
+        event_link,
+        Some(("VC1".to_owned(), Some(SeasonYear::new(2027)))),
+        "Live event link must pass event_short_name ('VC1') and live season (2027)"
+    );
+
+    let rider_season = targets.iter().find_map(|target| {
+        if let NavTarget::Rider { season, .. } = target {
+            Some(*season)
+        } else {
+            None
+        }
+    });
+    assert_eq!(rider_season, Some(Some(SeasonYear::new(2027))));
+
+    let team_season = targets.iter().find_map(|target| {
+        if let NavTarget::Team { season, .. } = target {
+            Some(*season)
+        } else {
+            None
+        }
+    });
+    assert_eq!(team_season, Some(Some(SeasonYear::new(2027))));
 }
