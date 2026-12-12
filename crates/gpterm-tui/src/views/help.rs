@@ -11,6 +11,7 @@ use crate::app::TuiApp;
 /// Renders the centered help popup over the active view.
 pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let popup = centered_rect(68, 76, area);
+    app.hit_map.clear();
     app.hit_map.set_active_popup(popup);
     frame.render_widget(Clear, popup);
 

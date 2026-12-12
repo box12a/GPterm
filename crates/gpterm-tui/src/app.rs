@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use crossterm::event::{Event, EventStream, MouseButton, MouseEvent, MouseEventKind};
-use futures_util::{FutureExt, StreamExt};
+use crossterm::event::{self, Event, EventStream, MouseButton, MouseEvent, MouseEventKind};
+use futures_util::StreamExt;
 use gpterm_api::{MotoGpClient, SeasonYear};
 use gpterm_core::domain::{
     BmwAwardStandings, Category, ChampionshipHistoryEntry, CircuitSpecs, EventDetail, EventSummary,
@@ -2020,7 +2020,6 @@ where
             };
             let triggered_fetch = handle_terminal_event_burst(
                 ev_res?,
-                event_stream,
                 app,
                 service,
                 tx,
@@ -2215,10 +2214,15 @@ fn replace_active_fetch(slot: &mut Option<JoinHandle<()>>, next: JoinHandle<()>)
     }
 }
 
+/// Drains the first event yielded by [`EventStream`] plus up to 15 already-queued events using
+/// non-blocking `crossterm::event::poll(Duration::ZERO)`.
+///
+/// IMPORTANT: Never poll `event_stream.next().now_or_never()` here — `now_or_never()` passes a
+/// no-op waker that `crossterm::event::EventStream` caches in its background reader thread,
+/// silently discarding Tokio's real waker and stalling every subsequent input until the 250ms tick.
 #[allow(clippy::too_many_arguments)]
 fn handle_terminal_event_burst<C>(
     first_event: Event,
-    event_stream: &mut EventStream,
     app: &mut TuiApp,
     service: &MotoGpService<C>,
     tx: &mpsc::UnboundedSender<BgMessage>,
@@ -2231,6 +2235,8 @@ where
 {
     let mut current = first_event;
     for idx in 0..16 {
+        let prev_zoom = app.show_circuit_zoom;
+        let prev_help = app.show_help;
         let triggered_fetch = handle_single_terminal_event(
             &current,
             app,
@@ -2240,16 +2246,14 @@ where
             active_fetch_handle,
             loaded_categories_season,
         );
-        if app.should_quit || triggered_fetch {
+        let popup_toggled = app.show_circuit_zoom != prev_zoom || app.show_help != prev_help;
+        if app.should_quit || triggered_fetch || popup_toggled {
             return Ok(triggered_fetch);
         }
-        if idx + 1 >= 16 {
+        if idx + 1 >= 16 || !event::poll(Duration::ZERO)? {
             break;
         }
-        let Some(Some(next_res)) = event_stream.next().now_or_never() else {
-            break;
-        };
-        current = next_res?;
+        current = event::read()?;
     }
     Ok(false)
 }
