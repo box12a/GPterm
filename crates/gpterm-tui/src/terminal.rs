@@ -234,22 +234,36 @@ impl<W: Write> Backend for FlagSafeBackend<W> {
 
         // Identify rows that had a flag emoji before OR receive a flag emoji now,
         // skipping any row/frame carrying native Kitty/Sixel/iTerm2 pixel graphics.
+        // Single linear O(N) pass over `updates` + O(H) over touched rows (never O(N²)).
         let mut dirty_flag_rows = BTreeSet::new();
         if !was_just_cleared && !pixel_overlay_active {
+            let mut touched_rows = vec![false; max_y];
+            let mut incoming_graphics_row = vec![false; max_y];
+            let mut incoming_flag_row = vec![false; max_y];
+
             for &(_, y, ref cell) in &updates {
-                if dirty_flag_rows.contains(&y) {
+                let yi = usize::from(y);
+                touched_rows[yi] = true;
+                if !incoming_graphics_row[yi] && cell_has_graphics_sequence(cell) {
+                    incoming_graphics_row[yi] = true;
+                }
+                if !incoming_flag_row[yi] && cell_has_regional_indicator(cell) {
+                    incoming_flag_row[yi] = true;
+                }
+            }
+
+            for yi in 0..max_y {
+                if !touched_rows[yi] || incoming_graphics_row[yi] {
                     continue;
                 }
-                let row = &self.rows[usize::from(y)];
-                if row_has_graphics(row)
-                    || updates
-                        .iter()
-                        .any(|(_, uy, uc)| *uy == y && cell_has_graphics_sequence(uc))
-                {
+                let row = &self.rows[yi];
+                if row_has_graphics(row) {
                     continue;
                 }
-                if row_has_regional_indicator(row) || cell_has_regional_indicator(cell) {
-                    dirty_flag_rows.insert(y);
+                if incoming_flag_row[yi] || row_has_regional_indicator(row) {
+                    if let Ok(y_u16) = u16::try_from(yi) {
+                        dirty_flag_rows.insert(y_u16);
+                    }
                 }
             }
         }

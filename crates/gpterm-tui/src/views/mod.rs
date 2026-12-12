@@ -22,8 +22,8 @@ use ratatui::widgets::{
 };
 use ratatui_image::{FilterType, Resize, StatefulImage};
 
-use crate::app::{CalendarDrill, Tab, TuiApp};
-use crate::images::{PhotoCrop, render_braille_circuit, render_braille_photo};
+use crate::app::{BrailleRenderKind, CalendarDrill, Tab, TuiApp};
+use crate::images::PhotoCrop;
 use crate::input::{HitAction, NavTarget, TuiCommand};
 
 /// Minimum terminal width required to show the adaptive right-hand detail/visual/weather panel.
@@ -712,22 +712,25 @@ fn render_image_box_with_resize(
     }
 
     if let Some(asset_url) = url
-        && let Some(proto) = app.images.get_mut(asset_url)
+        && app.images.contains_key(asset_url)
     {
-        let fitted = proto.size_for(
-            resize.clone(),
-            ratatui::layout::Size::new(area.width, area.height),
-        );
-        let draw_w = fitted.width.min(area.width);
-        let draw_h = fitted.height.min(area.height);
-        let draw_x = area.x.saturating_add(area.width.saturating_sub(draw_w) / 2);
-        let draw_y = area
-            .y
-            .saturating_add(area.height.saturating_sub(draw_h) / 2);
-        let draw_rect = Rect::new(draw_x, draw_y, draw_w, draw_h);
-        let widget = StatefulImage::default().resize(resize);
-        frame.render_stateful_widget(widget, draw_rect, proto);
-        return;
+        app.touch_cached_image(asset_url);
+        if let Some(proto) = app.images.get_mut(asset_url) {
+            let fitted = proto.size_for(
+                resize.clone(),
+                ratatui::layout::Size::new(area.width, area.height),
+            );
+            let draw_w = fitted.width.min(area.width);
+            let draw_h = fitted.height.min(area.height);
+            let draw_x = area.x.saturating_add(area.width.saturating_sub(draw_w) / 2);
+            let draw_y = area
+                .y
+                .saturating_add(area.height.saturating_sub(draw_h) / 2);
+            let draw_rect = Rect::new(draw_x, draw_y, draw_w, draw_h);
+            let widget = StatefulImage::default().resize(resize);
+            frame.render_stateful_widget(widget, draw_rect, proto);
+            return;
+        }
     }
 
     let caption = if url.is_some() {
@@ -804,9 +807,9 @@ pub fn render_photo_box(
     if app.show_images
         && app.use_braille_circuits
         && let Some(asset_url) = url
-        && let Some(raw_img) = app.raw_images.get(asset_url)
+        && let Some(lines) =
+            app.render_cached_braille(asset_url, img_area, BrailleRenderKind::Photo(crop))
     {
-        let lines = render_braille_photo(raw_img, img_area, app.theme, crop);
         frame.render_widget(Paragraph::new(lines).style(app.theme.base()), img_area);
     } else {
         render_image_box_with_resize(
@@ -884,9 +887,9 @@ pub(crate) fn render_zoomed_photo_box(
     if app.show_images
         && app.use_braille_circuits
         && let Some(asset_url) = url
-        && let Some(raw_img) = app.raw_images.get(asset_url)
+        && let Some(lines) =
+            app.render_cached_braille(asset_url, area, BrailleRenderKind::Photo(PhotoCrop::Full))
     {
-        let lines = render_braille_photo(raw_img, area, app.theme, PhotoCrop::Full);
         frame.render_widget(Paragraph::new(lines).style(app.theme.base()), area);
         return;
     }
@@ -939,9 +942,8 @@ fn render_circuit_image_box_inner(
     if app.show_images
         && app.use_braille_circuits
         && let Some(asset_url) = url
-        && let Some(raw_img) = app.raw_images.get(asset_url)
+        && let Some(lines) = app.render_cached_braille(asset_url, area, BrailleRenderKind::Circuit)
     {
-        let lines = render_braille_circuit(raw_img, area, app.theme);
         frame.render_widget(Paragraph::new(lines).style(app.theme.base()), area);
         return;
     }

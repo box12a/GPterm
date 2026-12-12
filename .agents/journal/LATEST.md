@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#046] Lot 3 pre-v0.1.0 fixes: category reconciliation, bounded LRU image & Braille caches, O(N) `FlagSafeBackend`, Live `↗` links, and MotoE Teams support
+
+- **Timestamp (UTC)**: 2026-12-12T17:58:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-memory-rendering`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#046`
+
+### Summary
+Resolved Lot 3 pre-v0.1.0 findings (P1-2, P1-3, P1-7, P2-4, P2-5): automatic category reconciliation on season step (`2026 Moto2™ -> 2027 MotoGP™`), bounded 24-entry LRU RAM image cache with single-mode storage + zero-copy `as_rgb8()` + 8-entry Braille frame cache, linear $O(N)$ `FlagSafeBackend::draw`, Live `↗` links passing `event_short_name` + `season_year`, and dynamic Broadcast category resolution for `MotoE™` in `Teams`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/service.rs`, `crates/gpterm-core/tests/core_tests.rs`
+- `[MOD]` `crates/gpterm-tui/src/{app.rs,images.rs,lib.rs,terminal.rs,views/live.rs,views/mod.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (97 passed, 1 ignored), `cargo doc` -> PASS
+
+### Known Issues & Follow-ups
+- Proceed to Lot 4 (`fix/cross-platform-portability`: P2-1, P2-2, P2-3, P2-7 + `docs/release-checklist.md` + Milestone 4 `LiveEngine` architecture plan).
+
+---
+
 ## [2026-12#045] Lot 2 pre-v0.1.0 fixes: atomic disk cache writes, lightweight live enrichment, one-shot Refresh, task cancellation, and body-drop HTTP retries
 
 - **Timestamp (UTC)**: 2026-12-12T17:50:00Z
@@ -212,26 +235,3 @@ Increased `SVG_MAX_EDGE_PX` to `1280`, switched `render_image_box` and `compute_
 
 ### Known Issues & Follow-ups
 - None.
-
----
-
-## [2026-12#036] Rewrite `README.md` showcase with screenshot slots & Quick Start, sync architecture/product/CLI docs, and update `Cargo.toml` repo & TUI docstrings
-
-- **Timestamp (UTC)**: 2026-12-12T13:45:19Z
-- **Agent**: `Antigravity`
-- **Branch**: `docs/readme-showcase-and-sync-docs`
-- **Scope**: `docs`
-- **Commit**: Linked via `Journal-Ref: 2026-12#036`
-
-### Summary
-Revamped `README.md` with a centered badge header, screenshot gallery slots (`docs/screenshots/README.md`), structured **Features** (implemented today), **Quick Start**, and **Roadmap**; updated `Cargo.toml` repository URL to `https://github.com/box12a/GPterm`; and synchronized `.agents/context/{architecture.md,product-spec.md}`, `docs/cli-reference.md`, and `gpterm-tui` module docstrings (`terminal.rs`, `lib.rs`) with the current codebase.
-
-### Files Changed
-- `[NEW]` `docs/screenshots/README.md`
-- `[MOD]` `README.md`, `Cargo.toml`, `docs/cli-reference.md`, `.agents/context/{architecture.md,product-spec.md}`, `crates/gpterm-tui/src/{lib.rs,terminal.rs}`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- Add user screenshots to `docs/screenshots/` and uncomment image blocks in `README.md`.

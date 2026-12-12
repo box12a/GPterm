@@ -1486,3 +1486,20 @@ async fn service_with_policy_allows_one_shot_force_refresh_without_mutating_base
     let _ = normal_service.seasons().await.expect("still normal");
     assert_eq!(client.seasons_calls.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn teams_handles_motoe_category_without_category_not_found_error() {
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let service = MotoGpService::new(FakeMotoGpClient::default(), cache, CachePolicy::Normal);
+
+    // MotoE™ (legacy_id: 19) is present in results_categories_2025.json and not in hardcoded 1/2/3 map.
+    // Querying Teams for MotoE™ must succeed cleanly instead of returning CategoryNotFound.
+    let (year, cat_name, teams) = service
+        .teams(Some(SeasonYear::new(2025)), Some("MotoE™"))
+        .await
+        .expect("MotoE teams must not fail with CategoryNotFound");
+    assert_eq!(year, SeasonYear::new(2025));
+    assert_eq!(cat_name, "MotoE™");
+    let _ = teams;
+}

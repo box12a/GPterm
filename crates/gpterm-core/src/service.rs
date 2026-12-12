@@ -969,18 +969,18 @@ impl<C: MotoGpClient> MotoGpService<C> {
 
         let target_cats: Vec<(String, CategoryUuid)> = if let Some(q) = category_query {
             let cat = self.resolve_category(&season, Some(q)).await?;
-            default_broadcast_category_uuid(cat.legacy_id)
+            self.resolve_broadcast_category_uuid(&season, &cat)
+                .await
                 .map(|uuid| vec![(cat.name, uuid)])
                 .unwrap_or_default()
         } else {
-            self.categories(&season)
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|cat| {
-                    default_broadcast_category_uuid(cat.legacy_id).map(|uuid| (cat.name, uuid))
-                })
-                .collect()
+            let mut resolved = Vec::new();
+            for cat in self.categories(&season).await.unwrap_or_default() {
+                if let Some(uuid) = self.resolve_broadcast_category_uuid(&season, &cat).await {
+                    resolved.push((cat.name, uuid));
+                }
+            }
+            resolved
         };
 
         let mut profiles = Vec::new();
@@ -1185,6 +1185,38 @@ impl<C: MotoGpClient> MotoGpService<C> {
         Ok(results)
     }
 
+    async fn resolve_broadcast_category_uuid(
+        &self,
+        season: &Season,
+        category: &Category,
+    ) -> Option<CategoryUuid> {
+        if let Some(known) = default_broadcast_category_uuid(category.legacy_id) {
+            return Some(known);
+        }
+        let key = format!("broadcast:events:{}", season.year);
+        let ttl = season_ttl(season);
+        let events = self
+            .cached_fetch::<Vec<BroadcastEventDto>, _, _>(&key, ttl, || {
+                self.client.broadcast_events(season.year)
+            })
+            .await
+            .ok()?;
+        let target_name = normalize_category_slug(&category.name);
+        events
+            .iter()
+            .flat_map(|e| e.categories.iter())
+            .find_map(|c| {
+                let id = c.id.as_ref()?;
+                let id_match = category.legacy_id.is_some()
+                    && (c.timing_id == category.legacy_id || c.legacy_id == category.legacy_id);
+                let name_match = c
+                    .name
+                    .as_deref()
+                    .is_some_and(|n| normalize_category_slug(n) == target_name);
+                (id_match || name_match).then(|| id.clone())
+            })
+    }
+
     async fn lookup_broadcast_team_name_by_legacy_id(
         &self,
         season_year: SeasonYear,
@@ -1193,7 +1225,9 @@ impl<C: MotoGpClient> MotoGpService<C> {
     ) -> Option<String> {
         let season = self.resolve_season(Some(season_year)).await.ok()?;
         let category = self.resolve_category(&season, category_query).await.ok()?;
-        let broadcast_cat_id = default_broadcast_category_uuid(category.legacy_id)?;
+        let broadcast_cat_id = self
+            .resolve_broadcast_category_uuid(&season, &category)
+            .await?;
         let key = format!("broadcast:teams:{}:{}", broadcast_cat_id, season.year);
         let ttl = season_ttl(&season);
         let dtos = self
@@ -1215,16 +1249,25 @@ impl<C: MotoGpClient> MotoGpService<C> {
     ) -> CoreResult<(SeasonYear, String, Vec<TeamProfile>)> {
         let season = self.resolve_season(season_year).await?;
         let category = self.resolve_category(&season, category_query).await?;
-        let broadcast_cat_id = default_broadcast_category_uuid(category.legacy_id)
-            .ok_or_else(|| CoreError::CategoryNotFound(category.name.clone()))?;
+        let Some(broadcast_cat_id) = self
+            .resolve_broadcast_category_uuid(&season, &category)
+            .await
+        else {
+            return Ok((season.year, category.name, Vec::new()));
+        };
 
         let key = format!("broadcast:teams:{}:{}", broadcast_cat_id, season.year);
         let ttl = season_ttl(&season);
-        let dtos = self
+        let dtos = match self
             .cached_fetch(&key, ttl, || {
                 self.client.broadcast_teams(&broadcast_cat_id, season.year)
             })
-            .await?;
+            .await
+        {
+            Ok(dtos) => dtos,
+            Err(CoreError::Api(ApiError::NotFound { .. })) => Vec::new(),
+            Err(err) => return Err(err),
+        };
 
         let teams = dtos
             .into_iter()
@@ -1625,7 +1668,8 @@ impl<C: MotoGpClient> MotoGpService<C> {
         let mut palette = ColorPaletteIndex::default();
         let ttl = season_ttl(season);
 
-        if let Some(broadcast_cat_id) = default_broadcast_category_uuid(category.legacy_id) {
+        if let Some(broadcast_cat_id) = self.resolve_broadcast_category_uuid(season, category).await
+        {
             let key = format!("broadcast:teams:{}:{}", broadcast_cat_id, season.year);
             if let Ok(teams) = self
                 .cached_fetch(&key, ttl, || {

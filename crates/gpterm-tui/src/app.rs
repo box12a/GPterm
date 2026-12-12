@@ -1,7 +1,7 @@
 //! Interactive TUI state container (`TuiApp`), async data/image orchestration,
 //! and Crossterm + Tokio event loop (`run_tui`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -16,6 +16,8 @@ use gpterm_core::{
     CachePolicy, Locale, MotoGpService, RequestTrace, Route, StandingsKind, TextKey,
 };
 use image::DynamicImage;
+use ratatui::layout::Rect;
+use ratatui::text::Line;
 use ratatui::widgets::TableState;
 use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
@@ -25,12 +27,36 @@ use tracing::debug;
 
 use crate::error::TuiResult;
 use crate::images::{
-    decode_image_bytes, detect_image_picker, graphics_protocol_label, open_file_in_system_viewer,
+    PhotoCrop, decode_image_bytes, detect_image_picker, graphics_protocol_label,
+    open_file_in_system_viewer, render_braille_circuit, render_braille_photo,
 };
 use crate::input::{HitAction, HitMap, NavTarget, ScrollTarget, TuiCommand, map_key_event};
 use crate::terminal::{PointerShape, TerminalGuard};
-use crate::theme::TuiTheme;
+use crate::theme::{ColorMode, TuiTheme};
 use crate::views;
+
+/// Maximum number of decoded visual assets retained simultaneously in RAM (LRU-evicted).
+pub const MAX_RAM_IMAGES: usize = 24;
+
+/// Maximum number of rendered Braille line buffers cached across frames to avoid
+/// recomputing ~12 MiB turn-badge masks and RGB conversions on every countdown tick / hover.
+const MAX_BRAILLE_CACHE: usize = 8;
+
+/// Distinguishes Braille circuit maps from Braille portrait/team photo renders in the frame cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BrailleRenderKind {
+    Circuit,
+    Photo(PhotoCrop),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BrailleCacheKey {
+    url: String,
+    width: u16,
+    height: u16,
+    color_mode: ColorMode,
+    kind: BrailleRenderKind,
+}
 
 /// Top-level navigation tabs in `gpterm-tui`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -319,10 +345,14 @@ pub struct TuiApp {
     pub last_error: Option<String>,
     /// Temporary non-error informational notice shown above the footer (auto-clears after ~4s).
     pub info_banner: Option<(String, Instant)>,
-    /// Decoded & protocol-wrapped terminal images keyed by asset URL.
+    /// Decoded & protocol-wrapped terminal images keyed by asset URL (native HD mode only).
     pub images: HashMap<String, StatefulProtocol>,
-    /// Decoded normalized RGB images cached for 2×4 Braille circuit rendering and zoom popup.
+    /// Decoded normalized RGB images cached for 2×4 Braille rendering and zoom popup (Braille mode only).
     pub raw_images: HashMap<String, DynamicImage>,
+    /// Least-recently-used ordering of cached image URLs (capped at [`MAX_RAM_IMAGES`]).
+    image_lru: VecDeque<String>,
+    /// Bounded cache of rendered Braille `Vec<Line<'static>>` buffers keyed by URL, rect, color mode, and variant.
+    braille_cache: VecDeque<(BrailleCacheKey, Vec<Line<'static>>)>,
     /// Asset URLs currently being downloaded/decoded in the background.
     pending_images: HashSet<String>,
     /// Asset URLs that failed to download/decode (avoid tight retry loops).
@@ -417,6 +447,8 @@ impl TuiApp {
             info_banner: None,
             images: HashMap::new(),
             raw_images: HashMap::new(),
+            image_lru: VecDeque::new(),
+            braille_cache: VecDeque::new(),
             pending_images: HashSet::new(),
             failed_images: HashSet::new(),
             details_scroll: 0,
@@ -905,6 +937,146 @@ impl TuiApp {
             self.needs_redraw = true;
         }
         needs_fetch
+    }
+
+    /// Returns `true` when `url` is already decoded in RAM for the active rendering mode
+    /// (`raw_images` in Braille mode, `images` in native HD pixel mode).
+    #[must_use]
+    pub fn has_cached_image(&self, url: &str) -> bool {
+        if self.use_braille_circuits {
+            self.raw_images.contains_key(url)
+        } else {
+            self.images.contains_key(url)
+        }
+    }
+
+    /// Marks `url` as most-recently-used in the bounded RAM image LRU queue.
+    pub fn touch_cached_image(&mut self, url: &str) {
+        if let Some(pos) = self.image_lru.iter().position(|u| u == url)
+            && let Some(entry) = self.image_lru.remove(pos)
+        {
+            self.image_lru.push_back(entry);
+        }
+    }
+
+    /// Inserts a decoded image into the bounded RAM cache (`<= MAX_RAM_IMAGES`), storing only
+    /// `raw_images` in Braille mode or only `images` (`StatefulProtocol`) in native HD pixel mode
+    /// to eliminate duplicate uncompressed framebuffers and unbounded memory growth.
+    pub fn cache_decoded_image(
+        &mut self,
+        url: String,
+        dyn_img: DynamicImage,
+        picker: Option<&Picker>,
+    ) {
+        if self.use_braille_circuits {
+            self.images.remove(&url);
+            self.raw_images.insert(url.clone(), dyn_img);
+        } else if let Some(p) = picker {
+            self.raw_images.remove(&url);
+            let proto = p.new_resize_protocol(dyn_img);
+            self.images.insert(url.clone(), proto);
+        } else {
+            self.raw_images.insert(url.clone(), dyn_img);
+        }
+
+        if let Some(pos) = self.image_lru.iter().position(|u| u == &url) {
+            self.image_lru.remove(pos);
+        }
+        self.image_lru.push_back(url);
+
+        while self.image_lru.len() > MAX_RAM_IMAGES {
+            if let Some(evicted) = self.image_lru.pop_front() {
+                self.raw_images.remove(&evicted);
+                self.images.remove(&evicted);
+                self.braille_cache.retain(|(k, _)| k.url != evicted);
+            }
+        }
+    }
+
+    /// Returns cached 2×4 Braille rendered lines for `(url, area, theme.mode(), kind)`, computing
+    /// and memoizing them only on cache miss (avoiding ~12 MiB/frame allocations on countdown ticks).
+    pub(crate) fn render_cached_braille(
+        &mut self,
+        url: &str,
+        area: Rect,
+        kind: BrailleRenderKind,
+    ) -> Option<Vec<Line<'static>>> {
+        let key = BrailleCacheKey {
+            url: url.to_owned(),
+            width: area.width,
+            height: area.height,
+            color_mode: self.theme.mode(),
+            kind,
+        };
+        if let Some(pos) = self.braille_cache.iter().position(|(k, _)| *k == key)
+            && let Some(entry) = self.braille_cache.remove(pos)
+        {
+            let lines = entry.1.clone();
+            self.braille_cache.push_back(entry);
+            self.touch_cached_image(url);
+            return Some(lines);
+        }
+
+        let lines = {
+            let raw_img = self.raw_images.get(url)?;
+            match kind {
+                BrailleRenderKind::Circuit => render_braille_circuit(raw_img, area, self.theme),
+                BrailleRenderKind::Photo(crop) => {
+                    render_braille_photo(raw_img, area, self.theme, crop)
+                }
+            }
+        };
+        self.touch_cached_image(url);
+        self.braille_cache.push_back((key, lines.clone()));
+        while self.braille_cache.len() > MAX_BRAILLE_CACHE {
+            self.braille_cache.pop_front();
+        }
+        Some(lines)
+    }
+
+    /// Returns the number of memoized Braille frame renders currently in RAM (used in tests).
+    #[must_use]
+    pub fn braille_cache_len(&self) -> usize {
+        self.braille_cache.len()
+    }
+
+    /// Reconciles [`Self::selected_category`] against [`Self::categories`] when stepping into a
+    /// season that lacks the previously selected class (e.g., `2026 Moto2™ -> 2027 [MotoGP™]` or
+    /// `2025 MotoE™ -> 2026`). Returns `true` if `selected_category` was updated.
+    pub fn reconcile_selected_category(&mut self) -> bool {
+        if self.categories.is_empty() {
+            return false;
+        }
+        let current_norm = normalize_cat(&self.selected_category);
+        if self
+            .categories
+            .iter()
+            .any(|c| normalize_cat(&c.name) == current_norm)
+        {
+            return false;
+        }
+        let fallback = self
+            .categories
+            .iter()
+            .find(|c| c.legacy_id == Some(3))
+            .or_else(|| self.categories.first())
+            .map(|c| c.name.clone());
+        if let Some(next_cat) = fallback {
+            self.selected_category = next_cat;
+            if self.active_tab == Tab::Standings {
+                self.standings = None;
+                self.standings_table.select(None);
+            }
+            self.mark_dirty();
+            return true;
+        }
+        false
+    }
+
+    fn active_tab_uses_category(&self) -> bool {
+        matches!(self.active_tab, Tab::Standings | Tab::Riders | Tab::Teams)
+            || (self.active_tab == Tab::Calendar
+                && !matches!(self.calendar_drill, CalendarDrill::List))
     }
 
     /// Returns and clears the one-shot force-refresh flag set by [`TuiCommand::Refresh`].
@@ -1611,6 +1783,16 @@ impl TuiApp {
             self.categories.iter().map(|c| c.name.clone()).collect()
         };
         if candidates.len() <= 1 {
+            if let Some(only) = candidates.first()
+                && normalize_cat(only) != normalize_cat(&self.selected_category)
+            {
+                self.selected_category.clone_from(only);
+                if self.active_tab == Tab::Standings {
+                    self.standings = None;
+                    self.standings_table.select(None);
+                }
+                return true;
+            }
             let only_cat = candidates
                 .first()
                 .map_or("MotoGP", String::as_str)
@@ -1757,6 +1939,7 @@ where
             &tx,
             &mut rx,
             picker.as_ref(),
+            &mut active_fetch_handle,
             &mut loaded_categories_season,
             &mut last_live_second,
         );
@@ -1793,32 +1976,29 @@ where
             if app.should_quit {
                 break;
             }
-            // Brief coalesce window (12ms) so instant local disk-cache hits resolve in a single
-            // smooth incremental frame without flashing an intermediate "Loading..." state.
-            if triggered_fetch
-                && let Ok(Some(msg)) =
-                    tokio::time::timeout(Duration::from_millis(12), rx.recv()).await
-            {
-                handle_bg_message(
+            if triggered_fetch {
+                coalesce_bg_response(
                     &mut app,
-                    msg,
+                    &service,
+                    &tx,
+                    &mut rx,
                     picker.as_ref(),
+                    &mut active_fetch_handle,
                     &mut loaded_categories_season,
-                );
+                )
+                .await;
             }
         }
 
-        if app.active_tab == Tab::Live
-            && app.is_live_polling_active()
-            && !app.is_loading
-            && last_live_poll.elapsed() >= poll_interval
-        {
-            last_live_poll = Instant::now();
-            replace_active_fetch(
-                &mut active_fetch_handle,
-                trigger_active_fetch(&mut app, &service, &tx, &mut loaded_categories_season),
-            );
-        }
+        maybe_trigger_live_poll(
+            &mut app,
+            &service,
+            &tx,
+            poll_interval,
+            &mut last_live_poll,
+            &mut active_fetch_handle,
+            &mut loaded_categories_season,
+        );
     }
 
     if let Some(handle) = active_fetch_handle.take() {
@@ -1828,12 +2008,61 @@ where
     Ok(())
 }
 
+/// Brief coalesce window (12ms) so instant local disk-cache hits resolve in a single
+/// smooth incremental frame without flashing an intermediate "Loading..." state.
+async fn coalesce_bg_response<C>(
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+    rx: &mut mpsc::UnboundedReceiver<BgMessage>,
+    picker: Option<&Picker>,
+    active_fetch_handle: &mut Option<JoinHandle<()>>,
+    loaded_categories_season: &mut Option<SeasonYear>,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    if let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(12), rx.recv()).await
+        && handle_bg_message(app, msg, picker, loaded_categories_season)
+    {
+        replace_active_fetch(
+            active_fetch_handle,
+            trigger_active_fetch(app, service, tx, loaded_categories_season),
+        );
+    }
+}
+
+fn maybe_trigger_live_poll<C>(
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+    poll_interval: Duration,
+    last_live_poll: &mut Instant,
+    active_fetch_handle: &mut Option<JoinHandle<()>>,
+    loaded_categories_season: &mut Option<SeasonYear>,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    if app.active_tab == Tab::Live
+        && app.is_live_polling_active()
+        && !app.is_loading
+        && last_live_poll.elapsed() >= poll_interval
+    {
+        *last_live_poll = Instant::now();
+        replace_active_fetch(
+            active_fetch_handle,
+            trigger_active_fetch(app, service, tx, loaded_categories_season),
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn sync_frame_state<C>(
     app: &mut TuiApp,
     service: &MotoGpService<C>,
     tx: &mpsc::UnboundedSender<BgMessage>,
     rx: &mut mpsc::UnboundedReceiver<BgMessage>,
     picker: Option<&Picker>,
+    active_fetch_handle: &mut Option<JoinHandle<()>>,
     loaded_categories_season: &mut Option<SeasonYear>,
     last_live_second: &mut i64,
 ) where
@@ -1853,8 +2082,17 @@ fn sync_frame_state<C>(
 
     // Drain all ready background messages BEFORE drawing so completed fetches/images
     // appear immediately on the current frame.
+    let mut needs_refetch = false;
     while let Ok(msg) = rx.try_recv() {
-        handle_bg_message(app, msg, picker, loaded_categories_season);
+        if handle_bg_message(app, msg, picker, loaded_categories_season) {
+            needs_refetch = true;
+        }
+    }
+    if needs_refetch {
+        replace_active_fetch(
+            active_fetch_handle,
+            trigger_active_fetch(app, service, tx, loaded_categories_season),
+        );
     }
 
     if app.dev_mode {
@@ -2178,7 +2416,7 @@ fn maybe_spawn_image_fetch<C>(
     let Some(url) = app.current_image_url().map(str::to_owned) else {
         return;
     };
-    if app.images.contains_key(&url)
+    if app.has_cached_image(&url)
         || app.pending_images.contains(&url)
         || app.failed_images.contains(&url)
     {
@@ -2307,13 +2545,16 @@ fn handle_bg_message(
     msg: BgMessage,
     picker: Option<&Picker>,
     loaded_categories_season: &mut Option<SeasonYear>,
-) {
+) -> bool {
     match msg {
         BgMessage::Metadata {
             seasons,
             season_year,
             categories,
-        } => apply_metadata(app, seasons, season_year, categories),
+        } => {
+            apply_metadata(app, seasons, season_year, categories);
+            return app.reconcile_selected_category() && app.active_tab_uses_category();
+        }
         BgMessage::Categories {
             season_year,
             categories,
@@ -2322,6 +2563,7 @@ fn handle_bg_message(
             if active_year == Some(season_year) && !categories.is_empty() {
                 app.categories = categories;
                 app.mark_dirty();
+                return app.reconcile_selected_category() && app.active_tab_uses_category();
             }
         }
         BgMessage::CategoriesFailed { season_year } => {
@@ -2537,6 +2779,7 @@ fn handle_bg_message(
             }
         }
     }
+    false
 }
 
 fn team_history_key(team_name: &str, category: &str, season: SeasonYear) -> (String, String, u16) {
@@ -2679,11 +2922,7 @@ fn apply_decoded_image(
     app.pending_images.remove(&url);
     match result {
         Ok(dyn_img) => {
-            app.raw_images.insert(url.clone(), dyn_img.clone());
-            if let Some(p) = picker {
-                let proto = p.new_resize_protocol(dyn_img);
-                app.images.insert(url, proto);
-            }
+            app.cache_decoded_image(url, dyn_img, picker);
             app.mark_dirty();
         }
         Err(err) => {

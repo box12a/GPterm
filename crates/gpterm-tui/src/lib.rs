@@ -17,8 +17,8 @@ pub mod theme;
 pub mod views;
 
 pub use app::{
-    CalendarDrill, MouseOutcome, NavSnapshot, PendingSelect, StandingsData, Tab, TuiApp,
-    TuiOptions, ZoomTarget, names_match_fuzzy, run_tui,
+    CalendarDrill, MAX_RAM_IMAGES, MouseOutcome, NavSnapshot, PendingSelect, StandingsData, Tab,
+    TuiApp, TuiOptions, ZoomTarget, names_match_fuzzy, run_tui,
 };
 pub use error::{TuiError, TuiResult};
 pub use images::{
