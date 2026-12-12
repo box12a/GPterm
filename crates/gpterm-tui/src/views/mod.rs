@@ -663,8 +663,20 @@ pub fn render_image_box(
     if let Some(asset_url) = url
         && let Some(proto) = app.images.get_mut(asset_url)
     {
-        let widget = StatefulImage::default().resize(Resize::Fit(None));
-        frame.render_stateful_widget(widget, area, proto);
+        let resize = Resize::Scale(None);
+        let fitted = proto.size_for(
+            resize.clone(),
+            ratatui::layout::Size::new(area.width, area.height),
+        );
+        let draw_w = fitted.width.min(area.width);
+        let draw_h = fitted.height.min(area.height);
+        let draw_x = area.x.saturating_add(area.width.saturating_sub(draw_w) / 2);
+        let draw_y = area
+            .y
+            .saturating_add(area.height.saturating_sub(draw_h) / 2);
+        let draw_rect = Rect::new(draw_x, draw_y, draw_w, draw_h);
+        let widget = StatefulImage::default().resize(resize);
+        frame.render_stateful_widget(widget, draw_rect, proto);
         return;
     }
 
@@ -845,7 +857,7 @@ pub fn compute_circuit_box_height(
         && let Some(proto) = app.images.get(asset_url)
     {
         let fitted = proto.size_for(
-            Resize::Fit(None),
+            Resize::Scale(None),
             ratatui::layout::Size::new(width, max_height),
         );
         return fitted.height.clamp(3, max_height);

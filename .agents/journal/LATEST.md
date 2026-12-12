@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#037] Scale and center HD zoomed circuit maps and photos (`Resize::Scale`, 1280px SVG rasterization, `96% × 94%` zoom popup)
+
+- **Timestamp (UTC)**: 2026-12-12T14:16:46Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-zoom-scale-and-hd-svg`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#037`
+
+### Summary
+Increased `SVG_MAX_EDGE_PX` to `1280`, switched `render_image_box` and `compute_circuit_box_height` from `Resize::Fit(None)` to centered `Resize::Scale(None)` so HD circuit maps and photos fill large terminal viewports proportionally without clipping, and expanded the `z` zoom popup to `96% × 94%`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/images.rs`, `crates/gpterm-tui/src/views/{circuit_zoom.rs,mod.rs}`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#036] Rewrite `README.md` showcase with screenshot slots & Quick Start, sync architecture/product/CLI docs, and update `Cargo.toml` repo & TUI docstrings
 
 - **Timestamp (UTC)**: 2026-12-12T13:45:19Z
@@ -204,28 +226,6 @@ Removed legacy full-screen `\x1b[2J` clears across tabs, sub-tabs, seasons, cate
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (67 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#027] Keep dual-color 2×4 Braille rider/team photos alongside `o` OS HD viewer, enforce default local Git author identity, and transfer commit history to `box12a`
-
-- **Timestamp (UTC)**: 2026-12-11T19:24:12Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-keep-braille-photos-with-os-viewer`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#027`
-
-### Summary
-Restored inline dual-color 2×4 Braille rider/team photos and `z` fullscreen zoom on text-only terminals alongside the `o` OS HD viewer, Developer Mode graphics protocol display, `FlagSafeBackend` HD guard, and `--no-images` clean profile cards; documented using the default local Git identity (no `-c user.*` overrides) in `.agents/rules/commits-and-git.md` and rewrote `main` + `develop` commit author/committer history to `box12a`.
-
-### Files Changed
-- `[MOD]` `.agents/rules/commits-and-git.md`, `crates/gpterm-tui/src/app.rs`, `crates/gpterm-tui/src/views/{circuit_zoom,help,mod,riders,teams}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (66 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

@@ -16,8 +16,8 @@ use resvg::usvg;
 use crate::error::{TuiError, TuiResult};
 use crate::theme::TuiTheme;
 
-/// Target maximum pixel dimension when rasterizing SVG assets for terminal panels.
-const SVG_MAX_EDGE_PX: u32 = 640;
+/// Target maximum pixel dimension when rasterizing SVG assets for terminal panels and HD zoom.
+const SVG_MAX_EDGE_PX: u32 = 1280;
 
 /// Dark neutral matte used behind transparent light/colored artwork (e.g., white silhouettes).
 const DARK_MATTE: [u8; 3] = [24, 26, 32];
