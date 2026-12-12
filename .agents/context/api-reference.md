@@ -75,11 +75,17 @@
 
 ## 4. Discovery Log (Verified Quirks & Cross-API Bridges)
 
-1. **Distinct Category UUIDs Across Results vs. Broadcast APIs (2026-12-01)**:
-   - Results API MotoGP UUID: `e8c110ad-64aa-4e8e-8a86-f2f152f6a942` (`name: "MotoGP™"`, `legacy_id: 3`).
-   - Broadcast API `/teams` MotoGP UUID: `737ab122-76e1-4081-bedb-334caaa18c70` (`name: "MotoGP"`, `legacy_id: 3`).
-   - Broadcast `/events` MotoGP category UUID: `93888447-8746-4161-882c-e08a1d48447e` (`acronym: "MGP"`, `timing_id: 3`).
-   - **Rule**: Always bridge categories across APIs using numeric `legacy_id` / `timing_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3), never assume UUID equality!
+1. **Distinct Category UUIDs Across Results vs. Broadcast `/teams` vs. Broadcast `/events` (2026-12-01, expanded 2026-12-12)**:
+   - Results API (`/results/categories`), Broadcast `/teams` (`categoryUuid`), and Broadcast `/events` (`categories[].id`) each use **separate UUID namespaces** — passing a Broadcast `/events` category UUID (e.g., Moto3 `7b0adf61-0a93-4e3d-a7ef-1fee93c2591f`) to `GET /teams` returns `HTTP 404`!
+   - Verified Broadcast `/teams` category UUIDs (all confirmed `HTTP 200` live):
+     - **MotoGP™** (`legacy_id: 3`): `737ab122-76e1-4081-bedb-334caaa18c70`
+     - **Moto2™** (`legacy_id: 2`): `ea854a67-73a4-4a28-ac77-d67b3b2a530a`
+     - **Moto3™** (`legacy_id: 1`): `1ab203aa-e292-4842-8bed-971911357af1`
+     - **MotoE™** (`legacy_id: 19`): `cf196668-f900-4116-af79-810b91828a37`
+     - **500cc** (Results `legacy_id: 3`, Broadcast career `legacy_id: -1`!): `5a2a0bae-2060-475e-867d-3b6a34dbe370`
+     - **250cc** (`legacy_id: 5`): `f4c00279-2ae2-42fa-8bce-01c5eaedf392`
+     - **125cc** (`legacy_id: 10`): `578be24b-3cd6-498f-9ed8-f0817be88467`
+   - **Rule**: Never pass Broadcast `/events` category UUIDs into `GET /teams`; match `"500cc"` by name before `legacy_id: 3`, and deserialize category `legacy_id`/`timing_id` with `deserialize_opt_u32_lossy` to handle `-1` sentinels cleanly.
 2. **Cross-API Event & Rider UUID Bridges (2026-12-01)**:
    - Results Event `toad_api_uuid` -> Broadcast `GET /events/{toad_api_uuid}`.
    - Results Rider `riders_api_uuid` (also duplicated as `riders_id`) -> Broadcast `GET /riders/{riders_api_uuid}`.

@@ -1,8 +1,8 @@
 //! Comprehensive offline unit and integration tests for `gpterm-core`.
 
 use std::future::{Future, ready};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpterm_api::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto};
@@ -39,6 +39,8 @@ struct FakeMotoGpClient {
     teams_calls: Arc<AtomicUsize>,
     live_calls: Arc<AtomicUsize>,
     sessions_calls: Arc<AtomicUsize>,
+    teams_category_uuids: Arc<Mutex<Vec<String>>>,
+    custom_categories: Option<Vec<ResultsCategoryDto>>,
     use_2027_sessions: bool,
 }
 
@@ -55,6 +57,9 @@ impl MotoGpClient for FakeMotoGpClient {
         &self,
         _season_uuid: &SeasonUuid,
     ) -> impl Future<Output = ApiResult<Vec<ResultsCategoryDto>>> + Send {
+        if let Some(custom) = self.custom_categories.clone() {
+            return ready(Ok(custom));
+        }
         ready(parse_fixture(
             "categories",
             include_str!("../../gpterm-api/tests/fixtures/results_categories_2025.json"),
@@ -214,10 +219,13 @@ impl MotoGpClient for FakeMotoGpClient {
 
     fn broadcast_teams(
         &self,
-        _category_uuid: &CategoryUuid,
+        category_uuid: &CategoryUuid,
         _season_year: SeasonYear,
     ) -> impl Future<Output = ApiResult<Vec<BroadcastTeamDto>>> + Send {
         self.teams_calls.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut guard) = self.teams_category_uuids.lock() {
+            guard.push(category_uuid.as_str().to_owned());
+        }
         ready(parse_fixture(
             "broadcast_teams",
             include_str!("../../gpterm-api/tests/fixtures/broadcast_teams_motogp_2025.json"),
@@ -1495,13 +1503,117 @@ async fn teams_handles_motoe_category_without_category_not_found_error() {
     let cache = DiskCache::with_root(temp.path().join("cache"));
     let service = MotoGpService::new(FakeMotoGpClient::default(), cache, CachePolicy::Normal);
 
-    // MotoE™ (legacy_id: 19) is present in results_categories_2025.json and not in hardcoded 1/2/3 map.
-    // Querying Teams for MotoE™ must succeed cleanly instead of returning CategoryNotFound.
+    // MotoE™ (legacy_id: 19) resolves directly to its verified Broadcast `/teams` UUID.
     let (year, cat_name, teams) = service
         .teams(Some(SeasonYear::new(2025)), Some("MotoE™"))
         .await
         .expect("MotoE teams must not fail with CategoryNotFound");
     assert_eq!(year, SeasonYear::new(2025));
     assert_eq!(cat_name, "MotoE™");
-    let _ = teams;
+    assert!(!teams.is_empty());
+}
+
+#[tokio::test]
+async fn riders_and_teams_query_verified_broadcast_uuids_for_all_modern_classes() {
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let client = FakeMotoGpClient::default();
+    let service = MotoGpService::new(client.clone(), cache, CachePolicy::Normal);
+
+    let (_, moto3_riders) = service
+        .riders(Some(SeasonYear::new(2025)), Some("Moto3™"))
+        .await
+        .expect("Moto3 riders must succeed");
+    assert!(!moto3_riders.is_empty());
+    let _ = service
+        .teams(Some(SeasonYear::new(2025)), Some("Moto3™"))
+        .await
+        .expect("Moto3 teams must succeed");
+    let _ = service
+        .riders(Some(SeasonYear::new(2025)), Some("MotoE™"))
+        .await
+        .expect("MotoE riders must succeed");
+    let _ = service
+        .teams(Some(SeasonYear::new(2025)), Some("Moto2™"))
+        .await
+        .expect("Moto2 teams must succeed");
+    let _ = service
+        .teams(Some(SeasonYear::new(2025)), Some("MotoGP™"))
+        .await
+        .expect("MotoGP teams must succeed");
+
+    let queried = client.teams_category_uuids.lock().expect("lock").clone();
+    assert_eq!(
+        queried,
+        vec![
+            "1ab203aa-e292-4842-8bed-971911357af1".to_owned(), // Moto3
+            "cf196668-f900-4116-af79-810b91828a37".to_owned(), // MotoE
+            "ea854a67-73a4-4a28-ac77-d67b3b2a530a".to_owned(), // Moto2
+            "737ab122-76e1-4081-bedb-334caaa18c70".to_owned(), // MotoGP
+        ]
+    );
+    // Moto3 teams call reuses the exact cached Moto3 `/teams` response from `riders()`
+    assert_eq!(client.teams_calls.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn historical_classes_resolve_distinct_broadcast_uuids_and_skip_unsupported_classes() {
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let client = FakeMotoGpClient {
+        custom_categories: Some(vec![
+            ResultsCategoryDto {
+                id: CategoryUuid::new("e8c110ad-64aa-4e8e-8a86-f2f152f6a942"),
+                name: "500cc".to_owned(),
+                legacy_id: Some(3), // Live Results API shares legacy_id 3 with MotoGP
+            },
+            ResultsCategoryDto {
+                id: CategoryUuid::new("008a50a7-e302-44ba-b468-7e9999324c64"),
+                name: "250cc".to_owned(),
+                legacy_id: Some(5),
+            },
+            ResultsCategoryDto {
+                id: CategoryUuid::new("2391edcb-13be-4389-8627-5a5c3f967e85"),
+                name: "125cc".to_owned(),
+                legacy_id: Some(10),
+            },
+            ResultsCategoryDto {
+                id: CategoryUuid::new("00000000-0000-0000-0000-000000000350"),
+                name: "350cc".to_owned(),
+                legacy_id: Some(99),
+            },
+        ]),
+        ..FakeMotoGpClient::default()
+    };
+    let service = MotoGpService::new(client.clone(), cache, CachePolicy::Normal);
+
+    let _ = service
+        .riders(Some(SeasonYear::new(2012)), Some("500cc"))
+        .await
+        .expect("500cc riders");
+    let _ = service
+        .riders(Some(SeasonYear::new(2012)), Some("250cc"))
+        .await
+        .expect("250cc riders");
+    let _ = service
+        .riders(Some(SeasonYear::new(2012)), Some("125cc"))
+        .await
+        .expect("125cc riders");
+    let (_, vintage_riders) = service
+        .riders(Some(SeasonYear::new(2012)), Some("350cc"))
+        .await
+        .expect("350cc riders returns cleanly without error");
+    assert!(vintage_riders.is_empty());
+    // Must not fall back to current-grid `/riders` on a historical season!
+    assert_eq!(client.riders_calls.load(Ordering::SeqCst), 0);
+
+    let queried = client.teams_category_uuids.lock().expect("lock").clone();
+    assert_eq!(
+        queried,
+        vec![
+            "5a2a0bae-2060-475e-867d-3b6a34dbe370".to_owned(), // 500cc (NOT MotoGP's 737ab122)
+            "f4c00279-2ae2-42fa-8bce-01c5eaedf392".to_owned(), // 250cc
+            "578be24b-3cd6-498f-9ed8-f0817be88467".to_owned(), // 125cc
+        ]
+    );
 }

@@ -5,8 +5,30 @@
 ## Active Issues & Known Gotchas
 
 - **API v1 → v2 Cutover**: `GET /motogp/v1/results/standings` now returns `HTTP 410 Gone`; GPterm uses `GET /motogp/v2/results/world-standings` natively for Riders, Constructors, and Teams (`is_derived: false`, keeping derived aggregation only as a fallback for historical seasons lacking native rows). Full v1+v2 OpenAPI 3.1 docs live in the companion repository [box12a/motogp-api-docs](https://github.com/box12a/motogp-api-docs).
-- **Distinct Category UUIDs Across APIs**: Results API, Broadcast `/teams`, and Broadcast `/events` use different category UUIDs — always bridge them via numeric `legacy_id` / `timing_id` (`3` = MotoGP, `2` = Moto2, `1` = Moto3).
+- **Distinct Category UUIDs Across APIs**: Results API (`/results/categories`), Broadcast `/teams`, and Broadcast `/events` each use separate UUID namespaces (never pass Broadcast `/events` UUIDs into `/teams`!). `500cc` shares Results `legacy_id = 3` with MotoGP and emits `-1` on Broadcast career steps (`broadcast_teams_category_uuid` matches `"500cc"` by name first; category IDs use `deserialize_opt_u32_lossy`).
 - **Host System Skill Directory**: `/skills/system/` is intentionally ignored in `.gitignore` and must not be deleted or modified.
+
+---
+
+## [2026-12#052] Fix Moto3/MotoE/historical Broadcast `/teams` category UUIDs and `-1` `legacy_id` deserialization
+
+- **Timestamp (UTC)**: 2026-12-12T18:53:09Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/core-moto3-broadcast-uuid`
+- **Scope**: `core`
+- **Commit**: Linked via `Journal-Ref: 2026-12#052`
+
+### Summary
+Fixed an `HTTP 404` bug that left Moto3 `Riders` and `Teams` rosters empty across seasons by replacing the wrong Moto3 Broadcast `/teams` UUID (`ac7a8466-...`) with the live-verified UUID (`1ab203aa-e292-4842-8bed-971911357af1`), adding live-verified `/teams` UUIDs for `MotoE™`, `500cc` (name-matched before `legacy_id: 3`), `250cc`, and `125cc`, removing the broken `/events` UUID fallback, restricting the `/riders` fallback to `season.is_current`, and deserializing negative `-1` category `legacy_id` sentinels lossily in `gpterm-api`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-api/src/models/{broadcast.rs,results.rs}`, `crates/gpterm-api/tests/deserialization.rs`, `crates/gpterm-core/src/service.rs`, `crates/gpterm-core/tests/core_tests.rs`, `.agents/context/api-reference.md`
+
+### Verification
+- `cargo fmt`, `cargo clippy -D warnings`, `cargo test` (104 passed, 1 ignored), `cargo doc`, `GPTERM_CORE_CLEAN`, `ZERO_PANIC_MACROS` -> PASS
+
+### Known Issues & Follow-ups
+- None.
 
 ---
 
@@ -213,26 +235,3 @@ Prepared the repository for public GitHub release and pre-release code audit: sp
 
 ### Known Issues & Follow-ups
 - Ready for pre-release code audit before merging `develop` into `main` and tagging `v0.1.0`.
-
----
-
-## [2026-12#042] Add `README.md` hero screenshot (`gpterm.png`) and 2×3 feature screenshot gallery
-
-- **Timestamp (UTC)**: 2026-12-12T15:31:04Z
-- **Agent**: `Antigravity`
-- **Branch**: `docs/readme-screenshots-gallery`
-- **Scope**: `docs`
-- **Commit**: Linked via `Journal-Ref: 2026-12#042`
-
-### Summary
-Integrated all 7 official Rio Terminal screenshots (`gpterm.png` fullscreen hero plus the 2×3 gallery of `live.png`, `standings.png`, `calendar.png`, `calendar-event.png`, `event.png`, and `riders.png`) into `README.md` with exact CLI deep-link captions, and updated `docs/screenshots/README.md` to index all 7 captures.
-
-### Files Changed
-- `[NEW]` `docs/screenshots/{gpterm,live,standings,calendar,calendar-event,event,riders}.png`
-- `[MOD]` `README.md`, `docs/screenshots/README.md`
-
-### Verification
-- Verified all 7 image paths exist under `docs/screenshots/` and match every link in `README.md` and `docs/screenshots/README.md`.
-
-### Known Issues & Follow-ups
-- None.
