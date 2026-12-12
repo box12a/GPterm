@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
@@ -13,7 +14,8 @@ use gpterm_api::models::broadcast::{
 };
 use gpterm_api::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsEventDto, ResultsSessionDto,
-    SessionClassificationResponseDto, WorldStandingKind, WorldStandingsResponseDto,
+    SessionClassificationResponseDto, SessionConditionDto, WorldStandingKind,
+    WorldStandingsResponseDto,
 };
 use gpterm_api::{ApiError, CategoryUuid, ConditionalResponse, MotoGpClient, SeasonYear};
 use serde::Serialize;
@@ -157,6 +159,18 @@ impl ColorPaletteIndex {
     }
 }
 
+/// In-memory TTL (60s) for auxiliary live timing enrichments (track weather & broadcast schedule),
+/// preventing 3-second live polls from repeatedly reading disk JSON or firing uncached 404s.
+const LIVE_ENRICHMENT_TTL: Duration = Duration::from_secs(60);
+
+type LiveWeatherCacheKey = (Option<u16>, String, String, String);
+
+#[derive(Debug, Default)]
+struct LiveEnrichmentCache {
+    weather: Option<(LiveWeatherCacheKey, Instant, Option<TrackWeather>)>,
+    broadcast_events: Option<(u16, Instant, Vec<BroadcastEventDto>)>,
+}
+
 /// Core UI-agnostic MotoGP data service combining [`MotoGpClient`], [`DiskCache`], and [`RequestTracer`].
 #[derive(Debug, Clone)]
 pub struct MotoGpService<C> {
@@ -164,6 +178,7 @@ pub struct MotoGpService<C> {
     cache: DiskCache,
     policy: CachePolicy,
     tracer: RequestTracer,
+    live_enrichment: Arc<Mutex<LiveEnrichmentCache>>,
 }
 
 impl<C: MotoGpClient> MotoGpService<C> {
@@ -174,6 +189,29 @@ impl<C: MotoGpClient> MotoGpService<C> {
             cache,
             policy,
             tracer: RequestTracer::new(),
+            live_enrichment: Arc::new(Mutex::new(LiveEnrichmentCache::default())),
+        }
+    }
+
+    /// Returns the active [`CachePolicy`] configured on this service handle.
+    #[must_use]
+    pub const fn policy(&self) -> CachePolicy {
+        self.policy
+    }
+
+    /// Returns a lightweight cloned handle sharing the same client, disk cache, tracer,
+    /// and in-memory enrichment cache, but applying `policy` for subsequent calls.
+    #[must_use]
+    pub fn with_policy(&self, policy: CachePolicy) -> Self
+    where
+        C: Clone,
+    {
+        Self {
+            client: self.client.clone(),
+            cache: self.cache.clone(),
+            policy,
+            tracer: self.tracer.clone(),
+            live_enrichment: Arc::clone(&self.live_enrichment),
         }
     }
 
@@ -1268,7 +1306,12 @@ impl<C: MotoGpClient> MotoGpService<C> {
         let session_shortname = feed.head.session_shortname.clone().unwrap_or_default();
 
         let weather = self
-            .lookup_live_session_weather(event_shortname.as_deref(), &category, &session_shortname)
+            .lookup_live_session_weather(
+                season_year,
+                event_shortname.as_deref(),
+                &category,
+                &session_shortname,
+            )
             .await;
         let (active_schedule_slot, next_up, circuit_specs) = self
             .lookup_live_schedule_and_specs(event_shortname.as_deref(), &circuit_name, Utc::now())
@@ -1354,6 +1397,7 @@ impl<C: MotoGpClient> MotoGpService<C> {
 
     async fn lookup_live_session_weather(
         &self,
+        season_year: Option<SeasonYear>,
         event_short: Option<&str>,
         category: &str,
         session_short: &str,
@@ -1362,30 +1406,79 @@ impl<C: MotoGpClient> MotoGpService<C> {
         if short.is_empty() || session_short.trim().is_empty() {
             return None;
         }
-        let detail = self
-            .event_detail(Some(short), None, Some(category))
+        let cache_key: LiveWeatherCacheKey = (
+            season_year.map(SeasonYear::value),
+            normalize_lookup_key(short),
+            normalize_lookup_key(category),
+            normalize_lookup_key(session_short),
+        );
+        if self.policy != CachePolicy::ForceRefresh
+            && let Ok(guard) = self.live_enrichment.lock()
+            && let Some((ref cached_key, cached_at, ref cached_weather)) = guard.weather
+            && *cached_key == cache_key
+            && cached_at.elapsed() < LIVE_ENRICHMENT_TTL
+        {
+            return cached_weather.clone();
+        }
+
+        // Lightweight path: resolve ONLY `seasons -> events -> categories -> sessions`
+        // (zero `/grid`, zero `/riders`, zero `/teams`, zero `broadcast_event` requests).
+        let fetched_weather = self
+            .fetch_live_session_weather_light(season_year, short, category, session_short)
+            .await;
+
+        if let Ok(mut guard) = self.live_enrichment.lock() {
+            guard.weather = Some((cache_key, Instant::now(), fetched_weather.clone()));
+        }
+        fetched_weather
+    }
+
+    async fn fetch_live_session_weather_light(
+        &self,
+        season_year: Option<SeasonYear>,
+        event_short: &str,
+        category_query: &str,
+        session_short: &str,
+    ) -> Option<TrackWeather> {
+        let season = self.resolve_season(season_year).await.ok()?;
+        let ttl = season_ttl(&season);
+        let events_key = format!("results:events:{}", season.id);
+        let event_dtos = self
+            .cached_fetch(&events_key, ttl, || self.client.events(&season.id, None))
             .await
             .ok()?;
+        let events: Vec<EventSummary> = event_dtos.into_iter().map(map_event_summary).collect();
+        let event = resolve_event(&events, Some(event_short), Utc::now().date_naive()).ok()?;
+        let category = self
+            .resolve_category(&season, Some(category_query))
+            .await
+            .ok()?;
+        let sessions_key = format!("results:sessions:{}:{}", event.id, category.id);
+        let session_dtos = self
+            .cached_fetch(&sessions_key, ttl, || {
+                self.client.sessions(&event.id, &category.id)
+            })
+            .await
+            .ok()?;
+
         let target = normalize_lookup_key(session_short);
-        detail
-            .sessions
+        session_dtos
             .into_iter()
-            .find(|s| normalize_lookup_key(&s.short_label) == target)
-            .and_then(|s| s.weather)
+            .find(|dto| normalize_lookup_key(&dto.short_label()) == target)
+            .and_then(|dto| map_session_weather(dto.condition.as_ref()))
             .filter(|w| !w.is_empty())
     }
 
-    async fn lookup_live_schedule_and_specs(
-        &self,
-        current_event_short: Option<&str>,
-        current_circuit_name: &str,
-        now: DateTime<Utc>,
-    ) -> (
-        Option<UpcomingSchedule>,
-        Option<UpcomingSchedule>,
-        Option<CircuitSpecs>,
-    ) {
-        let current_year = u16::try_from(now.year()).unwrap_or(2026);
+    async fn load_live_broadcast_events(&self, current_year: u16) -> Vec<BroadcastEventDto> {
+        if self.policy != CachePolicy::ForceRefresh
+            && let Ok(guard) = self.live_enrichment.lock()
+            && let Some((cached_year, cached_at, ref events)) = guard.broadcast_events
+            && cached_year == current_year
+            && cached_at.elapsed() < LIVE_ENRICHMENT_TTL
+        {
+            return events.clone();
+        }
+
         let mut all_events = Vec::new();
         for year_raw in [current_year, current_year.saturating_add(1)] {
             let year = SeasonYear::new(year_raw);
@@ -1399,6 +1492,25 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 all_events.extend(events);
             }
         }
+
+        if let Ok(mut guard) = self.live_enrichment.lock() {
+            guard.broadcast_events = Some((current_year, Instant::now(), all_events.clone()));
+        }
+        all_events
+    }
+
+    async fn lookup_live_schedule_and_specs(
+        &self,
+        current_event_short: Option<&str>,
+        current_circuit_name: &str,
+        now: DateTime<Utc>,
+    ) -> (
+        Option<UpcomingSchedule>,
+        Option<UpcomingSchedule>,
+        Option<CircuitSpecs>,
+    ) {
+        let current_year = u16::try_from(now.year()).unwrap_or(2026);
+        let all_events = self.load_live_broadcast_events(current_year).await;
 
         let circuit_specs =
             find_circuit_specs_for_live(&all_events, current_event_short, current_circuit_name);
@@ -1836,32 +1948,35 @@ fn extract_broadcast_categories(ev: &BroadcastEventDto) -> Vec<String> {
     names
 }
 
+fn map_session_weather(condition: Option<&SessionConditionDto>) -> Option<TrackWeather> {
+    let cond = condition?;
+    let clean_text = |opt: Option<&str>| {
+        opt.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+    };
+    let clean_metric = |opt: Option<&str>| {
+        opt.map(str::trim)
+            .filter(|s| s.chars().any(|c| c.is_ascii_digit()))
+            .map(|s| s.replace('º', "°"))
+    };
+    let parsed = TrackWeather {
+        track: clean_text(cond.track.as_deref()),
+        weather: clean_text(cond.weather.as_deref()),
+        air_temp: clean_metric(cond.air.as_deref()),
+        ground_temp: clean_metric(cond.ground.as_deref()),
+        humidity: clean_metric(cond.humidity.as_deref()),
+    };
+    if parsed.is_empty() {
+        None
+    } else {
+        Some(parsed)
+    }
+}
+
 fn map_session_summary(dto: &ResultsSessionDto, format: WeekendFormat) -> SessionSummary {
     let kind = dto.kind();
-    let weather = dto.condition.as_ref().and_then(|cond| {
-        let clean_text = |opt: Option<&str>| {
-            opt.map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned)
-        };
-        let clean_metric = |opt: Option<&str>| {
-            opt.map(str::trim)
-                .filter(|s| s.chars().any(|c| c.is_ascii_digit()))
-                .map(|s| s.replace('º', "°"))
-        };
-        let parsed = TrackWeather {
-            track: clean_text(cond.track.as_deref()),
-            weather: clean_text(cond.weather.as_deref()),
-            air_temp: clean_metric(cond.air.as_deref()),
-            ground_temp: clean_metric(cond.ground.as_deref()),
-            humidity: clean_metric(cond.humidity.as_deref()),
-        };
-        if parsed.is_empty() {
-            None
-        } else {
-            Some(parsed)
-        }
-    });
+    let weather = map_session_weather(dto.condition.as_ref());
     let conditions = weather.as_ref().map(TrackWeather::compact_summary);
 
     SessionSummary {

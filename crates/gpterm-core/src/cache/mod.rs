@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -196,13 +197,7 @@ impl DiskCache {
         };
         let encoded = serde_json::to_vec(&envelope)?;
 
-        let tmp_path = path.with_extension("json.tmp");
-        fs::write(&tmp_path, encoded).map_err(|source| CoreError::Io {
-            path: tmp_path.clone(),
-            source,
-        })?;
-        fs::rename(&tmp_path, &path).map_err(|source| CoreError::Io { path, source })?;
-        Ok(())
+        atomic_write(&path, &encoded)
     }
 
     /// Looks up a binary visual asset (`PNG`, `JPG`, `SVG`) in `cache_dir()/assets/`.
@@ -262,15 +257,7 @@ impl DiskCache {
             })?;
         }
 
-        let tmp_bin = bin_path.with_extension("bin.tmp");
-        fs::write(&tmp_bin, &asset.bytes).map_err(|source| CoreError::Io {
-            path: tmp_bin.clone(),
-            source,
-        })?;
-        fs::rename(&tmp_bin, &bin_path).map_err(|source| CoreError::Io {
-            path: bin_path,
-            source,
-        })?;
+        atomic_write(&bin_path, &asset.bytes)?;
 
         let meta = AssetMeta {
             cached_at: Utc::now(),
@@ -279,16 +266,7 @@ impl DiskCache {
             etag: asset.etag.clone(),
         };
         let encoded_meta = serde_json::to_vec(&meta)?;
-        let tmp_meta = meta_path.with_extension("meta.tmp");
-        fs::write(&tmp_meta, encoded_meta).map_err(|source| CoreError::Io {
-            path: tmp_meta.clone(),
-            source,
-        })?;
-        fs::rename(&tmp_meta, &meta_path).map_err(|source| CoreError::Io {
-            path: meta_path,
-            source,
-        })?;
-        Ok(())
+        atomic_write(&meta_path, &encoded_meta)
     }
 
     /// Refreshes the cached timestamp of an existing asset after a `304 Not Modified` response.
@@ -307,11 +285,7 @@ impl DiskCache {
             etag: asset.etag.clone(),
         };
         let encoded = serde_json::to_vec(&meta)?;
-        fs::write(&meta_path, encoded).map_err(|source| CoreError::Io {
-            path: meta_path,
-            source,
-        })?;
-        Ok(())
+        atomic_write(&meta_path, &encoded)
     }
 
     /// Materializes a cached visual asset under `cache_dir()/assets/preview/<hash>.<ext>`
@@ -334,15 +308,7 @@ impl DiskCache {
             source,
         })?;
 
-        let tmp_path = dir.join(format!("{hex}.{ext}.tmp"));
-        fs::write(&tmp_path, &asset.bytes).map_err(|source| CoreError::Io {
-            path: tmp_path.clone(),
-            source,
-        })?;
-        fs::rename(&tmp_path, &path).map_err(|source| CoreError::Io {
-            path: path.clone(),
-            source,
-        })?;
+        atomic_write(&path, &asset.bytes)?;
         Ok(path)
     }
 
@@ -391,6 +357,34 @@ impl DiskCache {
             dir.join(format!("{hex}.meta.json")),
         )
     }
+}
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Atomically writes `bytes` to `path` via a unique same-directory temporary file
+/// (`<name>.<pid>-<seq>.tmp`) and `fs::rename`, preventing concurrent writers on the
+/// same cache key from colliding or leaving truncated files behind.
+fn atomic_write(path: &Path, bytes: &[u8]) -> CoreResult<()> {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("cache");
+    let tmp_path = path.with_file_name(format!("{file_name}.{pid}-{seq}.tmp"));
+
+    if let Err(source) = fs::write(&tmp_path, bytes) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(CoreError::Io {
+            path: tmp_path,
+            source,
+        });
+    }
+    if let Err(source) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(CoreError::Io {
+            path: path.to_path_buf(),
+            source,
+        });
+    }
+    Ok(())
 }
 
 fn sha256_hex(input: &str) -> String {

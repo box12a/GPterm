@@ -3056,3 +3056,33 @@ fn live_polling_stays_active_across_red_flag_interrupted_and_delayed_until_finis
     );
     assert!(!app.is_live_polling_active());
 }
+
+#[test]
+fn tab_switch_clears_abandoned_pending_select_and_refresh_sets_one_shot_force_flag() {
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.live = Some(sample_live_snapshot());
+
+    // 1. User clicks Rider cross-link -> sets PendingSelect::RiderName("Marc MARQUEZ")
+    assert!(app.navigate_to(gpterm_tui::NavTarget::Rider {
+        name: "Marc MARQUEZ".to_owned(),
+        season: Some(SeasonYear::new(2026)),
+        category: Some("motogp".to_owned()),
+    }));
+    assert!(app.pending_select.is_some());
+
+    // 2. Before Riders fetch completes, user switches to Standings tab -> abandoned pending_select MUST be cleared
+    assert!(app.apply_command(TuiCommand::SelectTab(Tab::Standings)));
+    assert_eq!(
+        app.pending_select, None,
+        "switching tabs must clear abandoned pending_select from prior cross-link"
+    );
+
+    // 3. Pressing `r` sets one-shot force-refresh flag
+    assert!(app.apply_command(TuiCommand::Refresh));
+    assert!(app.take_force_refresh());
+    assert!(!app.take_force_refresh());
+}
