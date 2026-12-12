@@ -600,6 +600,9 @@ pub struct LiveRiderRow {
     pub bike_name: Option<String>,
     /// Best lap time string.
     pub best_lap: Option<String>,
+    /// Lap number on which the best lap time was set (when > 0).
+    #[serde(default)]
+    pub best_lap_num: Option<u32>,
     /// Last lap time string.
     pub last_lap: Option<String>,
     /// Total laps completed.
@@ -610,6 +613,9 @@ pub struct LiveRiderRow {
     pub gap_prev: Option<String>,
     /// Classification status (`CL`, `NC`, `DNF`, etc.).
     pub status: Option<String>,
+    /// Raw live track status code from Timing Gateway (`"B"` in pit/box, `"O"` on track).
+    #[serde(default)]
+    pub track_status: Option<String>,
     /// Whether the rider is currently in pit lane.
     pub on_pit: bool,
     /// Official MotoGP team/rider color pair.
@@ -903,6 +909,9 @@ pub struct LiveTimingSnapshot {
     pub circuit_name: String,
     /// Session shortname (e.g., `"FP2"`, `"SQ"`, `"RAC"`).
     pub session_shortname: String,
+    /// Full session display name (e.g., `"Session 2"`, `"Race"`).
+    #[serde(default)]
+    pub session_name: Option<String>,
     /// Open normalized session kind.
     pub session_kind: SessionKind,
     /// Whether the session is currently live.
@@ -911,6 +920,9 @@ pub struct LiveTimingSnapshot {
     pub status_code: Option<String>,
     /// Formatted date/time header from Timing Gateway.
     pub date_formatted: Option<String>,
+    /// Scheduled race distance in laps (`Some(n)` for GP/Sprint races, `None` for timed sessions).
+    #[serde(default)]
+    pub total_laps: Option<u32>,
     /// Remaining clock or laps string.
     pub remaining: Option<String>,
     /// Country ISO code (from embedded event circuit).

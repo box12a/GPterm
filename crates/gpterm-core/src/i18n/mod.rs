@@ -336,6 +336,32 @@ pub enum TextKey {
     InfoRiderNotInSeason,
     /// Temporary info notice prefix when a linked team is absent from the target season roster.
     InfoTeamNotInSeason,
+    /// Live details label: session metadata (`Session` / `Séance`).
+    LabelSession,
+    /// Live details label: scheduled GP/Sprint race distance (`Distance` / `Distance`).
+    LabelRaceDistance,
+    /// Plural unit label for laps (`laps` / `tours`).
+    UnitLaps,
+    /// Short singular label for lap number (`Lap` / `Tour`).
+    UnitLapShort,
+    /// Live rider details label: bike/constructor (`Bike` / `Moto`).
+    LabelBike,
+    /// Live rider details label: best lap time (`Best` / `Meilleur`).
+    LabelBestLap,
+    /// Live rider details label: last lap time (`Last` / `Dernier`).
+    LabelLastLap,
+    /// Live rider details label: gap to leader / previous rider (`Gap` / `Écart`).
+    LabelGap,
+    /// Compact suffix denoting gap to the session leader (`leader` / `leader`).
+    SuffixLeader,
+    /// Compact suffix denoting gap to the rider immediately ahead (`prev` / `préc.`).
+    SuffixPrev,
+    /// Live rider details label: current track/pit status (`Track` / `Piste`).
+    LabelTrackStatus,
+    /// Live rider track status when in pit lane / box (`In Pit (Box)` / `Aux stands`).
+    StatusInPit,
+    /// Live rider track status when out on track (`On Track` / `En piste`).
+    StatusOnTrack,
 }
 
 /// Translates a [`TextKey`] for the given [`Locale`].
@@ -662,5 +688,31 @@ pub const fn translate(locale: Locale, key: TextKey) -> &'static str {
         (Locale::Fr, TextKey::InfoRiderNotInSeason) => "Pilote absent de la grille",
         (Locale::En, TextKey::InfoTeamNotInSeason) => "Team not found on the grid for",
         (Locale::Fr, TextKey::InfoTeamNotInSeason) => "Équipe absente de la grille",
+        (Locale::En, TextKey::LabelSession) => "Session",
+        (Locale::Fr, TextKey::LabelSession) => "Séance",
+        (Locale::En, TextKey::LabelRaceDistance) => "Distance",
+        (Locale::Fr, TextKey::LabelRaceDistance) => "Distance",
+        (Locale::En, TextKey::UnitLaps) => "laps",
+        (Locale::Fr, TextKey::UnitLaps) => "tours",
+        (Locale::En, TextKey::UnitLapShort) => "Lap",
+        (Locale::Fr, TextKey::UnitLapShort) => "Tour",
+        (Locale::En, TextKey::LabelBike) => "Bike",
+        (Locale::Fr, TextKey::LabelBike) => "Moto",
+        (Locale::En, TextKey::LabelBestLap) => "Best",
+        (Locale::Fr, TextKey::LabelBestLap) => "Meilleur",
+        (Locale::En, TextKey::LabelLastLap) => "Last",
+        (Locale::Fr, TextKey::LabelLastLap) => "Dernier",
+        (Locale::En, TextKey::LabelGap) => "Gap",
+        (Locale::Fr, TextKey::LabelGap) => "Écart",
+        (Locale::En, TextKey::SuffixLeader) => "leader",
+        (Locale::Fr, TextKey::SuffixLeader) => "leader",
+        (Locale::En, TextKey::SuffixPrev) => "prev",
+        (Locale::Fr, TextKey::SuffixPrev) => "préc.",
+        (Locale::En, TextKey::LabelTrackStatus) => "Track",
+        (Locale::Fr, TextKey::LabelTrackStatus) => "Piste",
+        (Locale::En, TextKey::StatusInPit) => "In Pit (Box)",
+        (Locale::Fr, TextKey::StatusInPit) => "Aux stands",
+        (Locale::En, TextKey::StatusOnTrack) => "On Track",
+        (Locale::Fr, TextKey::StatusOnTrack) => "En piste",
     }
 }
