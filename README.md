@@ -13,13 +13,9 @@
 
 [Features](#features) • [Screenshots](#screenshots) • [Quick Start](#quick-start) • [Recommended Terminals](#recommended-terminals) • [Documentation](#documentation) • [Roadmap](#roadmap)
 
-<!--
-  HERO SCREENSHOT: Drop your main Live Timing capture at `docs/screenshots/live.png`
-  and uncomment the line below to display it here:
-  <p align="center">
-    <img src="docs/screenshots/live.png" alt="GPterm Live Timing Tower, Track Weather, and Circuit Map" width="900" />
-  </p>
--->
+<p align="center">
+  <img src="docs/screenshots/gpterm.png" alt="GPterm fullscreen Live Timing Tower, Track Weather, HD Circuit Map, and Next Event countdown" width="960" />
+</p>
 
 </div>
 
@@ -65,17 +61,19 @@ Everything below is **implemented, tested, and ready to use today**:
 
 ## Screenshots
 
-> Add your screenshots to [`docs/screenshots/`](docs/screenshots/README.md) (`live.png`, `standings.png`, `calendar-event.png`, `riders.png`, `teams.png`) and uncomment the gallery below.
+Captured in **Rio Terminal** with native inline HD circuit maps, rider portraits, and transparent background (`Color::Reset`):
 
-<!--
-| Live Timing & Track Weather | World Standings (v2) |
+| Live Timing & Track Weather (`gpterm`) | 2026 World Standings (`gpterm standings riders --season 2026`) |
 | :---: | :---: |
-| ![Live Timing](docs/screenshots/live.png) | ![Standings](docs/screenshots/standings.png) |
+| ![Live Timing — Fabio Quartararo](docs/screenshots/live.png) | ![2026 Riders Standings — Marc Marquez](docs/screenshots/standings.png) |
 
-| Calendar Weekend & Circuit Map | Riders Roster & Previous Championships |
+| 2020 Season Calendar (`gpterm calendar --season 2020`) | 2020 Andalucia GP Weekend (`gpterm event ANC --season 2020`) |
 | :---: | :---: |
-| ![Calendar Event](docs/screenshots/calendar-event.png) | ![Riders](docs/screenshots/riders.png) |
--->
+| ![2020 Season Calendar](docs/screenshots/calendar.png) | ![2020 Andalucia GP Weekend](docs/screenshots/calendar-event.png) |
+
+| 2025 British GP Race (`gpterm session RAC --event GBR --season 2025`) | 2015 Riders Roster (`gpterm riders --season 2015`) |
+| :---: | :---: |
+| ![2025 Silverstone Race Classification](docs/screenshots/event.png) | ![2015 Riders Roster — Valentino Rossi](docs/screenshots/riders.png) |
 
 ---
 
