@@ -58,10 +58,11 @@
 
 ---
 
-### C. Broadcast API (`/events`, `/riders`, `/teams`)
+### C. Broadcast API (`/categories`, `/events`, `/riders`, `/teams`)
 
 | Endpoint | Query Params | Purpose | Status |
 | :--- | :--- | :--- | :--- |
+| `GET /categories` | `seasonYear={year}` | Broadcast-API category UUIDs for a season (`id`, `name`, `legacy_id` — matches `/teams` `categoryUuid`) | `verified` |
 | `GET /events` | `seasonYear={year}` | Broadcast-enriched calendar (circuit tracks, `assets` FLAG/BACKGROUND/TOP, `event_categories` lap counts, `schedule`, `broadcasts`) | `implemented` |
 | `GET /events/{eventUuid}` | *(none)* | Single event detail (using Results `toad_api_uuid`), full weekend `broadcasts` slots & `schedule` | `implemented` |
 | `GET /riders` | `seasonYear={year}` | Rider roster with nationality SVG `flag`, `current_career_step` team hex `color`/`text_color`, and `pictures` URLs | `implemented` |
@@ -69,7 +70,7 @@
 | `GET /riders/{legacyId}/statistics` | *(none)* | Full season-by-season career championship statistics across all classes (`season` string, `category`, `constructor`, `starts`, `points`, `position`, `podiums`, `poles`) | `implemented` |
 | `GET /teams` | `categoryUuid={broadcastCategoryUuid}`, `seasonYear={year}` | Official teams with hex `color`, `text_color`, `background_picture`, `picture`, `riders`, and `social_media` | `implemented` |
 
-> **Verified 400 Responses (Non-Existent Paths on v1)**: `/circuits`, `/broadcast`, `/broadcasters`, `/categories`, `/seasons`, and `/teams` without `categoryUuid` returned HTTP `400`. Circuit and schedule data are embedded inside `/events` and `/events/{id}`.
+> **Verified 400 Responses (Non-Existent Paths / Missing Required Params on v1)**: `/circuits`, `/broadcast`, `/broadcasters`, `/seasons`, `/categories` without `seasonYear`, and `/teams` without `categoryUuid` returned HTTP `400`. Circuit and schedule data are embedded inside `/events` and `/events/{id}`.
 
 ---
 

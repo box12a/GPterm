@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#053] Document Broadcast `GET /categories?seasonYear={year}` in `.agents/context/api-reference.md`
+
+- **Timestamp (UTC)**: 2026-12-12T18:58:31Z
+- **Agent**: `Antigravity`
+- **Branch**: `docs/fix-api-reference-categories`
+- **Scope**: `docs`
+- **Commit**: Linked via `Journal-Ref: 2026-12#053`
+
+### Summary
+Corrected an outdated Milestone 1 note in `.agents/context/api-reference.md`: documented `GET /categories?seasonYear={year}` (`verified`, returning Broadcast `/teams` category UUIDs) in Section 3.C and clarified that HTTP `400` only occurs when `seasonYear` is omitted.
+
+### Files Changed
+- `[MOD]` `.agents/context/api-reference.md`
+
+### Verification
+- Docs-only update; cross-checked against live `GET /motogp/v1/categories?seasonYear=2026` (`200 OK`).
+
+### Known Issues & Follow-ups
+- Companion repo `box12a/motogp-api-docs` follow-up: fix `5 = MotoE` -> `5 = 250cc`, `19 = MotoE`, `10 = 125cc`, and add `500cc` `legacy_id` (`3` vs `-1`) quirk.
+
+---
+
 ## [2026-12#052] Fix Moto3/MotoE/historical Broadcast `/teams` category UUIDs and `-1` `legacy_id` deserialization
 
 - **Timestamp (UTC)**: 2026-12-12T18:53:09Z
@@ -212,26 +234,3 @@ Resolved Lot 1 pre-v0.1.0 audit blockers (P0-1, P0-2, P0-3, P1-1): case-insensit
 
 ### Known Issues & Follow-ups
 - Proceed to Lot 2 (`fix/cache-concurrency`: P1-4, P1-5, P1-6, P2-6).
-
----
-
-## [2026-12#043] Pre-release polish: OS-specific Quick Start (Linux/Windows/macOS/BSD), doc sync, `.gitignore` hardening, and local-path cleanup
-
-- **Timestamp (UTC)**: 2026-12-12T15:54:04Z
-- **Agent**: `Antigravity`
-- **Branch**: `chore/pre-release-docs-and-cleanup`
-- **Scope**: `docs`
-- **Commit**: Linked via `Journal-Ref: 2026-12#043`
-
-### Summary
-Prepared the repository for public GitHub release and pre-release code audit: split `README.md` Quick Start into per-platform guides (Linux tested on Arch, Windows tested, macOS & BSD community-supported via pure-Rust `rustls`), synced `docs/{README,tui-guide,cli-reference}.md` and `NoteGraphicsTerminalPhotos` (adding Rio) with the latest Live telemetry & v2 Standings features, removed personal `docs/screenshots/README.md`, hardened `.gitignore`, and replaced all local filesystem paths in `.agents/` with the public GitHub URL `https://github.com/box12a/motogp-api-docs`.
-
-### Files Changed
-- `[DEL]` `docs/screenshots/README.md`
-- `[MOD]` `README.md`, `docs/{README.md,cli-reference.md,tui-guide.md}`, `.gitignore`, `.agents/context/api-reference.md`, `crates/gpterm-core/src/i18n/mod.rs`
-
-### Verification
-- Zero local filesystem paths in tracked files; `cargo fmt`, `cargo clippy -D warnings`, `cargo test` (81 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- Ready for pre-release code audit before merging `develop` into `main` and tagging `v0.1.0`.
