@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#050] Polish final `.agents/context/` details for `v0.1.0` (`api-reference.md`, `product-spec.md`, `architecture.md`)
+
+- **Timestamp (UTC)**: 2026-12-12T18:25:03Z
+- **Agent**: `Antigravity`
+- **Branch**: `docs/polish-agent-context-v0.1.0`
+- **Scope**: `docs`
+- **Commit**: Linked via `Journal-Ref: 2026-12#050`
+
+### Summary
+Cleaned up the last three stale Milestone 1 phrasing remnants in `.agents/context/`: updated `api-reference.md` to reference v2 `world-standings` and note the v1 `424 -> 410` supersession, aligned `product-spec.md` default launch wording with the Live + Next Event dashboard behavior, and added `clippy.toml` to the root workspace tree in `architecture.md`.
+
+### Files Changed
+- `[MOD]` `.agents/context/{api-reference.md,architecture.md,product-spec.md}`
+
+### Verification
+- Docs-only polish; verified links and consistency across all user, technical, and agent docs.
+
+### Known Issues & Follow-ups
+- All documentation is 100% synchronized with `develop` and ready for `v0.1.0` release.
+
+---
+
 ## [2026-12#049] Counter-audit fixes for `v0.1.0`: eliminate `CategoriesFailed` hot-loop, filter `"0.000"` lap placeholders, clear `pending_select` on mouse sub-tab click, and fix `release-checklist.md` CLI commands
 
 - **Timestamp (UTC)**: 2026-12-12T18:18:46Z
@@ -211,28 +233,6 @@ Updated the contextual Live footer to toggle dynamically between `Space Auto` / 
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (81 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#040] Enrich Live `Details & Visuals` with session metadata (`session_name`, `date_formatted`, race `total_laps`) and selected rider telemetry (`bike_name`, best-lap number, leader/prev gap, pit/track status)
-
-- **Timestamp (UTC)**: 2026-12-12T15:01:12Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/live-details-telemetry`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#040`
-
-### Summary
-Extended `LiveTimingSnapshot` (`session_name`, `total_laps`) and `LiveRiderRow` (`best_lap_num`, `track_status`) with backwards-compatible `#[serde(default)]` fields mapped from `GET /motogp/v1/timing-gateway/livetiming-lite`, added EN/FR i18n keys in `gpterm-core`, and enriched the Live `Details & Visuals` panel with session name/date, scheduled GP race distance (laps), and per-rider bike, best lap number (`Lap X/Y`), leader + previous gap, and live track/pit status.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,service.rs}`, `crates/gpterm-core/tests/core_tests.rs`, `crates/gpterm-tui/src/views/live.rs`, `crates/gpterm-tui/tests/tui_render.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (80 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

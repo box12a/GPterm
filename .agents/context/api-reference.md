@@ -54,7 +54,7 @@
 | `GET /results/standings/bmwaward` | `seasonUuid={seasonUuid}` | **BMW M Award** Rider Qualifying Standings (`file`, `classification`) | `implemented` |
 | `GET /results/standings/files` | `seasonUuid={seasonUuid}`, `categoryUuid={categoryUuid}` | Official championship PDF report URLs (podiums, pole positions, rookie, independent, team, constructor reports) | `verified` |
 
-> **Verified 400 Responses (Non-Existent Paths on v1)**: `/results/standings/constructors`, `/results/standings/teams`, `/results/standings/constructor`, `/results/standings/team`, `/results/standings/rookie`, `/results/standings/independent`, `/results/session/{id}/analysis`, `/results/session/{id}/laps`, `/results/event/{ev}/category/{cat}/entry` all returned HTTP `400`. Constructors/Teams standings may be aggregated from rider standings/race points in `gpterm-core` or exposed on a different endpoint (to investigate further in Milestone 2 via `standings/files` or web app inspection).
+> **Verified 400 Responses (Non-Existent Paths on v1)**: `/results/standings/constructors`, `/results/standings/teams`, `/results/standings/constructor`, `/results/standings/team`, `/results/standings/rookie`, `/results/standings/independent`, `/results/session/{id}/analysis`, `/results/session/{id}/laps`, `/results/event/{ev}/category/{cat}/entry` all returned HTTP `400`. Native Constructors and Teams standings are served by `GET /v2/results/world-standings` (see #15 below), with derived rider aggregation retained in `gpterm-core` only as a fallback for historical seasons lacking native rows.
 
 ---
 
@@ -110,8 +110,8 @@
    - On `GET /results/session/{id}/classification?test=true`, the best lap time is emitted under `"fastest_lap": "01:29.834"` (empty string `""` for `NC` riders) instead of `best_lap.time`.
    - Race classifications emit internal status codes (`"INSTND"` = classified, `"OUTSTND"` / `"NOTFINISHFIRST"` = `DNF`) and `average_speed` in **km/h** (mean race speed, whereas practice/qualifying emit `top_speed` trap speed in km/h).
 
-12. **HTTP `424 Failed Dependency` (`"WAF block detected."`) on 2026 Standings (2026-12-02)**:
-    - `GET /results/standings` for season `2026` (`e88b4e43-2209-47aa-8e83-0e0b1cedde6e`) currently returns HTTP `424` with body `"WAF block detected."` (upstream Pulselive server-to-server block, while `2025` returns `200`). `gpterm-core` sets `api_blocked: true` on `424` (distinct from `404`/empty unpublished standings) so the TUI surfaces a clear upstream notice.
+12. **HTTP `424 Failed Dependency` (`"WAF block detected."`) on 2026 Standings (2026-12-02, superseded by #15)**:
+    - Prior to the v1 retirement (`410 Gone`, see #15), `GET /results/standings` for season `2026` (`e88b4e43-2209-47aa-8e83-0e0b1cedde6e`) returned HTTP `424` with body `"WAF block detected."`. `gpterm-core` still sets `api_blocked: true` on `424` (distinct from `404`/empty unpublished standings) so the TUI surfaces a clear upstream notice if any standings route is WAF-blocked.
 13. **Ongoing GP Weekend Omitted by `isFinished=false` & `"CURRENT"` Status (2026-12-02, `robschmitt/MotoGP-API#6`)**:
     - Calling `GET /results/events?seasonUuid=...&isFinished=false` omits an event that is currently underway, and ongoing Grand Prix weekends may carry `"status": "CURRENT"` rather than `"LIVE"`.
     - **Rule**: Always omit `isFinished` (pass `None`, as `gpterm-core` does) and treat both `"LIVE"` and `"CURRENT"` as active in `select_latest_event`.

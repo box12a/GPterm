@@ -69,8 +69,8 @@ GPterm must natively adapt its weekend schedules, qualifying cutoff lines, and s
 GPterm ships a single binary (`gpterm`) supporting both interactive TUI exploration and scriptable CLI usage:
 
 1. **Default launch (`gpterm`)**:
-   - Opens the interactive TUI.
-   - If a live session is active, highlights/opens Live Timing; otherwise opens the current season dashboard / next Grand Prix.
+   - Opens the interactive TUI on the **Live** tab.
+   - Displays the active live session (when running, paused, delayed, or under red flag), or the latest finished session alongside the **Next Session / Next Event** banner and live countdown across all categories.
 2. **Subcommands Deep-Link into TUI by Default**:
    - Every API-backed data view is reachable via a clean CLI subcommand, e.g.:
      - `gpterm live [--category motogp]`
