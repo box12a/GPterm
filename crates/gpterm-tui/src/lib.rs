@@ -4,8 +4,9 @@
 //! - transparent terminal background (`Color::Reset`),
 //! - official MotoGP 24-bit TrueColor team/rider badges (with 256-color and `--no-color` fallbacks),
 //! - full `PNG`/`JPG`/`WebP` and pure-Rust `SVG` (`resvg`) visual asset rendering via `ratatui-image`,
-//! - structured `TrackWeather` cards across Event and Session views,
-//! - keyboard-first navigation without mouse capture so native copy-paste remains intact.
+//! - structured `TrackWeather` cards across Live, Event, and Session views,
+//! - keyboard-first navigation paired with `btop`/`htop`-style mouse interaction (`--no-mouse`
+//!   opts out; `Shift + drag` preserves native terminal copy-paste).
 
 pub mod app;
 pub mod error;

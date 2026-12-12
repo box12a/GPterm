@@ -1,6 +1,6 @@
 # GPterm CLI Reference
 
-`gpterm` provides a single cross-platform binary supporting both interactive TUI navigation (deep-linked by default starting in Milestone 3) and scriptable stdout output (`--cli`, `--json`, `--format table|json|csv`).
+`gpterm` provides a single cross-platform binary supporting both interactive TUI navigation (deep-linked by default on TTYs) and scriptable stdout output (`--cli`, `--json`, `--format table|json|csv`).
 
 ---
 

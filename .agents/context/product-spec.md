@@ -48,18 +48,19 @@ GPterm must natively adapt its weekend schedules, qualifying cutoff lines, and s
 ### Data Domains Beyond Live Timing
 1. **Seasons & Calendars**: Browse any historical or current season calendar, Grand Prix weekends, session schedules (local track time + user local timezone), circuit details, and weather/track metadata.
 2. **Standings**:
-   - Riders World Championship
-   - Constructors Championship
-   - Teams Championship
+   - Riders World Championship *(v2 `/motogp/v2/results/world-standings`)*
+   - Constructors Championship *(v2 native with historical fallback)*
+   - Teams Championship *(v2 native with historical fallback)*
    - Independent Riders / Teams & Rookies standings (when exposed)
    - **BMW M Award** (Qualifying Standings: `/results/standings/bmwaward?seasonUuid={seasonId}`)
 3. **Session Results & Analysis**:
    - Full session classifications (position, rider number, name, team, bike/constructor, best lap, gap to first/prev, laps completed, top speed, status `CL`/`DNF`/`DNS`/`DSQ`/`NC`, points).
    - Detailed lap-by-lap analysis, sector times, and links/references to official PDF/timing documents when exposed by the API.
 4. **Riders, Teams & Circuits (Broadcast API)**:
-   - Rider profiles (number, nationality, team, manufacturer, official colors, portrait asset, stats).
-   - Circuit information (country flag, length, corners, lap records, track layout asset).
-   - Broadcast metadata & regional TV broadcasters (when exposed).
+   - Historical per-season rider rosters (built from Broadcast `/teams?categoryUuid=...&seasonYear=...` since `/riders` ignores `seasonYear`) with number, nationality, team, manufacturer, official colors, portrait asset, and **Previous Championships** history across all GP classes via `/riders/{legacyId}/statistics` (handling Moto2/Moto3 rookies and multi-year paddock gaps).
+   - Team rosters with official colors, clickable rider lineups, and **Previous Championships** history (bridging Broadcast `legacy_id` + canonical MotoGP franchise matching across sponsor changes).
+   - Circuit information (country flag, length, corners, track layout SVG/PNG asset, `z` fullscreen zoom with specs & sector legend).
+   - Cross-view clickable `↗` links inside `Details & Visuals` backed by multi-step Back navigation history (`Backspace`, `Alt+←`, right-click, `⌫ Back`).
 
 ---
 
@@ -81,7 +82,8 @@ GPterm ships a single binary (`gpterm`) supporting both interactive TUI explorat
      - `gpterm event <event-slug-or-round> [--season 2025]`
      - `gpterm session <session-id-or-short> [--event ...] [--season 2025]`
      - `gpterm riders [--season 2025] [--category motogp]`
-     - `gpterm replay <recording.jsonl>`
+     - `gpterm teams [--season 2025] [--category motogp]`
+     - `gpterm replay <recording.jsonl>` *(Milestone 4)*
    - **By default, running any subcommand launches the TUI directly on that exact screen** (pre-loaded with the requested season/category/view).
 3. **Direct Stdout Mode (`--cli`, `--json`, `--format`)**:
    - Passing `--cli` prints a styled terminal table directly to stdout and exits (no TUI alternate screen).

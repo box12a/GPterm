@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#036] Rewrite `README.md` showcase with screenshot slots & Quick Start, sync architecture/product/CLI docs, and update `Cargo.toml` repo & TUI docstrings
+
+- **Timestamp (UTC)**: 2026-12-12T13:45:19Z
+- **Agent**: `Antigravity`
+- **Branch**: `docs/readme-showcase-and-sync-docs`
+- **Scope**: `docs`
+- **Commit**: Linked via `Journal-Ref: 2026-12#036`
+
+### Summary
+Revamped `README.md` with a centered badge header, screenshot gallery slots (`docs/screenshots/README.md`), structured **Features** (implemented today), **Quick Start**, and **Roadmap**; updated `Cargo.toml` repository URL to `https://github.com/box12a/GPterm`; and synchronized `.agents/context/{architecture.md,product-spec.md}`, `docs/cli-reference.md`, and `gpterm-tui` module docstrings (`terminal.rs`, `lib.rs`) with the current codebase.
+
+### Files Changed
+- `[NEW]` `docs/screenshots/README.md`
+- `[MOD]` `README.md`, `Cargo.toml`, `docs/cli-reference.md`, `.agents/context/{architecture.md,product-spec.md}`, `crates/gpterm-tui/src/{lib.rs,terminal.rs}`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- Add user screenshots to `docs/screenshots/` and uncomment image blocks in `README.md`.
+
+---
+
 ## [2026-12#035] Remove internal auto-copy selection and `m` toggle in favor of native `Shift+drag` + `Ctrl+Shift+C`, and place centered circuit name below map before legend
 
 - **Timestamp (UTC)**: 2026-12-12T13:28:44Z
@@ -200,28 +223,6 @@ Restored inline dual-color 2×4 Braille rider/team photos and `z` fullscreen zoo
 
 ### Files Changed
 - `[MOD]` `.agents/rules/commits-and-git.md`, `crates/gpterm-tui/src/app.rs`, `crates/gpterm-tui/src/views/{circuit_zoom,help,mod,riders,teams}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (66 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#026] Replace degraded text-mode rider/team photos with clean official-color cards, add `o` OS HD viewer launcher, show graphics protocol in Dev Mode, and safeguard `FlagSafeBackend` for native HD pixel protocols
-
-- **Timestamp (UTC)**: 2026-12-11T19:11:26Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-native-photo-fallback-and-viewer`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#026`
-
-### Summary
-Replaced degraded text-mode rider/team photo rendering on non-graphics terminals (such as COSMIC Terminal) with clean official-color profile cards while keeping Braille circuit maps, added cross-platform `o` shortcut (`xdg-open`/`open`/`start`) to open locally cached HD photos & circuit maps (`DiskCache::materialize_asset_file`), surfaced the detected graphics protocol (`Kitty HD`/`Sixel HD`/`iTerm2 HD`/`Text (Braille circuits)`) in Developer Mode (`D`), and safeguarded `FlagSafeBackend` so `\x1b[2K` flag row wipes never slice or re-transmit native Kitty/Sixel/iTerm2 pixel graphics.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/{cache/mod.rs,service.rs,i18n/mod.rs}`, `crates/gpterm-tui/src/{app,error,images,input,lib,terminal}.rs`, `crates/gpterm-tui/src/views/{circuit_zoom,help,mod,riders,teams}.rs`, tests, `docs/tui-guide.md`
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (66 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS

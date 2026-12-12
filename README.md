@@ -1,29 +1,133 @@
-# GPterm
+<div align="center">
 
-**GPterm** is a cross-platform Rust terminal application (TUI + CLI) for following MotoGP championships live and exploring historical season data through the MotoGP Pulselive API (`https://api.motogp.pulselive.com/`).
+# 🏍️ GPterm
 
-Designed with a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `gpterm-tui`, `gpterm`), GPterm starts as a fast, faithful Terminal User Interface while keeping all domain logic UI-agnostic for future desktop, tablet, and mobile graphical frontends.
+**Follow MotoGP™ live timing, world standings, multi-era calendars, riders, and teams — directly from your terminal.**
 
-> **Status:** Milestone 3 complete on `develop` — `gpterm-api`, UI-agnostic `gpterm-core` (multi-era GP formats incl. 2027+, official colors/flags, Track Weather, JSON + binary asset disk cache, EN/FR i18n), the interactive Ratatui TUI (`gpterm-tui` with PNG/JPG/SVG images & transparent terminal theme), and the deep-linking `gpterm` CLI (`table` / `json` / `csv`) are implemented and tested. Broadcast Delay Sync, Session Recording/Replay, Charts & Alerts come next in Milestone 4.
+*Fast, cross-platform Rust TUI & scriptable CLI with official 24-bit MotoGP colors, HD inline circuit maps & portraits, Track Weather, clickable cross-view navigation, and offline disk caching.*
+
+[![Rust 1.85+](https://img.shields.io/badge/Rust-1.85%2B%20(Edition%202024)-orange?logo=rust)](https://www.rust-lang.org/)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20BSD-blue)](#quick-start)
+[![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-green)](#license)
+[![MotoGP API](https://img.shields.io/badge/MotoGP%20API-v1%20%26%20v2-e10600)](https://github.com/box12a/motogp-api-docs)
+
+[Features](#features) • [Screenshots](#screenshots) • [Quick Start](#quick-start) • [Recommended Terminals](#recommended-terminals) • [Documentation](#documentation) • [Roadmap](#roadmap)
+
+<!--
+  HERO SCREENSHOT: Drop your main Live Timing capture at `docs/screenshots/live.png`
+  and uncomment the line below to display it here:
+  <p align="center">
+    <img src="docs/screenshots/live.png" alt="GPterm Live Timing Tower, Track Weather, and Circuit Map" width="900" />
+  </p>
+-->
+
+</div>
 
 ---
 
-## Planned Highlights
+## Features
 
-- **Live Timing Across All Sessions & Categories**: Follow Free Practice (FP1/FP2), Practice, Qualifying (Q1/Q2), Sprint, WarmUp, Race, Pre-Season Tests, and every championship category dynamically exposed by the API (MotoGP, Moto2, Moto3, MotoE, and more).
-- **Beyond Live Timing (Results + Broadcast APIs)**: Season calendars across years, world standings (Riders, Constructors, Teams, Independent, Rookies, BMW M Award), detailed session classifications, circuit info, rider/team profiles, and broadcast data.
-- **Official MotoGP Visual Identity**: Uses official API color codes (24-bit TrueColor with 256-color fallback) and official visual assets (country flags, circuit layouts, rider portraits) via adaptive terminal image rendering (`ratatui-image` for Kitty/Sixel/iTerm2/Halfblocks) with clean Unicode/ISO fallbacks and `--no-images`.
-- **Deep-Linked TUI + Scriptable CLI**:
-  - `gpterm` launches the interactive TUI.
-  - Subcommands such as `gpterm standings bmw --season 2025` open directly onto the matching TUI view by default.
-  - Add `--cli`, `--json`, or `--format table|json|csv` to emit structured output directly to stdout without launching the TUI.
-- **Motorsport Power Features**:
-  - **Broadcast Delay Sync** (anti-spoiler live timing buffer to match your TV/stream delay).
-  - **Session Recording & Local Replay** (JSONL live capture with play/pause/speed/seek).
-  - **Smart Disk Cache & Offline Browsing** for historical seasons and official assets.
-  - **Terminal Charts & Session Analysis** (lap gaps, position progression, rider comparisons, sector breakdowns).
-  - **Configurable Alerts** (red flags, crashes/DNF, session start, fastest laps).
-- **Cross-Platform & Multilingual**: Built for Linux, Windows, macOS, and BSD (pure-Rust TLS via `rustls`), with i18n support (English default, French included).
+Everything below is **implemented, tested, and ready to use today**:
+
+### 🏁 Live Timing Tower & Smart Standby
+- **Real-time session tracking** across all active classes (`MotoGP™`, `Moto2™`, `Moto3™`, `MotoE™`, official tests) with highlighted session states (`LIVE`, `FINISHED`, `RED FLAG`, `INTERRUPTED`, `DELAYED`), `PIT` badges, and clean grouping for non-classified riders (`DNF`, `NC`, `DNS`, `DSQ`).
+- **Smart auto-refresh**: polls only during live track sessions or starting 2 minutes before session start (switching to standby automatically between sessions to avoid hammering the API).
+- **Next Session & Next Event banner + countdown**: automatically discovers the next upcoming session across **all** categories (or the next Grand Prix / Test event with country flag, circuit, participating categories, and dual 24h **client + track local time**).
+
+### 🏆 World Standings (API v2 Native)
+- Powered by MotoGP's **v2 World Standings API** (`/motogp/v2/results/world-standings`) with instant sub-tabs: **Riders**, **BMW M Award** (Qualifying), **Teams**, and **Constructors** (with graceful fallback for historical seasons).
+- Browse across seasons (`[` / `]`) and dynamically discovered championship categories (`c`), with contextual footer hints that automatically hide unavailable controls (e.g., single-category 2027).
+
+### 📅 Multi-Era Season Calendar, Weekends & Classifications
+- Full season calendars with optional pre/post-season official tests (`t`), drilling cleanly from **Calendar → Grand Prix Weekend → Session Classification**.
+- **Multi-era weekend intelligence**: automatically adapts to pre-2013, 2013–2022, 2023–2026 Sprint Era v1 (`Top 10 → Q2`, unified grid), and **2027+ Sprint Era v2** (separate `Sprint Qualifying`, all-rider `Q1 Top 12 → Q2`, no MotoGP WarmUp, Pit Lane Sighting Laps).
+- **Track Weather (`Météo Piste`)** cards (sky, Dry/Wet track surface, air & asphalt temperatures, humidity) and contextual Race/Sprint **Starting Grid** previews.
+
+### 🧑‍🚀 Historical Riders & Teams Rosters + Previous Championships
+- True **per-season historical grids** (reconstructed from Broadcast `/teams` so past seasons show that exact year's lineup, team, bike, and official colors).
+- **Previous Championships history** in `Details & Visuals`:
+  - **Riders**: shows the last 3 GP seasons actually raced across **all** categories via `/riders/{legacyId}/statistics` — seamlessly handling Moto2/Moto3 rookies and multi-year paddock gaps.
+  - **Teams**: shows the last 3 prior seasons via Broadcast `legacy_id` bridging and sponsor-resilient franchise matching (`Repsol Honda ↔ Honda HRC`, `VR46`, `Pramac`, `Gresini`, `Tech3`, `Trackhouse`).
+  - Clicking any past season row jumps straight into **Standings** for that exact year and category.
+
+### 🎨 Official Visual Identity, HD Images & Mouse Ergonomics
+- **Official 24-bit TrueColor** team & rider badges (with 256-color and `--no-color` fallbacks) on a transparent terminal background (`Color::Reset`).
+- **Adaptive graphics**: native HD inline circuit maps, rider portraits, and team photos on **Kitty / Sixel / iTerm2** terminals, with high-resolution **2×4 Unicode Braille** fallbacks on text-only terminals, **`z` fullscreen zoom** (with circuit specs & sector legend), and **`o` OS HD viewer** (`xdg-open` / `open` / `start`).
+- **`btop`/`htop`-style interaction**: clickable tabs, sub-tabs, rows, footer buttons, and underlined **`↗` cross-view links** inside `Details & Visuals` (Event → Calendar, Rider ↔ Team, Past Season → Standings) backed by multi-step **Back history** (`Backspace`, `Alt+←`, right-click, `⌫ Back`), hover highlights, OSC 22 hand cursor (where supported), and native `Shift + drag` + `Ctrl+Shift+C` text copy.
+- **Developer Mode (`D` / `--dev`)**: live API & disk-cache request inspector with response latency, cache/ETag hit status, and detected terminal graphics protocol.
+
+### ⚡ Deep-Linking CLI, Offline Disk Cache & i18n
+- Every CLI subcommand **deep-links directly into the matching TUI screen** by default, or outputs structured stdout with `--cli`, `--json`, or `--format table|json|csv` (auto-detected when piped).
+- **ETag-backed local disk cache** for JSON responses and visual assets, enabling instant `--offline` browsing of historical seasons.
+- Built-in **English (`en`)** and **French (`fr`)** interface with live switching (`L`).
+
+---
+
+## Screenshots
+
+> Add your screenshots to [`docs/screenshots/`](docs/screenshots/README.md) (`live.png`, `standings.png`, `calendar-event.png`, `riders.png`, `teams.png`) and uncomment the gallery below.
+
+<!--
+| Live Timing & Track Weather | World Standings (v2) |
+| :---: | :---: |
+| ![Live Timing](docs/screenshots/live.png) | ![Standings](docs/screenshots/standings.png) |
+
+| Calendar Weekend & Circuit Map | Riders Roster & Previous Championships |
+| :---: | :---: |
+| ![Calendar Event](docs/screenshots/calendar-event.png) | ![Riders](docs/screenshots/riders.png) |
+-->
+
+---
+
+## Quick Start
+
+### Build & Run from Source
+
+Requires **Rust 1.85+** (Edition 2024). Pure-Rust TLS (`rustls`) — no system OpenSSL dependency required.
+
+```bash
+git clone https://github.com/box12a/GPterm.git
+cd GPterm
+cargo run --release
+```
+
+Or install the `gpterm` binary locally:
+
+```bash
+cargo install --path crates/gpterm
+```
+
+### Interactive TUI (Deep-Linking by Default)
+
+```bash
+# Launch the default Live Timing dashboard
+gpterm
+
+# Jump straight into Standings (BMW M Award, 2025)
+gpterm standings bmw --season 2025
+
+# Open a Grand Prix weekend or specific session classification
+gpterm event THA --season 2025
+gpterm session RAC --event THA --season 2025
+
+# Open Riders or Teams rosters for any season & category
+gpterm riders --season 2025 --category motogp
+gpterm teams --season 2026 --category moto2
+```
+
+### Scriptable CLI & Offline Mode
+
+```bash
+# Emit formatted tables, JSON, or CSV directly to stdout (no TUI)
+gpterm standings riders --season 2026 --cli
+gpterm standings teams --season 2026 --json | jq '.[0:3]'
+gpterm session RAC --event THA --season 2025 --format csv > race.csv
+
+# Switch language, browse offline from cache, or open Developer Mode
+gpterm --lang fr
+gpterm calendar --season 2025 --offline
+gpterm --dev
+```
 
 ---
 
@@ -31,17 +135,29 @@ Designed with a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `
 
 For the best visual and interactive experience — including **HD inline rider portraits, team photos, and circuit maps** as well as smooth **mouse click/hover feedback** — a **graphics-capable terminal emulator** (supporting Kitty, iTerm2, or Sixel graphics) is recommended:
 
-- **Tested with:** [Rio Terminal](https://rioterm.com/) (HD inline images and mouse hover/clicks verified).
-- **Also expected to work:** other modern graphics-capable terminals such as **Kitty**, **Ghostty**, **WezTerm**, **Foot**, and **iTerm2**.
-- **Text-only terminals** (e.g., COSMIC Terminal, GNOME Terminal, Alacritty) remain fully supported with automatic 2×4 Unicode Braille fallbacks and the `o` shortcut to open cached HD photos and circuit maps in your OS image viewer (or `--no-images` / `--no-mouse` if preferred).
+- **Tested with:** [Rio Terminal](https://rioterm.com/) (HD inline images, smooth incremental redraws, and mouse hover/clicks verified).
+- **Also expected to work:** **Kitty**, **Ghostty**, **WezTerm**, **Foot**, and **iTerm2** *(Kitty, Ghostty, Foot, and XTerm also display the dynamic OSC 22 pointing-hand cursor over clickable elements)*.
+- **Text-only terminals** (e.g., COSMIC Terminal, GNOME Terminal, Alacritty) remain fully supported with automatic 2×4 Unicode Braille fallbacks and the `o` shortcut to open cached HD photos and circuit maps in your OS image viewer (plus `--no-images`, `--ascii-flags`, and `--no-mouse` flags).
+- **Copy-paste tip:** Hold **`Shift + drag`** to select text natively in your terminal and press **`Ctrl+Shift+C`** to copy (or launch with `--no-mouse`).
+
+---
+
+## Roadmap
+
+GPterm is organized as a strictly modular Cargo workspace (`gpterm-api`, `gpterm-core`, `gpterm-tui`, `gpterm`) so future graphical apps (desktop, tablet, mobile) can reuse `gpterm-core` with zero terminal dependencies.
+
+- ✅ **Milestone 1** — Cargo workspace & `gpterm-api` (Results v1, World Standings v2, Broadcast, Timing Gateway, Media/ETag, fixtures & `wiremock` tests)
+- ✅ **Milestone 2** — UI-agnostic `gpterm-core` (multi-era 2027+ formats, official colors/flags, Track Weather, disk cache, EN/FR i18n) & scriptable `gpterm` CLI (`table`/`json`/`csv`)
+- ✅ **Milestone 3** — Interactive `gpterm-tui` (Live Timing + standby/countdown, Standings v2, Calendar/Event/Session, historical Riders/Teams + Previous Championships, HD/Braille visuals + `z`/`o`, `btop`-style mouse + `↗` cross-links + Back history, Dev Mode)
+- 🚧 **Milestone 4 (Next)** — **Broadcast Delay Sync** (anti-spoiler live buffer), **Session Recording & Local Replay** (`JSONL` capture with play/pause/speed/seek), **Terminal Analysis Charts** (lap gaps, position progression, rider comparisons), and **Configurable Alerts** (red flags, crashes/DNF, fastest laps).
 
 ---
 
 ## Documentation
 
 - [Documentation Index](docs/README.md)
-- [TUI Guide](docs/tui-guide.md)
-- [CLI Reference](docs/cli-reference.md)
+- [TUI Guide](docs/tui-guide.md) — Views, keyboard & mouse controls, `↗` links, Track Weather, HD/Braille visuals
+- [CLI Reference](docs/cli-reference.md) — Subcommands, global flags, piping, and `config.toml`
 - [ADR-0001: Modular Workspace Architecture](docs/adr/0001-modular-workspace-architecture.md)
 - [ADR-0002: Multi-Era Grand Prix Weekend Formats](docs/adr/0002-multi-era-weekend-formats.md)
 - [Agent & Contributor Guidelines](AGENTS.md)
