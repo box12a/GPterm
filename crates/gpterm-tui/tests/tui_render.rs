@@ -2817,3 +2817,58 @@ fn orders_live_details_weather_rider_separator_next_event_and_deduplicates_wide_
     let narrow_banner_next = narrow.lines().nth(5).expect("narrow banner next row");
     assert!(narrow_banner_next.contains("1d 04h"));
 }
+
+#[test]
+fn zoom_skips_background_image_reencode_and_fits_small_photos_natively() {
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Riders {
+            season: Some(SeasonYear::new(2026)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.use_braille_circuits = false;
+    let photo_url = "https://resources.motogp.com/rider-small.png".to_owned();
+    app.riders = vec![RiderProfile {
+        id: Some(gpterm_api::RiderUuid::new("rider-93")),
+        legacy_id: Some(1917),
+        full_name: "Marc MARQUEZ".to_owned(),
+        number: Some(93),
+        country_iso: Some("ES".to_owned()),
+        flag_emoji: Some("🇪🇸".to_owned()),
+        flag_url: None,
+        category_name: Some("MotoGP".to_owned()),
+        team_name: Some("Ducati Lenovo Team".to_owned()),
+        constructor_name: Some("Ducati".to_owned()),
+        color: OfficialColorPair::from_api_hex(Some("#cc0000"), Some("#ffffff")),
+        portrait_url: Some(photo_url.clone()),
+    }];
+    app.riders_table.select(Some(0));
+
+    // Create a small 80x80 portrait (10x5 cells at default 8x16 font size) in a StatefulProtocol.
+    let small_img = DynamicImage::ImageRgb8(RgbImage::from_pixel(80, 80, Rgb([200, 40, 40])));
+    let picker = ratatui_image::picker::Picker::halfblocks();
+    app.images
+        .insert(photo_url.clone(), picker.new_resize_protocol(small_img));
+    app.show_circuit_zoom = true;
+
+    // First zoomed frame encodes once for the fullscreen popup (skipping the occluded side panel).
+    let zoomed = render_to_string(&mut app, 140, 46);
+    assert!(zoomed.contains("Marc MARQUEZ"));
+    let proto = app.images.get_mut(&photo_url).expect("photo protocol");
+    assert!(
+        proto.last_encoding_result().is_some(),
+        "first zoomed frame should encode the zoomed photo once"
+    );
+
+    // Second zoomed frame at the same viewport must NOT re-encode (if the occluded background
+    // side panel had rendered the same protocol, it would have mutated last_encoding_area and
+    // forced a re-encode on every frame).
+    let _ = render_to_string(&mut app, 140, 46);
+    let proto = app.images.get_mut(&photo_url).expect("photo protocol");
+    assert!(
+        proto.last_encoding_result().is_none(),
+        "subsequent zoomed frame must reuse cached encoding without background double-encode"
+    );
+}

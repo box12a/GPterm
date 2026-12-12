@@ -11,9 +11,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
 use crate::app::{TuiApp, ZoomTarget};
-use crate::images::PhotoCrop;
 use crate::theme::TuiTheme;
-use crate::views::{render_circuit_image_box, render_photo_box};
+use crate::views::{render_zoomed_circuit_image_box, render_zoomed_photo_box};
 
 /// Renders the centered zoomed visual popup (circuit map, rider portrait, or team photo).
 pub fn render(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
@@ -74,7 +73,7 @@ fn render_circuit_zoom(
         .constraints([Constraint::Min(8), Constraint::Length(footer_h)])
         .split(inner);
 
-    render_circuit_image_box(frame, sections[0], app, circuit_url, circuit_name);
+    render_zoomed_circuit_image_box(frame, sections[0], app, circuit_url, circuit_name);
 
     let legend_lines = build_legend_lines(locale, theme, use_braille);
 
@@ -138,15 +137,7 @@ fn render_photo_zoom(
         .constraints([Constraint::Min(8), Constraint::Length(footer_h)])
         .split(inner);
 
-    render_photo_box(
-        frame,
-        sections[0],
-        app,
-        Some(photo_url),
-        subject,
-        PhotoCrop::Full,
-        false,
-    );
+    render_zoomed_photo_box(frame, sections[0], app, Some(photo_url), subject);
 
     let mut caption = vec![Line::from(Span::styled(
         format!(" {subject}"),

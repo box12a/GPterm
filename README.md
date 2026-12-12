@@ -91,10 +91,16 @@ cd GPterm
 cargo run --release
 ```
 
-Or install the `gpterm` binary locally:
+Or install the `gpterm` binary locally into `~/.cargo/bin`:
 
 ```bash
 cargo install --path crates/gpterm
+```
+
+If `gpterm` is not found after installation, make sure Cargo's `bin` directory is in your `PATH` (add this line to `~/.bashrc`, `~/.zshrc`, or `~/.profile` to make it permanent):
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
 ```
 
 ### Interactive TUI (Deep-Linking by Default)
