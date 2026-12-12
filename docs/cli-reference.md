@@ -13,7 +13,7 @@
 | `--format <table\|json\|csv>` | Select stdout output format (implies `--cli`) |
 | `--lang <en\|fr>` | Override interface language (default: `config.toml` > OS `LANG`/`LC_ALL` > `en`) |
 | `--offline` | Serve strictly from the local disk cache with zero network requests |
-| `--refresh` | Bypass cache reads and force fresh fetches from the MotoGP API |
+| `--refresh` | Bypass disk cache reads and force a fresh fetch from the MotoGP API *(in TUI mode, applies to the initial startup fetch then resumes normal caching; press `r` for one-shot refreshes)* |
 | `--no-color` | Disable 24-bit TrueColor ANSI official MotoGP colors (also respects `NO_COLOR`) |
 | `--no-images` | Disable terminal image rendering in TUI views |
 | `--ascii-flags` | Render fixed-width `[ES]`/`[FR]` ASCII tags instead of Unicode flag emojis in TUI tables |
@@ -27,6 +27,8 @@
 ## Subcommands
 
 ### Live Timing
+
+Displays the active or latest session with exact status badges (`LIVE`, `RED FLAG`, `INTERRUPTED`, `DELAYED`, or `FINISHED`), official rider colors, country flags, and pit status:
 ```bash
 gpterm live --cli
 gpterm live --json

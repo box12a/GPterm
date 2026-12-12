@@ -289,8 +289,8 @@ impl DiskCache {
     }
 
     /// Materializes a cached visual asset under `cache_dir()/assets/preview/<hash>.<ext>`
-    /// with a proper image extension (`.png`, `.jpg`, `.webp`, `.svg`) so native OS image
-    /// viewers (`xdg-open`, `open`, `start`) can open the high-resolution file directly.
+    /// with a proper image extension (`.png`, `.jpg`, `.webp`, `.svg`) so the native OS
+    /// default image viewer can open the high-resolution file directly.
     pub fn materialize_asset_file(&self, url: &str, asset: &CachedAsset) -> CoreResult<PathBuf> {
         let ext = infer_asset_extension(url, asset.content_type.as_deref(), &asset.bytes);
         let hex = sha256_hex(url);

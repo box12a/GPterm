@@ -24,8 +24,8 @@ GPterm/
     │   │   ├── client.rs           # MotoGpClient trait + MotoGpHttpClient (reqwest + rustls, retries, ETag)
     │   │   ├── error.rs            # ApiError (thiserror)
     │   │   ├── types.rs            # Strongly typed UUIDs, SeasonYear, SessionKind, Etag, ConditionalResponse
-    │   │   ├── endpoints/          # results.rs (v1 + v2 world-standings), broadcast.rs, live_timing.rs, media.rs
-    │   │   └── models/             # Defensive serde DTOs (common.rs, results.rs, broadcast.rs, live_timing.rs)
+    │   │   ├── endpoints/          # results.rs (v1 + v2 world-standings), broadcast.rs, live_timing.rs, assets.rs
+    │   │   └── models/             # Defensive null-safe serde DTOs (common.rs, results.rs, broadcast.rs, live_timing.rs)
     │   └── tests/
     │       ├── fixtures/           # Recorded/sanitized real MotoGP API v1 & v2 JSON payloads
     │       ├── deserialization.rs  # Real fixture & degraded payload deserialization tests
@@ -41,10 +41,10 @@ GPterm/
     │   │   ├── domain/             # Strongly typed domain models, multi-era WeekendFormat (incl. 2027+),
     │   │   │                       #   TrackWeather, DualTimeDisplay, NonClassifiedGroup, ChampionshipHistoryEntry
     │   │   ├── assets/             # Official hex color parser/contrast normalizer, ISO/IOC -> flag emoji
-    │   │   ├── cache/              # OS-standard disk cache (JSON TTL + ETag binary assets + materialize_asset_file)
+    │   │   ├── cache/              # OS-standard atomic disk cache (JSON TTL + ETag binary assets + materialize_asset_file)
     │   │   ├── config/             # config.toml schema & cross-platform ProjectDirs loader
     │   │   ├── i18n/               # Translation catalog (en, fr) and Locale / TextKey
-    │   │   ├── route.rs            # UI-agnostic Route & StandingsKind deep-link types
+    │   │   ├── app/                # UI-agnostic Route, StandingsKind, OutputFormat, Action & AppEvent types
     │   │   ├── trace.rs            # Developer Mode request/cache trace ring buffer (RequestTracer)
     │   │   └── error.rs            # CoreError (thiserror)
     │   └── tests/core_tests.rs     # In-memory FakeMotoGpClient unit & integration tests
@@ -53,13 +53,14 @@ GPterm/
     │   ├── Cargo.toml
     │   ├── src/
     │   │   ├── lib.rs
-    │   │   ├── app.rs              # TuiApp state, async background fetches, incremental dirty-flag loop,
-    │   │   │                       #   NavSnapshot history stack, PendingSelect fuzzy auto-highlight, info banners
-    │   │   ├── terminal.rs         # TerminalGuard (RAII, panic hook, mouse capture), FlagSafeBackend (DEC 2026
-    │   │   │                       #   + surgical flag row wipes + native Kitty/Sixel/iTerm2 guard), OSC 22 PointerShape
-    │   │   ├── theme.rs            # Transparent-bg MotoGP 24-bit TrueColor -> 256c -> Monochrome theme
-    │   │   ├── images.rs           # PNG/JPG/WebP + resvg SVG decoder, 2×4 Braille circuit & photo renderer,
-    │   │   │                       #   2×2 Quadrant renderer, OS HD viewer launcher (`o`)
+    │   │   ├── app.rs              # TuiApp state, pure async tokio::select! + EventStream loop, signal shutdown,
+    │   │   │                       #   task cancellation, bounded 24-image LRU + Braille cache, category reconciliation,
+    │   │   │                       #   NavSnapshot history stack, PendingSelect auto-highlight, info banners
+    │   │   ├── terminal.rs         # TerminalGuard (RAII, Once panic hook, cursor::Show cleanup, mouse capture),
+    │   │   │                       #   linear O(N) FlagSafeBackend (DEC 2026 + surgical flag row wipes), OSC 22 PointerShape
+    │   │   ├── theme.rs            # Transparent-bg MotoGP 24-bit TrueColor (incl. WT_SESSION/foot/rio) -> 256c -> Monochrome
+    │   │   ├── images.rs           # PNG/JPG/WebP + resvg SVG decoder, zero-copy Braille circuit & photo renderer,
+    │   │   │                       #   2×2 Quadrant renderer, detached OS HD viewer launcher (`o` via `open` crate)
     │   │   ├── input.rs            # Keybinding mapper, HitMap (clicks/hovers/scrolls), NavTarget cross-links
     │   │   ├── error.rs            # TuiError (thiserror)
     │   │   └── views/              # mod.rs, live.rs, standings.rs, calendar.rs, riders.rs, teams.rs,
@@ -113,8 +114,8 @@ gpterm (binary)
   - Teams bridge Broadcast `legacy_id` across seasons when preserved (e.g., `Trackhouse` ↔ `CryptoDATA RNF` on `legacy_id: 46`) and fall back to canonical MotoGP franchise matching (`Repsol Honda ↔ Honda HRC`, `VR46`, `Pramac`, `Gresini`, `Tech3`, `Trackhouse`).
 
 ### Rendering, Visuals & Mouse Architecture (`gpterm-tui`)
-- **Incremental Dirty-Flag Loop & `FlagSafeBackend`**: Redraws strictly when state changes (`needs_redraw`), wrapped in DEC Mode 2026 atomic updates (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`). Surgically wipes (`\x1b[2K`) only dirty rows containing Regional Indicator flag emojis while leaving native Kitty/Sixel/iTerm2 pixel overlays untouched.
-- **Adaptive Visuals**: Uses native `ratatui-image` pixel protocols on Kitty/Sixel/iTerm2 (sizing circuit boxes dynamically via `StatefulProtocol::size_for`), dual-color 2×4 Braille circuits and portraits on text-only terminals, fullscreen `z` zoom, and cross-platform `o` OS HD viewer launcher.
+- **Pure Async Event Loop & Linear `FlagSafeBackend`**: `run_tui` multiplexes `crossterm::event::EventStream` (non-blocking burst drain), `mpsc` background responses, a 250ms tick interval, and OS termination signals (`Ctrl+C`, plus `SIGTERM`/`SIGHUP` on Unix/macOS/BSD) inside `tokio::select!`. Redraws run strictly on `needs_redraw` wrapped in DEC Mode 2026 atomic updates (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`), using a single linear $O(N)$ pass in `FlagSafeBackend::draw` to surgically wipe (`\x1b[2K`) only dirty rows containing Regional Indicator flag emojis while leaving native Kitty/Sixel/iTerm2 pixel overlays untouched.
+- **Adaptive Bounded Visuals**: Uses native `ratatui-image` pixel protocols on Kitty/Sixel/iTerm2 (sizing circuit boxes dynamically via `StatefulProtocol::size_for`), zero-copy dual-color 2×4 Braille circuits and portraits on text-only terminals (cached in an 8-entry Braille frame cache), single-mode decoded image storage capped by a 24-entry LRU, fullscreen `z` zoom, and detached cross-platform `o` OS HD viewer launching via `open::that_detached` (native Win32 `ShellExecuteW` on Windows, zero Unix zombies).
 - **Mouse, Cross-Links & Back History**: Render-time `HitMap` tracks exact clickable regions (tabs, sub-tabs, rows, circuit/photo controls, footer, and exact text-only `↗` `DetailLineLink` spans), hover highlights, OSC 22 `PointerShape`, double-click Calendar drill-down, contextual left/right wheel scrolling, and a `NavSnapshot` back stack (`Backspace` / `Alt+←` / right-click / contextual `⌫ Back` footer button). Native terminal selection uses `Shift + drag` + `Ctrl+Shift+C` (or `--no-mouse`).
 
 ---
@@ -124,8 +125,8 @@ gpterm (binary)
 Using `directories::ProjectDirs::from("org", "gpterm", "gpterm")`:
 - **Config** (`config_dir()`): `config.toml` (`locale`, `default_category`, `broadcast_delay_secs`, `live_poll_interval_ms`, `show_images`, `enable_colors`, `emoji_flags`).
 - **Cache** (`cache_dir()`):
-  - `http/` — JSON responses keyed by endpoint + query hash, with TTL rules (no cache for live timing, short/medium TTL for current season, long TTL for completed historical seasons).
-  - `assets/` — Downloaded official PNG/SVG/JPG images indexed by URL hash with ETag `304 Not Modified` revalidation, plus materialized extension-preserving files for the `o` OS image viewer.
+  - `http/` — JSON responses written atomically via unique PID+sequence temporary files (`atomic_write`) and keyed by endpoint + query hash, with TTL rules (no disk cache for live timing; lightweight 60s in-memory enrichment cache for live weather & broadcast schedules; short/medium TTL for current season; long TTL for completed historical seasons).
+  - `assets/` — Downloaded official PNG/SVG/JPG images written atomically (including `touch_asset` after `304 Not Modified`), indexed by URL hash with ETag revalidation, plus materialized extension-preserving files for the `o` OS image viewer.
 - **Data** (`data_local_dir()`):
   - `recordings/` — Planned for Milestone 4 live timing JSONL captures (`YYYY-MM-DD_<event>_<category>_<session>.jsonl`).
 

@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#048] Sync user guides, architecture blueprint, API reference, and CLI/cache docstrings with pre-v0.1.0 audit fixes
+
+- **Timestamp (UTC)**: 2026-12-12T18:10:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `docs/sync-pre-v0.1.0-docs`
+- **Scope**: `docs`
+- **Commit**: Linked via `Journal-Ref: 2026-12#048`
+
+### Summary
+Synchronized `README.md`, `docs/{tui-guide.md,cli-reference.md}`, `.agents/context/{architecture.md,api-reference.md}`, `crates/gpterm-core/src/cache/mod.rs`, and `crates/gpterm/src/cli.rs` with all Lot 1–4 behavioral and portability improvements (Red Flag/delayed-start polling, one-shot `r` vs startup `--refresh`, category reconciliation, bounded LRU/Braille cache, linear `FlagSafeBackend`, `tokio::select!` + `SIGTERM`/`SIGHUP`, `WT_SESSION`/`Apple_Terminal` color detection, `open::that_detached`, atomic disk cache, and null-safe DTOs).
+
+### Files Changed
+- `[MOD]` `README.md`, `docs/{tui-guide.md,cli-reference.md}`, `.agents/context/{architecture.md,api-reference.md}`, `crates/gpterm-core/src/cache/mod.rs`, `crates/gpterm/src/cli.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (100 passed, 1 ignored), `cargo doc` -> PASS
+
+### Known Issues & Follow-ups
+- Documentation is now 100% aligned with `develop` for the pre-`v0.1.0` counter-audit.
+
+---
+
 ## [2026-12#047] Lot 4 pre-v0.1.0 fixes: async `tokio::select!` event loop, `SIGTERM`/`SIGHUP` terminal cleanup, cross-platform `ColorMode`/`open`, release checklist & Milestone 4 `LiveEngine` plan
 
 - **Timestamp (UTC)**: 2026-12-12T18:05:00Z
@@ -211,28 +233,6 @@ Replaced `FilterType::Lanczos3` (which introduced ringing halos/noise when enlar
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (79 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#038] Use `FilterType::Lanczos3` anti-aliased image scaling and 1920px SVG rasterization
-
-- **Timestamp (UTC)**: 2026-12-12T14:31:10Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/tui-smooth-image-scaling`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#038`
-
-### Summary
-Replaced `Resize::Scale(None)` (which defaulted to jagged nearest-neighbor `FilterType::Nearest` in `ratatui-image`) with `Resize::Scale(Some(FilterType::Lanczos3))` across `render_image_box` and `compute_circuit_box_height` for crisp anti-aliased scaling of HD circuits and photos, raised `SVG_MAX_EDGE_PX` from `1280` to `1920` (with `.clamp(0.1, 16.0)` and `.round()` for exact aspect ratios), and added a 1920px SVG rasterization regression test.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/{images.rs,views/mod.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.
