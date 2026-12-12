@@ -583,3 +583,55 @@ async fn renders_native_v2_teams_and_constructors_standings() {
     assert!(ctors_str.contains("Aprilia"));
     assert!(ctors_str.contains("635"));
 }
+
+#[tokio::test]
+async fn cli_live_renders_red_flag_interrupted_and_delayed_badges_accurately() {
+    let config = AppConfig::default();
+
+    for (status_code, expected_badge) in [
+        ("R", "[RED FLAG]"),
+        ("I", "[INTERRUPTED]"),
+        ("D", "[DELAYED]"),
+        ("F", "[FINISHED]"),
+    ] {
+        let server = MockServer::start().await;
+        let payload = format!(
+            r#"{{
+                "head": {{
+                    "category": "MotoGP",
+                    "event_tv_name": "THAILAND GP",
+                    "event_shortname": "THA",
+                    "circuit_name": "Chang International Circuit",
+                    "session_shortname": "RAC",
+                    "session_status_id": "{status_code}"
+                }},
+                "rider": {{}}
+            }}"#
+        );
+        Mock::given(method("GET"))
+            .and(path("/timing-gateway/livetiming-lite"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(payload, "application/json"))
+            .mount(&server)
+            .await;
+
+        let temp = TempDir::new().expect("tempdir");
+        let cli = Cli::parse_from(["gpterm", "live", "--cli", "--no-color", "--lang", "en"]);
+        let service = mock_service(&server, &temp, &cli).expect("mock service");
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        run_cli(&cli, &config, &service, true, &mut out, &mut err)
+            .await
+            .expect("live cli render");
+        let stdout_str = String::from_utf8(out).expect("utf8");
+        assert!(
+            stdout_str.contains(expected_badge),
+            "expected {expected_badge} for status '{status_code}', got: {stdout_str}"
+        );
+        if status_code != "F" {
+            assert!(
+                !stdout_str.contains("[FINISHED]"),
+                "status '{status_code}' must not be mislabeled as FINISHED"
+            );
+        }
+    }
+}

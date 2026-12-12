@@ -32,6 +32,9 @@ impl RgbColor {
     /// Returns `None` on invalid lengths or non-hexadecimal characters without panicking.
     pub fn parse_hex(raw: &str) -> Option<Self> {
         let hex = raw.trim().trim_start_matches('#');
+        if !hex.is_ascii() {
+            return None;
+        }
         match hex.len() {
             6 => {
                 let r = u8::from_str_radix(&hex[0..2], 16).ok()?;

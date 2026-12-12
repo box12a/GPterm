@@ -15,6 +15,7 @@ use crate::types::SessionKind;
 #[serde(default)]
 pub struct LiveTimingFeedDto {
     /// Active or most recent session header metadata.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub head: LiveTimingHeadDto,
     /// Map of riders keyed by order string (`"1"`, `"2"`, ...).
     #[serde(deserialize_with = "deserialize_map_or_empty_seq")]
@@ -93,10 +94,10 @@ impl LiveTimingHeadDto {
 
     /// Returns `true` when the live timing gateway indicates an actively running session.
     pub fn is_session_live(&self) -> bool {
-        matches!(
-            self.session_status_id.as_deref().map(str::trim),
-            Some("S" | "L" | "LIVE" | "STARTED")
-        )
+        self.session_status_id
+            .as_deref()
+            .map(|s| s.trim().to_ascii_uppercase())
+            .is_some_and(|upper| matches!(upper.as_str(), "S" | "L" | "LIVE" | "STARTED"))
     }
 }
 

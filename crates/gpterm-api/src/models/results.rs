@@ -25,7 +25,7 @@ pub struct SeasonDto {
     /// Calendar year (e.g., `2025`, `2027`).
     pub year: SeasonYear,
     /// Whether MotoGP currently marks this season as the active/current season.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub current: bool,
     /// Optional active flag returned on nested season objects.
     #[serde(default)]
@@ -38,6 +38,7 @@ pub struct ResultsCategoryDto {
     /// Results API category UUID (distinct from Broadcast API category UUIDs; link via `legacy_id`).
     pub id: CategoryUuid,
     /// Official category display name (e.g., `"MotoGP™"`, `"Moto2™"`, `"Moto3™"`, `"MotoE™"`).
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub name: String,
     /// Shared numeric legacy identifier (e.g., `3` for MotoGP, `2` for Moto2, `1` for Moto3).
     #[serde(default)]
@@ -78,7 +79,7 @@ pub struct ResultsEventDto {
     /// Results API event UUID.
     pub id: EventUuid,
     /// Official event name (e.g., `"GRAND PRIX OF THAILAND"`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub name: String,
     /// Title-sponsored event name (e.g., `"PT Grand Prix of Thailand"`).
     #[serde(default)]
@@ -90,7 +91,7 @@ pub struct ResultsEventDto {
     #[serde(default)]
     pub short_name: Option<String>,
     /// Whether this event is an official test rather than a championship Grand Prix.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub test: bool,
     /// Event status (e.g., `"FINISHED"`, `"NOT-STARTED"`, `"LIVE"`).
     #[serde(default)]
@@ -140,7 +141,11 @@ pub struct ResultsSessionDto {
     /// Results API session UUID.
     pub id: SessionUuid,
     /// Raw API session type code (e.g., `"FP"`, `"PR"`, `"Q"`, `"SQ"`, `"SPR"`, `"WUP"`, `"RAC"`).
-    #[serde(rename = "type", default)]
+    #[serde(
+        rename = "type",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     pub session_type: String,
     /// Optional session sequence number (e.g., `Some(1)` for `FP1` / `Q1`).
     #[serde(default)]
@@ -253,6 +258,7 @@ pub struct ClassificationEntryDto {
     #[serde(deserialize_with = "deserialize_opt_positive_u32")]
     pub position: Option<u32>,
     /// Rider identity and cross-reference IDs.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub rider: ResultsRiderDto,
     /// Rider's team for this session.
     pub team: Option<ResultsTeamDto>,
@@ -345,6 +351,7 @@ pub struct GridPositionDto {
     /// Team display name.
     pub team_name: Option<String>,
     /// Rider reference.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub rider: ResultsRiderDto,
     /// Category reference.
     pub category: Option<ResultsCategoryDto>,
@@ -359,6 +366,7 @@ pub struct RiderStandingEntryDto {
     /// World championship position.
     pub position: Option<u32>,
     /// Rider details.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub rider: ResultsRiderDto,
     /// Rider's team (nested object in legacy `v1` payloads).
     pub team: Option<ResultsTeamDto>,
@@ -489,6 +497,7 @@ pub struct WorldStandingsClassificationDto {
 #[serde(default)]
 pub struct WorldStandingsResponseDto {
     /// Classification payload (exactly one of `rider`, `constructor`, or `team` is non-empty).
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub classification: WorldStandingsClassificationDto,
     /// Official PDF and XML report URLs.
     pub files: Option<WorldStandingsFilesDto>,
@@ -506,6 +515,7 @@ pub struct StandingsResponseDto {
     #[serde(rename = "xmlFile")]
     pub xml_file: Option<String>,
     /// Ordered rider standings entries.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub classification: Vec<RiderStandingEntryDto>,
 }
 
@@ -518,6 +528,7 @@ pub struct BmwAwardEntryDto {
     /// Qualifying championship position.
     pub position: Option<u32>,
     /// Rider details.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub rider: ResultsRiderDto,
     /// Team details.
     pub team: Option<ResultsTeamDto>,
@@ -538,5 +549,6 @@ pub struct BmwAwardResponseDto {
     /// Official BMW M Award PDF URL.
     pub file: Option<String>,
     /// Ordered BMW M Award qualifying standings entries.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub classification: Vec<BmwAwardEntryDto>,
 }

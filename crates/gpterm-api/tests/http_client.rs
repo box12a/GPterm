@@ -483,3 +483,87 @@ async fn downloads_binary_assets_with_etag_support() {
         .expect("conditional asset revalidation");
     assert!(cached.is_not_modified());
 }
+
+#[tokio::test]
+async fn deserializes_explicit_null_blocks_in_live_timing_results_and_broadcast_payloads() {
+    let server = MockServer::start().await;
+
+    mount_json(
+        &server,
+        "/timing-gateway/livetiming-lite",
+        &[],
+        r#"{"head": null, "rider": null, "event": null}"#,
+    )
+    .await;
+    mount_json(
+        &server,
+        "/v2/results/world-standings",
+        &[
+            ("category", "cat-1"),
+            ("season", "s-2027"),
+            ("type", "rider"),
+        ],
+        r#"{"classification": null, "files": null, "official": null}"#,
+    )
+    .await;
+    mount_json(
+        &server,
+        "/results/session/s1/classification",
+        &[("test", "false")],
+        r#"{"classification": [{"position": 1, "rider": null, "total_laps": null}], "records": null, "files": null}"#,
+    )
+    .await;
+    mount_json(
+        &server,
+        "/events",
+        &[("seasonYear", "2027")],
+        r#"[{"id": "ev-1", "broadcasts": [{"shortname": "FP1", "has_timing": null, "is_live": null, "is_live_timing": null}], "schedule": {"options": null}}]"#,
+    )
+    .await;
+    mount_json(
+        &server,
+        "/riders/8093/statistics",
+        &[],
+        r#"[{"season": "2026", "starts": null, "first_position": null, "second_position": null, "third_position": null, "podiums": null, "poles": null}]"#,
+    )
+    .await;
+
+    let client = fast_client(&server).expect("mock client");
+
+    let live = client
+        .live_timing_lite()
+        .await
+        .expect("null live timing feed must not fail");
+    assert!(live.ordered_riders().is_empty());
+    assert!(!live.head.is_session_live());
+
+    let ws = client
+        .world_standings(
+            &SeasonUuid::new("s-2027"),
+            &CategoryUuid::new("cat-1"),
+            gpterm_api::models::results::WorldStandingKind::Rider,
+        )
+        .await
+        .expect("null world standings classification must not fail");
+    assert!(ws.classification.rider.is_empty());
+
+    let cls = client
+        .session_classification(&SessionUuid::new("s1"), false)
+        .await
+        .expect("null rider in classification row must not fail");
+    assert_eq!(cls.classification.len(), 1);
+
+    let events = client
+        .broadcast_events(SeasonYear::new(2027))
+        .await
+        .expect("null booleans/options in broadcast event must not fail");
+    assert_eq!(events.len(), 1);
+    assert!(!events[0].broadcasts[0].is_live);
+
+    let stats = client
+        .rider_statistics(8093)
+        .await
+        .expect("null numeric counters in rider stats must not fail");
+    assert_eq!(stats.len(), 1);
+    assert_eq!(stats[0].starts, 0);
+}

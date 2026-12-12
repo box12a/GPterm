@@ -10,10 +10,12 @@ use gpterm_core::domain::{
     BmwAwardStandings, EventDetail, EventSummary, GroupStandings, LiveTimingSnapshot, RiderProfile,
     RiderStandings, SessionClassification, SpeedKind, TeamProfile,
 };
-use gpterm_core::{CacheClearReport, CacheStats, GridTarget, TextKey};
+use gpterm_core::{CacheClearReport, CacheStats, GridTarget, LiveSessionState, TextKey};
 
 use crate::output::RenderContext;
-use crate::output::ansi::{bold, dim, live_badge, paint_badge, paint_swatch_label, visible_width};
+use crate::output::ansi::{
+    bold, dim, live_state_badge, paint_badge, paint_swatch_label, visible_width,
+};
 use crate::output::csv_out::format_points;
 
 enum TableLine {
@@ -496,12 +498,15 @@ pub fn write_live_timing_table<W: Write>(
     ctx: RenderContext,
     snap: &LiveTimingSnapshot,
 ) -> Result<()> {
-    let status_text = if snap.is_live {
-        ctx.locale.t(TextKey::BadgeLive)
-    } else {
-        ctx.locale.t(TextKey::BadgeFinished)
+    let state = snap.session_state();
+    let status_text = match state {
+        LiveSessionState::Live => ctx.locale.t(TextKey::BadgeLive),
+        LiveSessionState::RedFlag => ctx.locale.t(TextKey::BadgeRedFlag),
+        LiveSessionState::Interrupted => ctx.locale.t(TextKey::BadgeInterrupted),
+        LiveSessionState::Delayed => ctx.locale.t(TextKey::BadgeDelayed),
+        LiveSessionState::Finished => ctx.locale.t(TextKey::BadgeFinished),
     };
-    let badge = live_badge(status_text, snap.is_live, ctx.use_color);
+    let badge = live_state_badge(status_text, state, ctx.use_color);
     let title = format!(
         "{badge} {} — {} {} ({})",
         ctx.locale.t(TextKey::TitleLiveTiming),

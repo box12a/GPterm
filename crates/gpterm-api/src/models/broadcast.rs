@@ -153,10 +153,13 @@ pub struct EventBroadcastSlotDto {
     /// Scheduled lap count when applicable.
     pub num_laps: Option<u32>,
     /// Whether live timing is available for this slot.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub has_timing: bool,
     /// Whether this slot is currently live.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub is_live: bool,
     /// Whether live timing is currently streaming.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub is_live_timing: bool,
     /// Zero-based Grand Prix weekend day index (`0` = Thursday, `1` = Friday, `2` = Saturday, `3` = Sunday).
     pub gp_day: Option<u8>,
@@ -185,6 +188,7 @@ pub struct ScheduleDayOptionDto {
 #[serde(default)]
 pub struct EventScheduleDto {
     /// Ordered list of weekend days.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub options: Vec<ScheduleDayOptionDto>,
     /// Currently selected day index.
     pub selected_day: Option<u8>,
@@ -322,8 +326,10 @@ pub struct CareerStepDto {
     /// Short rider-number code (e.g., `"MM93"`, `"SG03"`).
     pub short_nickname: Option<String>,
     /// Whether this is the rider's active career step.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub current: bool,
     /// Whether the rider is currently listed on the starting grid.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub in_grid: bool,
     /// Official rider visual assets for this season.
     pub pictures: Option<RiderPicturesDto>,
@@ -358,6 +364,7 @@ pub struct BroadcastRiderDto {
     /// Retirement year if retired.
     pub retired_year: Option<u16>,
     /// Whether the rider is retired.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub retired: bool,
     /// Whether the rider is a MotoGP Legend (present on rider detail endpoint).
     pub legend: Option<bool>,
@@ -416,16 +423,22 @@ pub struct RiderSeasonStatDto {
     /// Constructor name for that season (e.g., `"Ducati"`, `"Kalex"`, `"CFMOTO"`).
     pub constructor: Option<String>,
     /// Number of Grand Prix race starts in that season.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub starts: u32,
     /// Race victories (`1st` place finishes).
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub first_position: u32,
     /// Second-place finishes.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub second_position: u32,
     /// Third-place finishes.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub third_position: u32,
     /// Total Grand Prix podiums.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub podiums: u32,
     /// Pole positions.
+    #[serde(deserialize_with = "deserialize_null_default")]
     pub poles: u32,
     /// Total championship points (may be fractional, e.g., `154.5`).
     #[serde(deserialize_with = "deserialize_opt_f64_from_any")]
