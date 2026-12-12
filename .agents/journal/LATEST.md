@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#051] Fix 250ms `EventStream::now_or_never()` input latency bug and clear stale background `HitMap` zones in zoom/help popups
+
+- **Timestamp (UTC)**: 2026-12-12T18:35:08Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/tui-eventstream-input-latency`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#051`
+
+### Summary
+Eliminated a 250ms–500ms input latency and missed/double-toggled zoom bug caused by `EventStream::next().now_or_never()` poisoning Crossterm 0.29's background reader thread with a no-op waker. Switched burst draining to non-blocking `crossterm::event::poll(Duration::ZERO)` + `event::read()`, exited burst draining immediately on popup toggle (`z`/`?`), cleared stale background `HitMap` click targets inside `circuit_zoom::render` and `help::render`, and added a popup hit-map isolation regression test.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-tui/src/{app.rs,views/circuit_zoom.rs,views/help.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt`, `cargo clippy -D warnings`, `cargo test` (101 passed, 1 ignored), `cargo doc`, `GPTERM_CORE_CLEAN`, `PURE_RUSTLS_OK`, `ZERO_PANIC_MACROS` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#050] Polish final `.agents/context/` details for `v0.1.0` (`api-reference.md`, `product-spec.md`, `architecture.md`)
 
 - **Timestamp (UTC)**: 2026-12-12T18:25:03Z
@@ -211,28 +233,6 @@ Integrated all 7 official Rio Terminal screenshots (`gpterm.png` fullscreen hero
 
 ### Verification
 - Verified all 7 image paths exist under `docs/screenshots/` and match every link in `README.md` and `docs/screenshots/README.md`.
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#041] Toggle Live footer `Space Auto` / red `Space Manual` indicator and resolve Cargo manifest & yanked lockfile warnings
-
-- **Timestamp (UTC)**: 2026-12-12T15:07:56Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/tui-manual-footer-and-cargo-warnings`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#041`
-
-### Summary
-Updated the contextual Live footer to toggle dynamically between `Space Auto` / `Espace Auto` and bold MotoGP-red `Space Manual` / `Espace Manuel` (`TuiTheme::manual_refresh_indicator`, routed through `gpterm-core` i18n `FooterAutoRefreshOn` / `FooterAutoRefreshOff`) when auto-refresh is paused. Fixed all new Cargo warnings after toolchain update: inherited `keywords.workspace = true` and `categories.workspace = true` in `crates/gpterm/Cargo.toml`, removed unused `chrono` dependency from `crates/gpterm-api/Cargo.toml`, and updated yanked `serde`/`serde_core`/`serde_derive` (`1.0.229 -> 1.0.230`) and `pin-project-lite` (`0.2.18 -> 0.2.19`) in `Cargo.lock`.
-
-### Files Changed
-- `[MOD]` `Cargo.lock`, `crates/gpterm/Cargo.toml`, `crates/gpterm-api/Cargo.toml`, `crates/gpterm-core/src/i18n/mod.rs`, `crates/gpterm-tui/src/{theme.rs,views/mod.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (81 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

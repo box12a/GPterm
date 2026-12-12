@@ -3335,3 +3335,67 @@ fn restore_terminal_best_effort_is_idempotent_when_inactive() {
     gpterm_tui::terminal::restore_terminal_best_effort();
     gpterm_tui::terminal::restore_terminal_best_effort();
 }
+
+#[test]
+fn zoom_popup_clears_background_hit_zones_and_closes_only_on_outside_or_right_click() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mouse = |kind: MouseEventKind, column: u16, row: u16| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Riders {
+            season: Some(SeasonYear::new(2026)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.riders = vec![RiderProfile {
+        id: Some(gpterm_api::RiderUuid::new("r-46")),
+        legacy_id: Some(46),
+        full_name: "Valentino ROSSI".to_owned(),
+        number: Some(46),
+        country_iso: Some("IT".to_owned()),
+        flag_emoji: Some("🇮🇹".to_owned()),
+        flag_url: None,
+        category_name: Some("MotoGP".to_owned()),
+        team_name: Some("Movistar Yamaha MotoGP".to_owned()),
+        constructor_name: Some("Yamaha".to_owned()),
+        color: OfficialColorPair::from_api_hex(Some("#0022aa"), Some("#ffffff")),
+        portrait_url: Some("https://resources.motogp.com/rossi.png".to_owned()),
+    }];
+    app.riders_table.select(Some(0));
+
+    // Render normal view -> locate `(z) Zoom` and `(o) Open HD` on the right-hand side panel.
+    let screen = render_to_string(&mut app, 132, 36);
+    let (z_col, z_row) = find_text_pos(&screen, "(z) Zoom").expect("(z) Zoom button");
+    let (o_col, o_row) = find_text_pos(&screen, "(o) Open HD").expect("(o) Open HD button");
+
+    // Clicking `(z) Zoom` opens the fullscreen popup.
+    let open_zoom =
+        app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), z_col, z_row));
+    assert!(!open_zoom.needs_fetch);
+    assert!(app.show_circuit_zoom);
+
+    // Render with zoom popup open -> background `(z)` and `(o)` hitboxes MUST be cleared.
+    let _ = render_to_string(&mut app, 132, 36);
+    let inside_o =
+        app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), o_col, o_row));
+    assert!(
+        !inside_o.open_external,
+        "clicking inside zoom popup over old background `(o)` coordinates must not trigger external open"
+    );
+    assert!(
+        app.show_circuit_zoom,
+        "clicking inside zoom popup over old background coordinates must keep popup open"
+    );
+
+    // Clicking outside the centered 96%x94% popup (corner 0, 0) closes it cleanly.
+    let _ = app.apply_mouse_event(mouse(MouseEventKind::Down(MouseButton::Left), 0, 0));
+    assert!(!app.show_circuit_zoom);
+}
