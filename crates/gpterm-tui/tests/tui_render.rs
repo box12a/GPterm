@@ -49,10 +49,12 @@ fn sample_live_snapshot() -> LiveTimingSnapshot {
         event_name: "VALENCIA TEST".to_owned(),
         circuit_name: "Circuit Ricardo Tormo".to_owned(),
         session_shortname: "FP2".to_owned(),
+        session_name: Some("Session 2".to_owned()),
         session_kind: SessionKind::FreePractice,
         is_live: true,
         status_code: Some("S".to_owned()),
-        date_formatted: Some("Tue 1 Dec 2026".to_owned()),
+        date_formatted: Some("13:20 - 01/12/2026".to_owned()),
+        total_laps: None,
         remaining: Some("42:10".to_owned()),
         country_iso: Some("ES".to_owned()),
         flag_emoji: Some("🇪🇸".to_owned()),
@@ -89,11 +91,13 @@ fn sample_live_snapshot() -> LiveTimingSnapshot {
                 team_name: Some("Ducati Lenovo Team".to_owned()),
                 bike_name: Some("Ducati".to_owned()),
                 best_lap: Some("1'29.102".to_owned()),
+                best_lap_num: Some(18),
                 last_lap: Some("1'29.450".to_owned()),
                 laps: Some(24),
                 gap_first: Some("0.000".to_owned()),
                 gap_prev: None,
                 status: Some("CL".to_owned()),
+                track_status: Some("O".to_owned()),
                 on_pit: false,
                 color: ducati,
             },
@@ -106,11 +110,13 @@ fn sample_live_snapshot() -> LiveTimingSnapshot {
                 team_name: Some("Honda HRC Castrol".to_owned()),
                 bike_name: Some("Honda".to_owned()),
                 best_lap: Some("1'29.310".to_owned()),
+                best_lap_num: Some(15),
                 last_lap: Some("1'29.800".to_owned()),
                 laps: Some(19),
-                gap_first: Some("+0.208".to_owned()),
-                gap_prev: Some("+0.208".to_owned()),
+                gap_first: Some("0.208".to_owned()),
+                gap_prev: Some("0.077".to_owned()),
                 status: Some("CL".to_owned()),
+                track_status: Some("B".to_owned()),
                 on_pit: true,
                 color: honda,
             },
@@ -770,7 +776,7 @@ fn locks_season_and_category_on_live_tab_and_renders_contextual_footer_and_next_
     assert!(!live_footer.contains("c Cat"));
     assert!(live_footer.contains("Space Auto"));
 
-    let live_screen = render_to_string(&mut app, 128, 36);
+    let live_screen = render_to_string(&mut app, 128, 42);
     assert!(live_screen.contains("Last Session — Finished"));
     assert!(live_screen.contains("Standby • auto"));
     // `[Standby • auto ...]` sits on the table header row alongside `Last Session — Finished`, not in the top banner.
@@ -964,7 +970,7 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
 
     app.raw_images.insert(circuit_url, dyn_img);
 
-    let live_screen = render_to_string(&mut app, 136, 52);
+    let live_screen = render_to_string(&mut app, 136, 58);
     // Verify exact 2-column horizontal alignment:
     // Left edge of the " FINISHED " pill box aligns with "Next Event", and both descriptions align.
     let fin_line = live_screen
@@ -1191,11 +1197,13 @@ fn groups_non_classified_riders_in_live_timing_with_localized_headers() {
         team_name: Some("Ducati Lenovo Team".to_owned()),
         bike_name: Some("Ducati".to_owned()),
         best_lap: None,
+        best_lap_num: None,
         last_lap: None,
         laps: Some(0),
         gap_first: None,
         gap_prev: None,
         status: Some("NC".to_owned()),
+        track_status: Some("B".to_owned()),
         on_pit: true,
         color: None,
     });
@@ -2054,12 +2062,14 @@ fn mouse_clicks_select_live_rows_wheel_scrolls_and_footer_actions() {
         team_name: Some("Test Team".to_owned()),
         bike_name: Some("Ducati".to_owned()),
         best_lap: None,
+        best_lap_num: None,
         last_lap: None,
         gap_first: None,
         gap_prev: None,
         laps: Some(0),
         on_pit: false,
         status: Some("NC".to_owned()),
+        track_status: None,
         color: None,
     });
     snap.circuit_asset_url =
@@ -2871,4 +2881,47 @@ fn zoom_skips_background_image_reencode_and_fits_small_photos_natively() {
         proto.last_encoding_result().is_none(),
         "subsequent zoomed frame must reuse cached encoding without background double-encode"
     );
+}
+
+#[test]
+fn renders_enriched_live_session_and_rider_telemetry_in_en_and_fr() {
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    let mut snap = sample_live_snapshot();
+    snap.total_laps = Some(25);
+    app.live = Some(snap);
+    // Select P2 rider (Fabio QUARTARARO) who has bike, best_lap_num/laps, leader+prev gaps, and Pit.
+    app.live_table.select(Some(1));
+
+    let en = render_to_string(&mut app, 136, 48);
+    assert!(en.contains("Session: Session 2 • 13:20 - 01/12/2026"));
+    assert!(en.contains("Distance: 25 laps"));
+    assert!(en.contains("Bike: Honda"));
+    assert!(en.contains("Best: 1'29.310 (Lap 15/19)"));
+    assert!(en.contains("Last: 1'29.800"));
+    assert!(en.contains("Gap: +0.208 leader • +0.077 prev"));
+    assert!(en.contains("Track: In Pit (Box)"));
+
+    // Select P1 leader (Marc MARQUEZ): On Track, no redundant +0.000 Gap line.
+    app.live_table.select(Some(0));
+    let en_leader = render_to_string(&mut app, 136, 48);
+    assert!(en_leader.contains("Bike: Ducati"));
+    assert!(en_leader.contains("Best: 1'29.102 (Lap 18/24)"));
+    assert!(en_leader.contains("Track: On Track"));
+    assert!(!en_leader.contains("Gap:"));
+
+    // Switch to French locale and verify full i18n coverage.
+    app.locale = Locale::Fr;
+    app.live_table.select(Some(1));
+    let fr = render_to_string(&mut app, 136, 48);
+    assert!(fr.contains("Séance: Session 2 • 13:20 - 01/12/2026"));
+    assert!(fr.contains("Distance: 25 tours"));
+    assert!(fr.contains("Moto: Honda"));
+    assert!(fr.contains("Meilleur: 1'29.310 (Tour 15/19)"));
+    assert!(fr.contains("Dernier: 1'29.800"));
+    assert!(fr.contains("Écart: +0.208 leader • +0.077 préc."));
+    assert!(fr.contains("Piste: Aux stands"));
 }

@@ -531,6 +531,7 @@ fn build_live_side_content(
             app,
         );
     }
+    lines.extend(format_live_session_meta_lines(app, snapshot));
     lines.extend(format_live_detail_refresh_lines(app, snapshot));
 
     if let Some(weather) = snapshot.weather.as_ref().filter(|w| !w.is_empty()) {
@@ -570,6 +571,7 @@ fn append_live_rider_lines(
     rider: &gpterm_core::domain::LiveRiderRow,
     live_cat_slug: Option<String>,
 ) {
+    let locale = app.locale;
     let theme = app.theme;
     lines.push(Line::default());
     let badge = Span::styled(
@@ -607,11 +609,170 @@ fn append_live_rider_lines(
             app,
         );
     }
-    if let Some(best) = &rider.best_lap {
-        lines.push(Line::from(format!("  Best: {best}")));
+    if let Some(bike) = rider
+        .bike_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {}: ", locale.t(TextKey::LabelBike)),
+                theme.muted(),
+            ),
+            Span::raw(bike.to_owned()),
+        ]));
     }
-    if let Some(last) = &rider.last_lap {
-        lines.push(Line::from(format!("  Last: {last}")));
+    if let Some(best) = meaningful_lap_time(rider.best_lap.as_deref()) {
+        let lap_suffix = match (rider.best_lap_num, rider.laps.filter(|&n| n > 0)) {
+            (Some(best_n), Some(total)) => {
+                format!(" ({} {best_n}/{total})", locale.t(TextKey::UnitLapShort))
+            }
+            (Some(best_n), None) => format!(" ({} {best_n})", locale.t(TextKey::UnitLapShort)),
+            (None, _) => String::new(),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {}: ", locale.t(TextKey::LabelBestLap)),
+                theme.muted(),
+            ),
+            Span::raw(format!("{best}{lap_suffix}")),
+        ]));
+    }
+    if let Some(last) = meaningful_lap_time(rider.last_lap.as_deref()) {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {}: ", locale.t(TextKey::LabelLastLap)),
+                theme.muted(),
+            ),
+            Span::raw(last.to_owned()),
+        ]));
+    }
+    if let Some(gap_summary) = format_live_rider_gap_summary(rider, locale) {
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {}: ", locale.t(TextKey::LabelGap)),
+                theme.muted(),
+            ),
+            Span::raw(gap_summary),
+        ]));
+    }
+    if let Some((status_text, is_on_track)) = resolve_live_track_status(rider, locale) {
+        let value_style = if is_on_track {
+            theme.cutoff_line()
+        } else {
+            theme.muted()
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {}: ", locale.t(TextKey::LabelTrackStatus)),
+                theme.muted(),
+            ),
+            Span::styled(status_text, value_style),
+        ]));
+    }
+}
+
+fn format_live_session_meta_lines(
+    app: &TuiApp,
+    snapshot: &gpterm_core::domain::LiveTimingSnapshot,
+) -> Vec<Line<'static>> {
+    let locale = app.locale;
+    let theme = app.theme;
+    let mut out = Vec::new();
+
+    let session_label = snapshot
+        .session_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let date_label = snapshot
+        .date_formatted
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let session_value = match (session_label, date_label) {
+        (Some(name), Some(dt)) => Some(format!("{name} • {dt}")),
+        (Some(name), None) => Some(name.to_owned()),
+        (None, Some(dt)) => Some(dt.to_owned()),
+        (None, None) => None,
+    };
+    if let Some(val) = session_value {
+        out.push(Line::from(vec![
+            Span::styled(
+                format!("{}: ", locale.t(TextKey::LabelSession)),
+                theme.table_header(),
+            ),
+            Span::styled(val, theme.muted()),
+        ]));
+    }
+    if let Some(total_laps) = snapshot.total_laps.filter(|&n| n > 0) {
+        out.push(Line::from(vec![
+            Span::styled(
+                format!("{}: ", locale.t(TextKey::LabelRaceDistance)),
+                theme.table_header(),
+            ),
+            Span::raw(format!("{total_laps} {}", locale.t(TextKey::UnitLaps))),
+        ]));
+    }
+    out
+}
+
+fn meaningful_lap_time(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "0.000" && *s != "0")
+}
+
+fn normalize_gap_token(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || trimmed == "0.000" || trimmed == "+0.000" || trimmed == "0" {
+        return None;
+    }
+    if trimmed.starts_with('+') || trimmed.starts_with('-') {
+        Some(trimmed.to_owned())
+    } else if trimmed.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && !trimmed.to_ascii_lowercase().contains("lap")
+    {
+        Some(format!("+{trimmed}"))
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+fn format_live_rider_gap_summary(
+    rider: &gpterm_core::domain::LiveRiderRow,
+    locale: gpterm_core::Locale,
+) -> Option<String> {
+    let leader = normalize_gap_token(rider.gap_first.as_deref());
+    let prev = normalize_gap_token(rider.gap_prev.as_deref());
+    match (leader, prev) {
+        (Some(l), Some(p)) => Some(format!(
+            "{l} {} • {p} {}",
+            locale.t(TextKey::SuffixLeader),
+            locale.t(TextKey::SuffixPrev)
+        )),
+        (Some(l), None) => Some(format!("{l} {}", locale.t(TextKey::SuffixLeader))),
+        (None, Some(p)) => Some(format!("{p} {}", locale.t(TextKey::SuffixPrev))),
+        (None, None) => None,
+    }
+}
+
+fn resolve_live_track_status(
+    rider: &gpterm_core::domain::LiveRiderRow,
+    locale: gpterm_core::Locale,
+) -> Option<(&'static str, bool)> {
+    let code = rider
+        .track_status
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_ascii_uppercase);
+    if rider.on_pit || matches!(code.as_deref(), Some("B" | "P" | "PIT" | "BOX")) {
+        Some((locale.t(TextKey::StatusInPit), false))
+    } else if matches!(code.as_deref(), Some("O" | "T" | "TRACK" | "ON_TRACK")) {
+        Some((locale.t(TextKey::StatusOnTrack), true))
+    } else {
+        None
     }
 }
 

@@ -1303,10 +1303,20 @@ impl<C: MotoGpClient> MotoGpService<C> {
                 .unwrap_or_default(),
             circuit_name,
             session_shortname,
+            session_name: feed
+                .head
+                .session_name
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
             session_kind,
             is_live,
             status_code: feed.head.session_status_id,
-            date_formatted: feed.head.date_formated,
+            date_formatted: feed
+                .head
+                .date_formated
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
+            total_laps: feed.head.num_laps.filter(|&n| n > 0),
             remaining: feed.head.remaining,
             country_iso,
             flag_emoji,
@@ -1673,11 +1683,18 @@ fn map_live_rider_rows(
                 team_name: r.team_name.clone(),
                 bike_name: r.bike_name.clone(),
                 best_lap: r.lap_time.clone(),
+                best_lap_num: r.num_lap.filter(|&n| n > 0),
                 last_lap: r.last_lap_time.clone(),
                 laps: r.last_lap.or(r.num_lap),
                 gap_first: r.gap_first.clone(),
                 gap_prev: r.gap_prev.clone(),
                 status: r.status_name.clone(),
+                track_status: r
+                    .trac_status
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
                 on_pit: r.on_pit,
                 color,
             }

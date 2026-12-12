@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#040] Enrich Live `Details & Visuals` with session metadata (`session_name`, `date_formatted`, race `total_laps`) and selected rider telemetry (`bike_name`, best-lap number, leader/prev gap, pit/track status)
+
+- **Timestamp (UTC)**: 2026-12-12T15:01:12Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/live-details-telemetry`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#040`
+
+### Summary
+Extended `LiveTimingSnapshot` (`session_name`, `total_laps`) and `LiveRiderRow` (`best_lap_num`, `track_status`) with backwards-compatible `#[serde(default)]` fields mapped from `GET /motogp/v1/timing-gateway/livetiming-lite`, added EN/FR i18n keys in `gpterm-core`, and enriched the Live `Details & Visuals` panel with session name/date, scheduled GP race distance (laps), and per-rider bike, best lap number (`Lap X/Y`), leader + previous gap, and live track/pit status.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/{domain/mod.rs,i18n/mod.rs,service.rs}`, `crates/gpterm-core/tests/core_tests.rs`, `crates/gpterm-tui/src/views/live.rs`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (80 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#039] Switch to halo-free `FilterType::Triangle` (`Scale` for SVG circuits, `Fit` for photos), eliminate zoom background double-encode, and document Cargo `PATH` in `README.md`
 
 - **Timestamp (UTC)**: 2026-12-12T14:44:01Z
@@ -201,28 +223,6 @@ Added `TuiTheme::hover_row` (subtle dark slate tint, `UNDERLINED` in monochrome)
 
 ### Files Changed
 - `[MOD]` `crates/gpterm-tui/src/{app,theme}.rs`, `crates/gpterm-tui/src/views/{calendar,live,mod,riders,standings,teams}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (70 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#030] Add dynamic OSC 22 mouse pointer shape (`pointer`/`default`) and `btop`-style visual hover highlighting on clickable TUI controls
-
-- **Timestamp (UTC)**: 2026-12-11T20:11:11Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-mouse-hover-and-osc22`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#030`
-
-### Summary
-Added deduplicated OSC 22 mouse pointer shape updates (`PointerShape::Pointer` hand over clickable controls/rows, `PointerShape::Default` arrow elsewhere, panic-safe `\x1b]22;\x1b\\` reset on exit) plus `btop`-style `TuiTheme::hover_item` highlighting on hovered top tabs, Standings sub-tabs, `(z)`/`(o)` visual controls, and footer buttons (only marking dirty when the hovered control actually changes).
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/{app,lib,terminal,theme}.rs`, `crates/gpterm-tui/src/views/{mod,standings}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (70 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS

@@ -500,8 +500,16 @@ async fn service_caches_requests_enriches_colors_and_aggregates_standings() {
     // Live timing (including NC rider with upstream pos: -1 mapped to None)
     let live = service.live_timing().await.expect("live timing");
     assert_eq!(live.riders.len(), 5);
+    assert_eq!(live.session_name.as_deref(), Some("Session 2"));
+    assert_eq!(live.date_formatted.as_deref(), Some("13:20 - 01/12/2026"));
+    assert_eq!(live.total_laps, None);
     assert!(live.riders[0].color.is_some());
+    assert_eq!(live.riders[0].bike_name.as_deref(), Some("Honda"));
+    assert_eq!(live.riders[0].best_lap_num, Some(27));
+    assert_eq!(live.riders[0].laps, Some(33));
+    assert_eq!(live.riders[0].track_status.as_deref(), Some("B"));
     assert_eq!(live.riders[4].position, None);
+    assert_eq!(live.riders[4].best_lap_num, None);
     assert_eq!(live.riders[4].status.as_deref(), Some("NC"));
 
     // Offline service works on cached 2025 BMW Award, but fails cleanly on uncached live timing
@@ -853,10 +861,12 @@ fn formats_local_24h_times_with_automatic_year_and_classifies_live_session_state
         event_name: "VALENCIA TEST".to_owned(),
         circuit_name: "Circuit Ricardo Tormo".to_owned(),
         session_shortname: "FP2".to_owned(),
+        session_name: Some("Session 2".to_owned()),
         session_kind: SessionKind::FreePractice,
         is_live: true,
         status_code: Some("S".to_owned()),
         date_formatted: None,
+        total_laps: None,
         remaining: None,
         country_iso: None,
         flag_emoji: None,
