@@ -137,3 +137,17 @@ Using `directories::ProjectDirs::from("org", "gpterm", "gpterm")`:
 - ✅ **Milestone 2 — `gpterm-core` & CLI `--cli` Mode**: Domain models, multi-era 2027+ formats, color/flag normalizers, Track Weather, disk cache, EN/FR i18n, Dev Mode `RequestTracer`, `clap` CLI + `table`/`json`/`csv` stdout formatters.
 - ✅ **Milestone 3 — `gpterm-tui` Core, Deep-Linking & Interactive Polish**: Transparent-bg 24-bit theme, `FlagSafeBackend`, HD + 2×4 Braille visuals + `z` zoom + `o` OS viewer, Live Timing (standby polling, Next Event countdown, dual 24h local/track times, grouped DNF/NC/DNS/DSQ), Standings v2, Calendar/Event/Session, historical Riders/Teams + Previous Championships, `btop`-style mouse + exact `↗` cross-links + Back history, contextual info banners, Dev Mode drawer.
 - 🚧 **Milestone 4 — Live Delay Sync, Replay, Charts & Alerts**: Broadcast Delay ring buffer, JSONL session recorder & offline replay player, terminal analysis charts (lap gaps, position progression, rider comparisons), configurable alerts/notifications, and cross-platform CI matrix (Linux/Windows/macOS/FreeBSD).
+
+---
+
+## 6. Planned Milestone 4 Architecture — UI-Agnostic `LiveEngine` in `gpterm-core`
+
+During `v0.1.0`, live timing polling orchestration, category reconciliation, and navigation history remain inside `gpterm-tui/src/app.rs` while `gpterm-core` owns pure domain transitions (`LiveTimingSnapshot::should_poll_live_at()`, `MotoGpService`, `DiskCache`, `Route`, `Action`, `AppEvent`).
+
+At the start of **Milestone 4** — before implementing Broadcast Delay, JSONL replay, live alerts, or any future GUI/mobile frontend (Tauri / Iced / mobile) — extract a dedicated **`LiveEngine`** module inside `crates/gpterm-core/src/live/`:
+
+- **Decoupled Adaptive Polling Loop**: Separates fast Timing Gateway polling (`livetiming-lite` every 3s during `Live`/`RedFlag`/`Interrupted`/`Delayed` or active `[start - 2m, end + 15m]` windows) from slow auxiliary enrichment (weather & broadcast schedules refreshed at most every 60s).
+- **Anti-Spoiler Broadcast Delay Ring Buffer**: Buffers incoming `LiveTimingSnapshot` frames by timestamp and releases them at `now - broadcast_delay_secs` (`+`/`-` adjustable at runtime).
+- **JSONL Session Recorder & Offline Replayer**: Streams timestamped live snapshots to `data_local_dir()/recordings/` and plays them back through the exact same `LiveEngine` channel interface (`gpterm replay <file.jsonl>`).
+- **Live Transition & Alert Detector**: Emits typed domain alerts (e.g., `Live → RedFlag`, leader change, new fastest lap) over a unified async stream (`watch::Receiver<LiveEngineState>` + `mpsc::Receiver<AppEvent>`) consumed identically by `gpterm-tui` and future graphical frontends.
+- **Bounded Concurrency & Cancellation**: Replaces ad-hoc spawned tasks with structured cancellation (`CancellationToken` / `JoinHandle::abort`) and a `Semaphore` bounding concurrent asset/history requests.

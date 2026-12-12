@@ -18,28 +18,99 @@ pub enum ColorMode {
 impl ColorMode {
     /// Detects the appropriate [`ColorMode`] from user preference and environment variables.
     pub fn detect(use_colors: bool) -> Self {
-        if !use_colors || std::env::var_os("NO_COLOR").is_some() {
+        let no_color = std::env::var_os("NO_COLOR").is_some();
+        let colorterm = std::env::var("COLORTERM").unwrap_or_default();
+        let term = std::env::var("TERM").unwrap_or_default();
+        let term_program = std::env::var("TERM_PROGRAM").unwrap_or_default();
+        let has_wt_session = std::env::var_os("WT_SESSION").is_some();
+        Self::detect_from_env(
+            use_colors,
+            no_color,
+            &colorterm,
+            &term,
+            &term_program,
+            has_wt_session,
+        )
+    }
+
+    /// Pure deterministic helper resolving [`ColorMode`] from terminal capability environment
+    /// variables across Linux, Windows Terminal, macOS (`Terminal.app` vs `iTerm2`), and BSD.
+    #[must_use]
+    pub fn detect_from_env(
+        use_colors: bool,
+        no_color: bool,
+        colorterm: &str,
+        term: &str,
+        term_program: &str,
+        has_wt_session: bool,
+    ) -> Self {
+        if !use_colors || no_color {
             return Self::Monochrome;
         }
-        let colorterm = std::env::var("COLORTERM")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let term = std::env::var("TERM")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if colorterm.contains("truecolor")
+        // macOS built-in Terminal.app reports TERM=xterm-256color but lacks 24-bit TrueColor support.
+        if term_program.eq_ignore_ascii_case("Apple_Terminal") {
+            return Self::Ansi256;
+        }
+        let colorterm = colorterm.to_ascii_lowercase();
+        let term = term.to_ascii_lowercase();
+        if has_wt_session
+            || colorterm.contains("truecolor")
             || colorterm.contains("24bit")
             || term.contains("direct")
             || term.contains("kitty")
             || term.contains("wezterm")
             || term.contains("ghostty")
             || term.contains("alacritty")
+            || term.contains("foot")
+            || term.contains("rio")
             || term.contains("xterm-256color")
         {
             Self::TrueColor
         } else {
             Self::Ansi256
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ColorMode;
+
+    #[test]
+    fn color_mode_detect_handles_windows_terminal_apple_terminal_foot_rio_and_no_color() {
+        // Windows Terminal sets WT_SESSION while leaving TERM/COLORTERM empty
+        assert_eq!(
+            ColorMode::detect_from_env(true, false, "", "", "", true),
+            ColorMode::TrueColor
+        );
+        // macOS Terminal.app advertises xterm-256color but only supports 256-color palette
+        assert_eq!(
+            ColorMode::detect_from_env(true, false, "", "xterm-256color", "Apple_Terminal", false),
+            ColorMode::Ansi256
+        );
+        // Foot and Rio terminals support 24-bit TrueColor
+        assert_eq!(
+            ColorMode::detect_from_env(true, false, "", "foot", "", false),
+            ColorMode::TrueColor
+        );
+        assert_eq!(
+            ColorMode::detect_from_env(true, false, "", "rio", "", false),
+            ColorMode::TrueColor
+        );
+        // NO_COLOR and --no-color always force Monochrome
+        assert_eq!(
+            ColorMode::detect_from_env(true, true, "truecolor", "xterm-kitty", "", true),
+            ColorMode::Monochrome
+        );
+        assert_eq!(
+            ColorMode::detect_from_env(false, false, "truecolor", "xterm-kitty", "", true),
+            ColorMode::Monochrome
+        );
+        // Generic dumb/ansi terminal falls back to Ansi256
+        assert_eq!(
+            ColorMode::detect_from_env(true, false, "", "vt100", "", false),
+            ColorMode::Ansi256
+        );
     }
 }
 

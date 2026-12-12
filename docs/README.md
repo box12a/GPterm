@@ -24,3 +24,4 @@ Welcome to the GPterm documentation hub. All technical documentation is maintain
 
 - [TUI Guide](tui-guide.md) — Interactive Ratatui views, keyboard & mouse controls, `↗` cross-view links, Track Weather, and HD inline / 2×4 Braille visuals.
 - [CLI Reference](cli-reference.md) — Subcommands, global flags (`--cli`, `--json`, `--format`, `--lang`, `--offline`, `--refresh`), piping, and `config.toml`.
+- [Pre-Release Validation Checklist](release-checklist.md) — Automated gates, live API smoke tests, manual TUI/CLI/cache/concurrency scenarios, and cross-platform verification matrix.

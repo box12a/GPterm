@@ -3321,3 +3321,17 @@ fn live_view_cross_links_use_event_short_name_and_live_season() {
     });
     assert_eq!(team_season, Some(Some(SeasonYear::new(2027))));
 }
+
+#[test]
+fn open_file_in_system_viewer_errors_cleanly_on_missing_path() {
+    let missing = std::env::temp_dir().join("gpterm_nonexistent_visual_asset_v010.png");
+    let err = gpterm_tui::open_file_in_system_viewer(&missing)
+        .expect_err("missing file must return ExternalViewer error");
+    assert!(err.to_string().contains("not found"));
+}
+
+#[test]
+fn restore_terminal_best_effort_is_idempotent_when_inactive() {
+    gpterm_tui::terminal::restore_terminal_best_effort();
+    gpterm_tui::terminal::restore_terminal_best_effort();
+}

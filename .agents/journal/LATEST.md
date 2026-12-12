@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#047] Lot 4 pre-v0.1.0 fixes: async `tokio::select!` event loop, `SIGTERM`/`SIGHUP` terminal cleanup, cross-platform `ColorMode`/`open`, release checklist & Milestone 4 `LiveEngine` plan
+
+- **Timestamp (UTC)**: 2026-12-12T18:05:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/cross-platform-portability`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#047`
+
+### Summary
+Resolved Lot 4 pre-v0.1.0 findings (P2-1, P2-2, P2-3, P2-7) and added release/architecture docs: refactored `run_tui` to pure async `tokio::select!` (`crossterm/event-stream`, `rx.recv()`, `SIGTERM`/`SIGHUP`/`Ctrl+C` via `tokio/signal`); added `cursor::Show` in `restore_terminal_best_effort()` and `Once` panic hook guard; fixed `ColorMode::detect` for Windows Terminal (`WT_SESSION`), macOS `Terminal.app`, `foot`, and `rio`; switched external visual opening (`o`) to `open::that_detached` (`ShellExecuteW` on Windows, zero Unix zombies); added `docs/release-checklist.md` and Milestone 4 `LiveEngine` section in `.agents/context/architecture.md`.
+
+### Files Changed
+- `[NEW]` `docs/release-checklist.md`
+- `[MOD]` `Cargo.toml`, `Cargo.lock`, `crates/gpterm-tui/Cargo.toml`, `crates/gpterm-tui/src/{app.rs,images.rs,terminal.rs,theme.rs}`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/README.md`, `.agents/context/architecture.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (100 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` (`GPTERM_CORE_CLEAN`), `PURE_RUSTLS_OK` -> PASS
+
+### Known Issues & Follow-ups
+- All 4 pre-v0.1.0 fix lots integrated on `develop`; ready for user counter-audit and release validation via `docs/release-checklist.md`.
+
+---
+
 ## [2026-12#046] Lot 3 pre-v0.1.0 fixes: category reconciliation, bounded LRU image & Braille caches, O(N) `FlagSafeBackend`, Live `↗` links, and MotoE Teams support
 
 - **Timestamp (UTC)**: 2026-12-12T17:58:00Z
@@ -207,28 +230,6 @@ Replaced `Resize::Scale(None)` (which defaulted to jagged nearest-neighbor `Filt
 
 ### Files Changed
 - `[MOD]` `crates/gpterm-tui/src/{images.rs,views/mod.rs}`, `crates/gpterm-tui/tests/tui_render.rs`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#037] Scale and center HD zoomed circuit maps and photos (`Resize::Scale`, 1280px SVG rasterization, `96% × 94%` zoom popup)
-
-- **Timestamp (UTC)**: 2026-12-12T14:16:46Z
-- **Agent**: `Antigravity`
-- **Branch**: `fix/tui-zoom-scale-and-hd-svg`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#037`
-
-### Summary
-Increased `SVG_MAX_EDGE_PX` to `1280`, switched `render_image_box` and `compute_circuit_box_height` from `Resize::Fit(None)` to centered `Resize::Scale(None)` so HD circuit maps and photos fill large terminal viewports proportionally without clipping, and expanded the `z` zoom popup to `96% × 94%`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/images.rs`, `crates/gpterm-tui/src/views/{circuit_zoom.rs,mod.rs}`
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
