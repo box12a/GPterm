@@ -567,3 +567,36 @@ async fn deserializes_explicit_null_blocks_in_live_timing_results_and_broadcast_
     assert_eq!(stats.len(), 1);
     assert_eq!(stats[0].starts, 0);
 }
+
+#[test]
+fn api_error_is_retryable_classifies_transient_vs_permanent_errors() {
+    use gpterm_api::ApiError;
+
+    assert!(
+        ApiError::RateLimited {
+            endpoint: "/results/seasons".to_owned(),
+            retry_after: None,
+        }
+        .is_retryable()
+    );
+    assert!(
+        ApiError::ServerError {
+            endpoint: "/results/seasons".to_owned(),
+            status: 503,
+        }
+        .is_retryable()
+    );
+    assert!(
+        !ApiError::NotFound {
+            endpoint: "/results/grid".to_owned(),
+        }
+        .is_retryable()
+    );
+    assert!(
+        !ApiError::UnexpectedStatus {
+            endpoint: "/results/standings".to_owned(),
+            status: 410,
+        }
+        .is_retryable()
+    );
+}

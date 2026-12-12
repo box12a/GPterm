@@ -34,6 +34,11 @@ fn parse_fixture<T: DeserializeOwned>(name: &str, raw: &str) -> ApiResult<T> {
 struct FakeMotoGpClient {
     seasons_calls: Arc<AtomicUsize>,
     standings_calls: Arc<AtomicUsize>,
+    grid_calls: Arc<AtomicUsize>,
+    riders_calls: Arc<AtomicUsize>,
+    teams_calls: Arc<AtomicUsize>,
+    live_calls: Arc<AtomicUsize>,
+    sessions_calls: Arc<AtomicUsize>,
     use_2027_sessions: bool,
 }
 
@@ -72,6 +77,7 @@ impl MotoGpClient for FakeMotoGpClient {
         _event_uuid: &EventUuid,
         _category_uuid: &CategoryUuid,
     ) -> impl Future<Output = ApiResult<Vec<ResultsSessionDto>>> + Send {
+        self.sessions_calls.fetch_add(1, Ordering::SeqCst);
         let raw = if self.use_2027_sessions {
             include_str!("../../gpterm-api/tests/fixtures/results_sessions_2027_synthetic.json")
         } else {
@@ -96,6 +102,7 @@ impl MotoGpClient for FakeMotoGpClient {
         _event_uuid: &EventUuid,
         _category_uuid: &CategoryUuid,
     ) -> impl Future<Output = ApiResult<Vec<GridPositionDto>>> + Send {
+        self.grid_calls.fetch_add(1, Ordering::SeqCst);
         ready(parse_fixture(
             "grid",
             include_str!("../../gpterm-api/tests/fixtures/results_event_grid_2025.json"),
@@ -146,6 +153,7 @@ impl MotoGpClient for FakeMotoGpClient {
     }
 
     fn live_timing_lite(&self) -> impl Future<Output = ApiResult<LiveTimingFeedDto>> + Send {
+        self.live_calls.fetch_add(1, Ordering::SeqCst);
         ready(parse_fixture(
             "livetiming",
             include_str!("../../gpterm-api/tests/fixtures/live_timing_lite_2027_test.json"),
@@ -176,6 +184,7 @@ impl MotoGpClient for FakeMotoGpClient {
         &self,
         _season_year: SeasonYear,
     ) -> impl Future<Output = ApiResult<Vec<BroadcastRiderDto>>> + Send {
+        self.riders_calls.fetch_add(1, Ordering::SeqCst);
         ready(parse_fixture(
             "broadcast_riders",
             include_str!("../../gpterm-api/tests/fixtures/broadcast_riders_2025.json"),
@@ -208,6 +217,7 @@ impl MotoGpClient for FakeMotoGpClient {
         _category_uuid: &CategoryUuid,
         _season_year: SeasonYear,
     ) -> impl Future<Output = ApiResult<Vec<BroadcastTeamDto>>> + Send {
+        self.teams_calls.fetch_add(1, Ordering::SeqCst);
         ready(parse_fixture(
             "broadcast_teams",
             include_str!("../../gpterm-api/tests/fixtures/broadcast_teams_motogp_2025.json"),
@@ -1355,4 +1365,124 @@ fn live_polling_stays_awake_past_scheduled_start_and_sleeps_when_slot_confirmed_
     // 6. And after scheduled end (14:46) with matching slot FINISHED -> Standby even without riders
     snap.riders.clear();
     assert!(!snap.should_poll_live_at(utc(14, 46, 0)));
+}
+
+#[tokio::test]
+async fn disk_cache_handles_concurrent_writes_and_touch_without_enoent_or_corruption() {
+    use gpterm_core::CachedAsset;
+
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+
+    // 1. Concurrent JSON writes to the exact same key (reproduces cold startup Metadata + View race)
+    let mut handles = Vec::new();
+    for worker in 0..16_usize {
+        let c = cache.clone();
+        handles.push(tokio::spawn(async move {
+            for iter in 0..25_usize {
+                let payload = vec![format!("worker-{worker}-iter-{iter}"); 32];
+                c.write_json("results:seasons", &payload)
+                    .expect("concurrent write_json must never fail with ENOENT or corruption");
+                let read: Option<Vec<String>> = c
+                    .read_json(
+                        "results:seasons",
+                        Duration::from_secs(60),
+                        CachePolicy::Normal,
+                    )
+                    .expect("concurrent read_json must succeed");
+                assert!(read.is_some());
+            }
+        }));
+    }
+    for h in handles {
+        h.await.expect("writer task");
+    }
+
+    // 2. Concurrent touch_asset + read_asset on the same URL must never observe truncated meta JSON
+    let url = "https://photos.motogp.com/circuits/val.svg";
+    let asset = CachedAsset {
+        bytes: b"<svg></svg>".to_vec(),
+        content_type: Some("image/svg+xml".to_owned()),
+        etag: Some(Etag::new("\"v1\"")),
+    };
+    cache.write_asset(url, &asset).expect("seed asset");
+
+    let mut asset_handles = Vec::new();
+    for _ in 0..8 {
+        let c = cache.clone();
+        let a = asset.clone();
+        asset_handles.push(tokio::spawn(async move {
+            for _ in 0..30 {
+                c.touch_asset(url, &a).expect("atomic touch_asset");
+                let lookup = c
+                    .read_asset(url, Duration::from_secs(60), CachePolicy::Normal)
+                    .expect("concurrent read_asset");
+                assert!(matches!(lookup, gpterm_core::AssetCacheLookup::Fresh(_)));
+            }
+        }));
+    }
+    for h in asset_handles {
+        h.await.expect("asset task");
+    }
+}
+
+#[tokio::test]
+async fn live_timing_poll_does_not_fetch_event_grid_or_rider_roster_every_tick() {
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let client = FakeMotoGpClient::default();
+    let service = MotoGpService::new(client.clone(), cache, CachePolicy::Normal);
+
+    for _ in 0..3 {
+        let snap = service.live_timing().await.expect("live timing poll");
+        assert!(!snap.event_name.is_empty());
+        assert_eq!(snap.season_year, Some(SeasonYear::new(2027)));
+    }
+
+    assert_eq!(client.live_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        client.grid_calls.load(Ordering::SeqCst),
+        0,
+        "live polling must never fetch /grid"
+    );
+    assert_eq!(
+        client.riders_calls.load(Ordering::SeqCst),
+        0,
+        "live polling must never fetch /riders"
+    );
+    assert_eq!(
+        client.teams_calls.load(Ordering::SeqCst),
+        0,
+        "live polling must never fetch /teams"
+    );
+    assert!(
+        client.sessions_calls.load(Ordering::SeqCst) <= 1,
+        "weather enrichment must be cached across 3s live ticks"
+    );
+}
+
+#[tokio::test]
+async fn service_with_policy_allows_one_shot_force_refresh_without_mutating_base_service() {
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let client = FakeMotoGpClient::default();
+    let normal_service = MotoGpService::new(client.clone(), cache, CachePolicy::Normal);
+
+    let _ = normal_service.seasons().await.expect("initial fetch");
+    assert_eq!(client.seasons_calls.load(Ordering::SeqCst), 1);
+
+    // Normal policy serves from disk cache
+    let _ = normal_service.seasons().await.expect("cached fetch");
+    assert_eq!(client.seasons_calls.load(Ordering::SeqCst), 1);
+
+    // One-shot ForceRefresh bypasses disk cache
+    let forced = normal_service.with_policy(CachePolicy::ForceRefresh);
+    assert_eq!(forced.policy(), CachePolicy::ForceRefresh);
+    assert_eq!(normal_service.policy(), CachePolicy::Normal);
+    let _ = forced.seasons().await.expect("forced refresh");
+    assert_eq!(client.seasons_calls.load(Ordering::SeqCst), 2);
+
+    // Base service still serves from cache afterwards
+    let _ = normal_service.seasons().await.expect("still normal");
+    assert_eq!(client.seasons_calls.load(Ordering::SeqCst), 2);
 }

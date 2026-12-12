@@ -85,7 +85,10 @@ impl ApiError {
         match self {
             Self::RateLimited { .. } | Self::ServerError { .. } => true,
             Self::Transport { source, .. } => {
-                source.is_timeout() || source.is_connect() || source.is_request()
+                source.is_timeout()
+                    || source.is_connect()
+                    || source.is_request()
+                    || source.is_body()
             }
             Self::ClientBuild(_)
             | Self::InvalidUrl { .. }

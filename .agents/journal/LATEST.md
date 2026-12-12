@@ -10,6 +10,30 @@
 
 ---
 
+## [2026-12#045] Lot 2 pre-v0.1.0 fixes: atomic disk cache writes, lightweight live enrichment, one-shot Refresh, task cancellation, and body-drop HTTP retries
+
+- **Timestamp (UTC)**: 2026-12-12T17:50:00Z
+- **Agent**: `Antigravity`
+- **Branch**: `fix/cache-concurrency`
+- **Scope**: `cache`
+- **Commit**: Linked via `Journal-Ref: 2026-12#045`
+
+### Summary
+Resolved Lot 2 pre-v0.1.0 findings (P1-4, P1-5, P1-6, P2-6): unique PID+seq `atomic_write` across `DiskCache` (including `touch_asset`), lightweight `live_timing` weather/schedule enrichment with 60s in-memory cache (zero `/grid`/`/riders`/`/teams` polls every 3s), one-shot `r` Refresh & startup-only `--refresh` via `MotoGpService::with_policy`, `JoinHandle::abort()` on superseded fetches, abandoned `pending_select` cleanup, non-caching of transient history errors, and `source.is_body()` HTTP retries.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-api/src/error.rs`, `crates/gpterm-api/tests/http_client.rs`
+- `[MOD]` `crates/gpterm-core/src/{cache/mod.rs,service.rs}`, `crates/gpterm-core/tests/core_tests.rs`
+- `[MOD]` `crates/gpterm-tui/src/app.rs`, `crates/gpterm-tui/tests/tui_render.rs`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (92 passed, 1 ignored), `cargo doc` -> PASS
+
+### Known Issues & Follow-ups
+- Proceed to Lot 3 (`fix/tui-memory-rendering`: P1-2, P1-3, P1-7, P2-4, P2-5).
+
+---
+
 ## [2026-12#044] Lot 1 pre-v0.1.0 fixes: live polling safety across Red Flag / delayed starts, UTF-8 hex guard, null-safe DTOs, and CLI live badges
 
 - **Timestamp (UTC)**: 2026-12-12T17:45:00Z
@@ -211,25 +235,3 @@ Revamped `README.md` with a centered badge header, screenshot gallery slots (`do
 
 ### Known Issues & Follow-ups
 - Add user screenshots to `docs/screenshots/` and uncomment image blocks in `README.md`.
-
----
-
-## [2026-12#035] Remove internal auto-copy selection and `m` toggle in favor of native `Shift+drag` + `Ctrl+Shift+C`, and place centered circuit name below map before legend
-
-- **Timestamp (UTC)**: 2026-12-12T13:28:44Z
-- **Agent**: `Antigravity`
-- **Branch**: `refactor/tui-native-selection-and-circuit-caption`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#035`
-
-### Summary
-Removed internal click-drag auto-copy (OSC 52) and the `m` mouse-capture toggle so copying relies strictly on native terminal `Shift+drag` + `Ctrl+Shift+C` (keeping clicks, hover, and exact `↗` link hitboxes active), and moved the centered circuit name directly below the HD/Braille circuit image right above the `FL/I1-I3` / `Speed Trap` legend across `Live` and `Calendar`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/i18n/mod.rs`, `crates/gpterm-tui`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.

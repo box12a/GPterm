@@ -12,12 +12,15 @@ use gpterm_core::domain::{
     GroupStandings, LiveTimingSnapshot, RiderProfile, RiderStandings, Season,
     SessionClassification, TeamProfile,
 };
-use gpterm_core::{Locale, MotoGpService, RequestTrace, Route, StandingsKind, TextKey};
+use gpterm_core::{
+    CachePolicy, Locale, MotoGpService, RequestTrace, Route, StandingsKind, TextKey,
+};
 use image::DynamicImage;
 use ratatui::widgets::TableState;
 use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tracing::debug;
 
 use crate::error::TuiResult;
@@ -351,10 +354,16 @@ pub struct TuiApp {
     pub rider_history: HashMap<(u64, u16), Vec<ChampionshipHistoryEntry>>,
     /// In-flight rider championship history requests.
     pending_rider_history: HashSet<(u64, u16)>,
+    /// Rider history lookups that failed transiently (retried on explicit `r` refresh).
+    failed_rider_history: HashSet<(u64, u16)>,
     /// Cached previous championship seasons per team (`(team_name_lower, category_slug, before_season_year)`).
     pub team_history: HashMap<(String, String, u16), Vec<ChampionshipHistoryEntry>>,
     /// In-flight team championship history requests.
     pending_team_history: HashSet<(String, String, u16)>,
+    /// Team history lookups that failed transiently (retried on explicit `r` refresh).
+    failed_team_history: HashSet<(String, String, u16)>,
+    /// Set by `TuiCommand::Refresh` (`r`) so the next fetch bypasses disk cache once.
+    force_refresh_next: bool,
     /// Whether the event loop should exit cleanly.
     pub should_quit: bool,
 }
@@ -423,8 +432,11 @@ impl TuiApp {
             pending_select: None,
             rider_history: HashMap::new(),
             pending_rider_history: HashSet::new(),
+            failed_rider_history: HashSet::new(),
             team_history: HashMap::new(),
             pending_team_history: HashSet::new(),
+            failed_team_history: HashSet::new(),
+            force_refresh_next: false,
             should_quit: false,
         };
 
@@ -768,8 +780,11 @@ impl TuiApp {
             TuiCommand::SelectTab(tab) => {
                 let changed = self.active_tab != tab;
                 self.active_tab = tab;
-                if changed && native_hd {
-                    self.needs_clear = true;
+                if changed {
+                    self.pending_select = None;
+                    if native_hd {
+                        self.needs_clear = true;
+                    }
                 }
                 changed
             }
@@ -779,6 +794,7 @@ impl TuiApp {
                 } else {
                     self.active_tab.prev()
                 };
+                self.pending_select = None;
                 if native_hd {
                     self.needs_clear = true;
                 }
@@ -808,8 +824,14 @@ impl TuiApp {
                 ui_changed = self.details_scroll != prev;
                 false
             }
-            TuiCommand::PrevSubTab => self.cycle_sub_tab(-1),
-            TuiCommand::NextSubTab => self.cycle_sub_tab(1),
+            TuiCommand::PrevSubTab => {
+                self.pending_select = None;
+                self.cycle_sub_tab(-1)
+            }
+            TuiCommand::NextSubTab => {
+                self.pending_select = None;
+                self.cycle_sub_tab(1)
+            }
             TuiCommand::Enter => {
                 let fetch = self.handle_enter();
                 if fetch && native_hd {
@@ -844,9 +866,18 @@ impl TuiApp {
                     self.navigate_back()
                 }
             }
-            TuiCommand::PrevSeason => self.step_season(1),
-            TuiCommand::NextSeason => self.step_season(-1),
-            TuiCommand::CycleCategory => self.cycle_category(),
+            TuiCommand::PrevSeason => {
+                self.pending_select = None;
+                self.step_season(1)
+            }
+            TuiCommand::NextSeason => {
+                self.pending_select = None;
+                self.step_season(-1)
+            }
+            TuiCommand::CycleCategory => {
+                self.pending_select = None;
+                self.cycle_category()
+            }
             TuiCommand::ToggleTests => {
                 if self.active_tab == Tab::Calendar
                     && matches!(self.calendar_drill, CalendarDrill::List)
@@ -857,7 +888,13 @@ impl TuiApp {
                     false
                 }
             }
-            TuiCommand::Refresh => true,
+            TuiCommand::Refresh => {
+                self.failed_images.clear();
+                self.failed_rider_history.clear();
+                self.failed_team_history.clear();
+                self.force_refresh_next = true;
+                true
+            }
         };
         if needs_fetch {
             self.reset_details_scroll();
@@ -868,6 +905,13 @@ impl TuiApp {
             self.needs_redraw = true;
         }
         needs_fetch
+    }
+
+    /// Returns and clears the one-shot force-refresh flag set by [`TuiCommand::Refresh`].
+    pub const fn take_force_refresh(&mut self) -> bool {
+        let was = self.force_refresh_next;
+        self.force_refresh_next = false;
+        was
     }
 
     /// Sets a temporary non-error informational notice shown above the footer bar.
@@ -1616,6 +1660,9 @@ enum BgMessage {
         season_year: SeasonYear,
         categories: Vec<Category>,
     },
+    CategoriesFailed {
+        season_year: SeasonYear,
+    },
     Live {
         generation: u64,
         result: Result<Box<LiveTimingSnapshot>, String>,
@@ -1678,48 +1725,41 @@ where
 
     let (tx, mut rx) = mpsc::unbounded_channel::<BgMessage>();
 
-    spawn_metadata_fetch(&service, app.selected_season, tx.clone());
-    trigger_active_fetch(&mut app, &service, &tx);
+    // `--refresh` applies ONLY to the initial startup fetches so subsequent tab clicks
+    // and 3s Live polls use the disk cache normally (preserving `--offline` if configured).
+    let initial_service = service.clone();
+    let service = if service.policy() == CachePolicy::ForceRefresh {
+        service.with_policy(CachePolicy::Normal)
+    } else {
+        service
+    };
+
+    let mut active_fetch_handle: Option<JoinHandle<()>> = None;
+    let mut loaded_categories_season = app.selected_season;
+    spawn_metadata_fetch(&initial_service, app.selected_season, tx.clone());
+    replace_active_fetch(
+        &mut active_fetch_handle,
+        trigger_active_fetch(
+            &mut app,
+            &initial_service,
+            &tx,
+            &mut loaded_categories_season,
+        ),
+    );
 
     let mut last_live_poll = Instant::now();
-    let mut loaded_categories_season = app.selected_season;
     let mut last_live_second = i64::MIN;
 
     loop {
-        if let Some(ref active_picker) = picker {
-            maybe_spawn_image_fetch(&mut app, &service, &tx, active_picker);
-        }
-        maybe_spawn_history_fetch(&mut app, &service, &tx);
-
-        if let Some(year) = app.selected_season.or(app.resolved_season_year)
-            && loaded_categories_season != Some(year)
-        {
-            loaded_categories_season = Some(year);
-            spawn_categories_fetch(&service, year, tx.clone());
-        }
-
-        // Drain all ready background messages BEFORE drawing so completed fetches/images
-        // appear immediately on the current frame.
-        while let Ok(msg) = rx.try_recv() {
-            handle_bg_message(&mut app, msg, picker.as_ref());
-        }
-
-        if app.dev_mode {
-            let traces = service.tracer().snapshot();
-            if traces != app.request_traces {
-                app.request_traces = traces;
-                app.mark_dirty();
-            }
-        }
-
-        if app.expire_info_banner() {
-            app.mark_dirty();
-        }
-
-        if let Some(sec) = app.next_countdown_second(last_live_second) {
-            last_live_second = sec;
-            app.mark_dirty();
-        }
+        sync_frame_state(
+            &mut app,
+            &service,
+            &tx,
+            &mut rx,
+            picker.as_ref(),
+            &mut loaded_categories_season,
+            &mut last_live_second,
+        );
 
         if app.take_needs_redraw() {
             let full_clear = app.take_needs_clear();
@@ -1742,8 +1782,14 @@ where
         };
 
         if event::poll(poll_wait)? {
-            let triggered_fetch =
-                process_terminal_events(&mut app, &service, &tx, &mut last_live_poll)?;
+            let triggered_fetch = process_terminal_events(
+                &mut app,
+                &service,
+                &tx,
+                &mut last_live_poll,
+                &mut active_fetch_handle,
+                &mut loaded_categories_season,
+            )?;
             if app.should_quit {
                 break;
             }
@@ -1753,7 +1799,12 @@ where
                 && let Ok(Some(msg)) =
                     tokio::time::timeout(Duration::from_millis(12), rx.recv()).await
             {
-                handle_bg_message(&mut app, msg, picker.as_ref());
+                handle_bg_message(
+                    &mut app,
+                    msg,
+                    picker.as_ref(),
+                    &mut loaded_categories_season,
+                );
             }
         }
 
@@ -1763,11 +1814,71 @@ where
             && last_live_poll.elapsed() >= poll_interval
         {
             last_live_poll = Instant::now();
-            trigger_active_fetch(&mut app, &service, &tx);
+            replace_active_fetch(
+                &mut active_fetch_handle,
+                trigger_active_fetch(&mut app, &service, &tx, &mut loaded_categories_season),
+            );
         }
     }
 
+    if let Some(handle) = active_fetch_handle.take() {
+        handle.abort();
+    }
+
     Ok(())
+}
+
+fn sync_frame_state<C>(
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+    rx: &mut mpsc::UnboundedReceiver<BgMessage>,
+    picker: Option<&Picker>,
+    loaded_categories_season: &mut Option<SeasonYear>,
+    last_live_second: &mut i64,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    if let Some(active_picker) = picker {
+        maybe_spawn_image_fetch(app, service, tx, active_picker);
+    }
+    maybe_spawn_history_fetch(app, service, tx);
+
+    if let Some(year) = app.selected_season.or(app.resolved_season_year)
+        && *loaded_categories_season != Some(year)
+    {
+        *loaded_categories_season = Some(year);
+        spawn_categories_fetch(service, year, tx.clone());
+    }
+
+    // Drain all ready background messages BEFORE drawing so completed fetches/images
+    // appear immediately on the current frame.
+    while let Ok(msg) = rx.try_recv() {
+        handle_bg_message(app, msg, picker, loaded_categories_season);
+    }
+
+    if app.dev_mode {
+        let traces = service.tracer().snapshot();
+        if traces != app.request_traces {
+            app.request_traces = traces;
+            app.mark_dirty();
+        }
+    }
+
+    if app.expire_info_banner() {
+        app.mark_dirty();
+    }
+
+    if let Some(sec) = app.next_countdown_second(*last_live_second) {
+        *last_live_second = sec;
+        app.mark_dirty();
+    }
+}
+
+fn replace_active_fetch(slot: &mut Option<JoinHandle<()>>, next: JoinHandle<()>) {
+    if let Some(prev) = slot.replace(next) {
+        prev.abort();
+    }
 }
 
 fn process_terminal_events<C>(
@@ -1775,6 +1886,8 @@ fn process_terminal_events<C>(
     service: &MotoGpService<C>,
     tx: &mpsc::UnboundedSender<BgMessage>,
     last_live_poll: &mut Instant,
+    active_fetch_handle: &mut Option<JoinHandle<()>>,
+    loaded_categories_season: &mut Option<SeasonYear>,
 ) -> TuiResult<bool>
 where
     C: MotoGpClient + Clone + 'static,
@@ -1799,7 +1912,10 @@ where
                         break;
                     }
                     if needs_fetch {
-                        trigger_active_fetch(app, service, tx);
+                        replace_active_fetch(
+                            active_fetch_handle,
+                            trigger_active_fetch(app, service, tx, loaded_categories_season),
+                        );
                         if app.active_tab == Tab::Live {
                             *last_live_poll = Instant::now();
                         }
@@ -1821,7 +1937,10 @@ where
                     break;
                 }
                 if outcome.needs_fetch {
-                    trigger_active_fetch(app, service, tx);
+                    replace_active_fetch(
+                        active_fetch_handle,
+                        trigger_active_fetch(app, service, tx, loaded_categories_season),
+                    );
                     if app.active_tab == Tab::Live {
                         *last_live_poll = Instant::now();
                     }
@@ -1878,9 +1997,11 @@ fn spawn_categories_fetch<C>(
     let svc = service.clone();
     tokio::spawn(async move {
         let Ok(season) = svc.resolve_season(Some(season_year)).await else {
+            let _ = tx.send(BgMessage::CategoriesFailed { season_year });
             return;
         };
         let Ok(categories) = svc.categories(&season).await else {
+            let _ = tx.send(BgMessage::CategoriesFailed { season_year });
             return;
         };
         let _ = tx.send(BgMessage::Categories {
@@ -1894,7 +2015,9 @@ fn trigger_active_fetch<C>(
     app: &mut TuiApp,
     service: &MotoGpService<C>,
     tx: &mpsc::UnboundedSender<BgMessage>,
-) where
+    loaded_categories_season: &mut Option<SeasonYear>,
+) -> JoinHandle<()>
+where
     C: MotoGpClient + Clone + 'static,
 {
     app.fetch_generation = app.fetch_generation.wrapping_add(1);
@@ -1903,54 +2026,61 @@ fn trigger_active_fetch<C>(
     app.last_error = None;
     app.mark_dirty();
 
-    let svc = service.clone();
+    let force_refresh = app.take_force_refresh();
+    let svc = if force_refresh && service.policy() != CachePolicy::OfflineOnly {
+        service.with_policy(CachePolicy::ForceRefresh)
+    } else {
+        service.clone()
+    };
+
+    if force_refresh {
+        if app.seasons.is_empty() {
+            spawn_metadata_fetch(&svc, app.selected_season, tx.clone());
+        }
+        if app.categories.is_empty() {
+            *loaded_categories_season = None;
+        }
+    }
+
     let tx = tx.clone();
     let season = app.selected_season;
     let category = app.selected_category.clone();
 
     match app.active_tab {
-        Tab::Live => {
-            tokio::spawn(async move {
-                let result = svc
-                    .live_timing()
-                    .await
-                    .map(Box::new)
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(BgMessage::Live { generation, result });
-            });
-        }
+        Tab::Live => tokio::spawn(async move {
+            let result = svc
+                .live_timing()
+                .await
+                .map(Box::new)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(BgMessage::Live { generation, result });
+        }),
         Tab::Standings => {
-            spawn_standings_fetch(svc, tx, generation, app.standings_kind, season, category);
+            spawn_standings_fetch(svc, tx, generation, app.standings_kind, season, category)
         }
-        Tab::Calendar => {
-            spawn_calendar_fetch(
-                svc,
-                tx,
-                generation,
-                app.calendar_drill.clone(),
-                app.include_tests,
-                season,
-                category,
-            );
-        }
-        Tab::Riders => {
-            tokio::spawn(async move {
-                let result = svc
-                    .riders(season, Some(&category))
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(BgMessage::Riders { generation, result });
-            });
-        }
-        Tab::Teams => {
-            tokio::spawn(async move {
-                let result = svc
-                    .teams(season, Some(&category))
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(BgMessage::Teams { generation, result });
-            });
-        }
+        Tab::Calendar => spawn_calendar_fetch(
+            svc,
+            tx,
+            generation,
+            app.calendar_drill.clone(),
+            app.include_tests,
+            season,
+            category,
+        ),
+        Tab::Riders => tokio::spawn(async move {
+            let result = svc
+                .riders(season, Some(&category))
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(BgMessage::Riders { generation, result });
+        }),
+        Tab::Teams => tokio::spawn(async move {
+            let result = svc
+                .teams(season, Some(&category))
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(BgMessage::Teams { generation, result });
+        }),
     }
 }
 
@@ -1961,7 +2091,8 @@ fn spawn_standings_fetch<C>(
     kind: StandingsKind,
     season: Option<SeasonYear>,
     category: String,
-) where
+) -> JoinHandle<()>
+where
     C: MotoGpClient + Clone + 'static,
 {
     tokio::spawn(async move {
@@ -1985,7 +2116,7 @@ fn spawn_standings_fetch<C>(
         }
         .map_err(|e| e.to_string());
         let _ = tx.send(BgMessage::Standings { generation, result });
-    });
+    })
 }
 
 fn spawn_calendar_fetch<C>(
@@ -1996,45 +2127,40 @@ fn spawn_calendar_fetch<C>(
     include_tests: bool,
     season: Option<SeasonYear>,
     category: String,
-) where
+) -> JoinHandle<()>
+where
     C: MotoGpClient + Clone + 'static,
 {
     match drill {
-        CalendarDrill::List => {
-            tokio::spawn(async move {
-                let result = svc
-                    .calendar(season, include_tests)
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(BgMessage::Calendar { generation, result });
-            });
-        }
-        CalendarDrill::Event { event_query } => {
-            tokio::spawn(async move {
-                let result = svc
-                    .event_detail(event_query.as_deref(), season, Some(&category))
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(BgMessage::EventDetail { generation, result });
-            });
-        }
+        CalendarDrill::List => tokio::spawn(async move {
+            let result = svc
+                .calendar(season, include_tests)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(BgMessage::Calendar { generation, result });
+        }),
+        CalendarDrill::Event { event_query } => tokio::spawn(async move {
+            let result = svc
+                .event_detail(event_query.as_deref(), season, Some(&category))
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(BgMessage::EventDetail { generation, result });
+        }),
         CalendarDrill::Session {
             session_query,
             event_query,
-        } => {
-            tokio::spawn(async move {
-                let result = svc
-                    .session_classification(
-                        &session_query,
-                        event_query.as_deref(),
-                        season,
-                        Some(&category),
-                    )
-                    .await
-                    .map_err(|e| e.to_string());
-                let _ = tx.send(BgMessage::SessionClassification { generation, result });
-            });
-        }
+        } => tokio::spawn(async move {
+            let result = svc
+                .session_classification(
+                    &session_query,
+                    event_query.as_deref(),
+                    season,
+                    Some(&category),
+                )
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(BgMessage::SessionClassification { generation, result });
+        }),
     }
 }
 
@@ -2122,7 +2248,10 @@ fn maybe_spawn_history_fetch<C>(
                 return;
             };
             let key = (legacy_id, season.value());
-            if app.rider_history.contains_key(&key) || app.pending_rider_history.contains(&key) {
+            if app.rider_history.contains_key(&key)
+                || app.pending_rider_history.contains(&key)
+                || app.failed_rider_history.contains(&key)
+            {
                 return;
             }
             app.pending_rider_history.insert(key);
@@ -2145,7 +2274,10 @@ fn maybe_spawn_history_fetch<C>(
             };
             let category = app.selected_category.clone();
             let key = team_history_key(&team_name, &category, season);
-            if app.team_history.contains_key(&key) || app.pending_team_history.contains(&key) {
+            if app.team_history.contains_key(&key)
+                || app.pending_team_history.contains(&key)
+                || app.failed_team_history.contains(&key)
+            {
                 return;
             }
             app.pending_team_history.insert(key.clone());
@@ -2170,7 +2302,12 @@ fn maybe_spawn_history_fetch<C>(
 }
 
 #[allow(clippy::too_many_lines)]
-fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) {
+fn handle_bg_message(
+    app: &mut TuiApp,
+    msg: BgMessage,
+    picker: Option<&Picker>,
+    loaded_categories_season: &mut Option<SeasonYear>,
+) {
     match msg {
         BgMessage::Metadata {
             seasons,
@@ -2185,6 +2322,11 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
             if active_year == Some(season_year) && !categories.is_empty() {
                 app.categories = categories;
                 app.mark_dirty();
+            }
+        }
+        BgMessage::CategoriesFailed { season_year } => {
+            if *loaded_categories_season == Some(season_year) {
+                *loaded_categories_season = None;
             }
         }
         BgMessage::Live { generation, result } => {
@@ -2359,14 +2501,30 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
         BgMessage::ImageDecoded { url, result } => apply_decoded_image(app, url, result, picker),
         BgMessage::RiderHistory { key, result } => {
             app.pending_rider_history.remove(&key);
-            let entries = result.unwrap_or_default();
-            app.rider_history.insert(key, entries);
+            match result {
+                Ok(entries) => {
+                    app.failed_rider_history.remove(&key);
+                    app.rider_history.insert(key, entries);
+                }
+                Err(err) => {
+                    debug!(?key, %err, "transient rider history error; omitting cache entry");
+                    app.failed_rider_history.insert(key);
+                }
+            }
             app.mark_dirty();
         }
         BgMessage::TeamHistory { key, result } => {
             app.pending_team_history.remove(&key);
-            let entries = result.unwrap_or_default();
-            app.team_history.insert(key, entries);
+            match result {
+                Ok(entries) => {
+                    app.failed_team_history.remove(&key);
+                    app.team_history.insert(key, entries);
+                }
+                Err(err) => {
+                    debug!(?key, %err, "transient team history error; omitting cache entry");
+                    app.failed_team_history.insert(key);
+                }
+            }
             app.mark_dirty();
         }
         BgMessage::ExternalOpenResult(Err(err)) => {
@@ -2532,5 +2690,83 @@ fn apply_decoded_image(
             debug!(%url, %err, "visual asset could not be decoded for TUI panel");
             app.failed_images.insert(url);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn out_of_order_async_responses_and_transient_history_errors_are_handled_safely() {
+        let mut app = TuiApp::new(TuiOptions::default());
+        app.active_tab = Tab::Riders;
+        app.resolved_season_year = Some(SeasonYear::new(2026));
+        let mut loaded_cat_season = Some(SeasonYear::new(2026));
+
+        // Generation 1 (2025) spawned, then user steps to Generation 2 (2026); Gen 2 arrives BEFORE Gen 1
+        app.fetch_generation = 2;
+        handle_bg_message(
+            &mut app,
+            BgMessage::Riders {
+                generation: 2,
+                result: Ok((SeasonYear::new(2026), vec![])),
+            },
+            None,
+            &mut loaded_cat_season,
+        );
+        assert_eq!(app.resolved_season_year, Some(SeasonYear::new(2026)));
+
+        // Stale Generation 1 arrives late with an error -> MUST NOT overwrite 2026 state or set last_error
+        handle_bg_message(
+            &mut app,
+            BgMessage::Riders {
+                generation: 1,
+                result: Err("stale timeout".to_owned()),
+            },
+            None,
+            &mut loaded_cat_season,
+        );
+        assert_eq!(app.resolved_season_year, Some(SeasonYear::new(2026)));
+        assert_eq!(app.last_error, None);
+
+        // Transient error on rider history MUST NOT cache empty Vec (which would mislabel a champion as "Rookie")
+        let key = (8093_u64, 2026_u16);
+        app.pending_rider_history.insert(key);
+        handle_bg_message(
+            &mut app,
+            BgMessage::RiderHistory {
+                key,
+                result: Err("HTTP 503".to_owned()),
+            },
+            None,
+            &mut loaded_cat_season,
+        );
+        assert!(!app.pending_rider_history.contains(&key));
+        assert!(
+            !app.rider_history.contains_key(&key),
+            "transient history error must not be cached as empty rookie history"
+        );
+        assert!(app.failed_rider_history.contains(&key));
+
+        // Failed categories fetch clears loaded_categories_season so the loop can retry cleanly
+        handle_bg_message(
+            &mut app,
+            BgMessage::CategoriesFailed {
+                season_year: SeasonYear::new(2026),
+            },
+            None,
+            &mut loaded_cat_season,
+        );
+        assert_eq!(loaded_cat_season, None);
+
+        // Explicit `r` Refresh clears failed caches and arms one-shot ForceRefresh
+        app.failed_images
+            .insert("https://photos.motogp.com/fail.png".to_owned());
+        assert!(app.apply_command(TuiCommand::Refresh));
+        assert!(app.failed_images.is_empty());
+        assert!(app.failed_rider_history.is_empty());
+        assert!(app.take_force_refresh());
+        assert!(!app.take_force_refresh());
     }
 }
