@@ -19,9 +19,9 @@ use crate::input::NavTarget;
 use crate::views::{
     DetailLineLink, GroupedRiderIndices, TABLE_COL_SPACING, compute_circuit_box_height,
     dual_time_detail_lines, format_country_prefix, invert_visual_row_map, push_detail_link_line,
-    render_circuit_with_legend, render_scrollable_details_with_links, render_table_scrollbar,
-    render_table_section_headers, resolve_table_col_widths, split_main_and_side, style_row_hover,
-    truncate_with_ellipsis, weather_detail_lines,
+    render_circuit_with_caption_and_legend, render_scrollable_details_with_links,
+    render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
+    split_main_and_side, style_row_hover, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -451,49 +451,28 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .min(inner.height.saturating_sub(if has_title { 7 } else { 5 }));
     let img_h = compute_circuit_box_height(app, asset_url.as_deref(), inner.width, max_img_h);
     let legend_rows = u16::from(img_h >= 3 && inner.width >= 8);
-    let circuit_block_h = img_h.saturating_add(legend_rows);
+    let title_rows = u16::from(has_title && legend_rows > 0);
+    let circuit_block_h = img_h.saturating_add(title_rows).saturating_add(legend_rows);
 
-    let (title_area, circuit_area, details_area) = if has_title {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(1),
-                Constraint::Length(circuit_block_h),
-                Constraint::Length(1),
-                Constraint::Min(3),
-            ])
-            .split(inner);
-        (Some(chunks[0]), chunks[1], chunks[3])
-    } else {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(circuit_block_h),
-                Constraint::Length(1),
-                Constraint::Min(3),
-            ])
-            .split(inner);
-        (None, chunks[0], chunks[2])
-    };
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(circuit_block_h),
+            Constraint::Length(1),
+            Constraint::Min(3),
+        ])
+        .split(inner);
 
-    if let Some(t_area) = title_area {
-        let title_line = Line::from(Span::styled(
-            truncate_with_ellipsis(&circuit_caption, t_area.width),
-            theme.table_header(),
-        ))
-        .centered();
-        frame.render_widget(Paragraph::new(title_line).style(theme.base()), t_area);
-    }
-
-    render_circuit_with_legend(
+    render_circuit_with_caption_and_legend(
         frame,
-        circuit_area,
+        chunks[0],
         app,
+        has_title.then_some(circuit_caption.as_str()),
         asset_url.as_deref(),
         &circuit_caption,
     );
 
-    render_scrollable_details_with_links(frame, area, details_area, app, info_lines, &nav_links);
+    render_scrollable_details_with_links(frame, area, chunks[2], app, info_lines, &nav_links);
 }
 
 fn build_live_side_content(

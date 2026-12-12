@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#035] Remove internal auto-copy selection and `m` toggle in favor of native `Shift+drag` + `Ctrl+Shift+C`, and place centered circuit name below map before legend
+
+- **Timestamp (UTC)**: 2026-12-12T13:28:44Z
+- **Agent**: `Antigravity`
+- **Branch**: `refactor/tui-native-selection-and-circuit-caption`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#035`
+
+### Summary
+Removed internal click-drag auto-copy (OSC 52) and the `m` mouse-capture toggle so copying relies strictly on native terminal `Shift+drag` + `Ctrl+Shift+C` (keeping clicks, hover, and exact `↗` link hitboxes active), and moved the centered circuit name directly below the HD/Braille circuit image right above the `FL/I1-I3` / `Speed Trap` legend across `Live` and `Calendar`.
+
+### Files Changed
+- `[MOD]` `crates/gpterm-core/src/i18n/mod.rs`, `crates/gpterm-tui`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#034] Historical seasonal Riders from `/teams`, Broadcast `legacy_id` team history bridge, exact link hitboxes + drag-to-copy (OSC 52) + `m` mouse toggle, info banners, Live layout polish, and README credits
 
 - **Timestamp (UTC)**: 2026-12-12T13:13:03Z
@@ -203,28 +225,6 @@ Replaced degraded text-mode rider/team photo rendering on non-graphics terminals
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (66 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#025] Render rider portraits and team photos in dual-color 2×4 Unicode Braille on fallback terminals
-
-- **Timestamp (UTC)**: 2026-12-11T18:54:47Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-braille-photo-renderer`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#025`
-
-### Summary
-Added `render_braille_photo` and wired `render_photo_box` to render rider portraits (`PhotoCrop::HeadAndShoulders` in side panel, `PhotoCrop::Full` in `z` fullscreen zoom) and team photos (`PhotoCrop::Full`) using dual-color 2×4 Unicode Braille on fallback terminals (doubling vertical resolution over 2×2 Quadrants), with transparent silhouette cutouts (`bg: Color::Reset`), adaptive 4×4 Bayer dithering on interior luminance clusters, uniform `' '` fill on flat cells, and stippled Braille fallback for `--no-color`.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-tui/src/{images.rs,lib.rs}`, `crates/gpterm-tui/src/views/{mod.rs,circuit_zoom.rs}`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (64 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

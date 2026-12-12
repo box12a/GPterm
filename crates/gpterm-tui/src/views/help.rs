@@ -82,10 +82,6 @@ const HELP_ENTRIES_EN: &[(&str, &str)] = &[
         "D",
         "Toggle Developer Mode (live API & cache request console)",
     ),
-    (
-        "m",
-        "Toggle mouse capture on/off (native terminal text selection)",
-    ),
     ("Ctrl+L", "Force full screen redraw"),
     ("L", "Switch interface language (English / Français)"),
     ("?", "Toggle this help overlay"),
@@ -95,8 +91,8 @@ const HELP_ENTRIES_EN: &[(&str, &str)] = &[
         "Click tabs, rows, ↗ links in Details, visuals, footer; 2× opens GP/Session",
     ),
     (
-        "Wheel / Drag / Right",
-        "Wheel scrolls; click-drag copies text (OSC 52); right-click goes back",
+        "Wheel / Right / Copy",
+        "Wheel scrolls; right-click goes back; Shift+drag & Ctrl+Shift+C copies text",
     ),
 ];
 
@@ -155,10 +151,6 @@ const HELP_ENTRIES_FR: &[(&str, &str)] = &[
         "D",
         "Activer / masquer le Mode Développeur (requêtes API & cache)",
     ),
-    (
-        "m",
-        "Activer / mettre en pause la capture souris (sélection native terminal)",
-    ),
     ("Ctrl+L", "Forcer un rafraîchissement complet de l'écran"),
     ("L", "Changer la langue de l'interface (English / Français)"),
     ("?", "Afficher / masquer cette aide"),
@@ -168,8 +160,8 @@ const HELP_ENTRIES_FR: &[(&str, &str)] = &[
         "Cliquer onglets, lignes, liens ↗ (Détails), visuels, pied ; 2× ouvre GP/Session",
     ),
     (
-        "Molette / Glisser",
-        "Molette défile ; clic-glisser copie le texte (OSC 52) ; clic droit = Retour",
+        "Molette / Copie",
+        "Molette défile ; clic droit = Retour ; Maj+glisser + Ctrl+Maj+C pour copier",
     ),
 ];
 

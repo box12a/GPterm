@@ -50,7 +50,7 @@ Mouse click and scroll capture is **enabled by default** (hold **`Shift + drag`*
 ### Mouse Interactions
 - **Hover feedback (`btop`-style + OSC 22)**: Hovering over tabs, sub-tabs, table rows, `(z)`/`(o)` controls, or footer buttons highlights them immediately (subtle slate tint on table rows distinct from the active selection); on terminals supporting OSC 22 (**Kitty**, **Ghostty**, **Foot**, **XTerm**), the OS pointer switches dynamically between a **hand (`pointer`)** over clickable zones and the standard **arrow (`default`)** elsewhere (automatically reset on exit).
 - **Left-click** top-level tabs (`1 Live` – `5 Teams`), Standings sub-tabs (`Riders`, `BMW M Award`, `Teams`, `Constructors`), table rows, circuit/photo previews (or `(z)` / `(o)`), any underlined **`↗` cross-view link** inside **`Details & Visuals`** (clickable strictly on the link text itself: Event → Calendar, Rider → Riders, Team → Teams, Team roster → Riders, or a **Previous Championship** row → Standings for that exact season & category), and any action in the bottom footer bar (including the contextual **`⌫ Back`** button).
-- **Click-drag to copy** any text on screen directly into your system clipboard via **OSC 52** (supported natively by Rio, Kitty, Ghostty, WezTerm, Foot, iTerm2, and Alacritty), or press **`m`** to pause/resume mouse capture for native terminal selection (`Shift + drag` always works too).
+- **Native text selection & copy**: Hold **`Shift + drag`** to select text natively in your terminal and press **`Ctrl+Shift+C`** to copy (or launch with **`--no-mouse`** to disable mouse capture completely).
 - **Double-click** a Grand Prix in Calendar or a Session in Event Detail to open it (`Enter`).
 - **Mouse wheel** over the left table moves selection up/down; wheel over the right **`Details & Visuals`** panel scrolls the detail view.
 - **Right-click** navigates back through cross-view navigation history (or up one level in Calendar drill-downs) or closes open popups (`?` Help / `z` Zoom); clicking outside a popup also closes it.
@@ -77,7 +77,6 @@ Mouse click and scroll capture is **enabled by default** (hold **`Shift + drag`*
 | `z` | Zoom circuit map, rider portrait, or team photo fullscreen *(Live, Event, Session, Riders & Teams views)* |
 | `o` | Open the official HD rider photo, team photo, or circuit map in your OS default image viewer (`xdg-open` / `open` / `start`) |
 | `D` | Toggle Developer Mode drawer showing live API & disk-cache requests plus the detected terminal graphics protocol (`--dev` enables on startup) |
-| `m` | Toggle mouse capture on/off at runtime to switch to native terminal text selection |
 | `Ctrl+L` | Force a full synchronized screen redraw |
 | `L` | Switch interface language live between **English (`en`)** and **French (`fr`)** |
 | `?` | Toggle the centered keyboard shortcuts help overlay |

@@ -2690,36 +2690,12 @@ fn hides_category_shortcut_on_single_category_season_and_shows_info_banners() {
         app.active_info_banner()
             .is_some_and(|m| m.contains("Live view is locked"))
     );
-
-    // Pressing `m` toggles mouse capture on/off with info banner feedback
-    assert_eq!(
-        map_key_event(
-            KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE),
-            false,
-            false
-        ),
-        Some(TuiCommand::ToggleMouseCapture)
-    );
-    assert!(app.mouse_capture_enabled);
-    assert!(!app.apply_command(TuiCommand::ToggleMouseCapture));
-    assert!(!app.mouse_capture_enabled);
-    assert!(
-        app.active_info_banner()
-            .is_some_and(|m| m.contains("Mouse capture paused"))
-    );
-    assert!(!app.apply_command(TuiCommand::ToggleMouseCapture));
-    assert!(app.mouse_capture_enabled);
 }
 
 #[test]
-fn restricts_detail_link_hitbox_to_exact_text_and_copies_drag_selection_via_osc52() {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-    use gpterm_tui::{PointerShape, osc52_clipboard_bytes};
-
-    assert_eq!(
-        osc52_clipboard_bytes("hello"),
-        b"\x1b]52;c;aGVsbG8=\x1b\\".to_vec()
-    );
+fn restricts_detail_link_hitbox_strictly_to_link_text() {
+    use crossterm::event::{MouseEvent, MouseEventKind};
+    use gpterm_tui::PointerShape;
 
     let mut app = TuiApp::new(TuiOptions {
         locale: Locale::En,
@@ -2758,48 +2734,6 @@ fn restricts_detail_link_hitbox_to_exact_text_and_copies_drag_selection_via_osc5
     });
     assert_eq!(app.pointer_shape, PointerShape::Default);
     assert!(app.hovered_nav_target().is_none());
-
-    // Drag-to-select across the centered circuit title extracts exact text and returns copied_text
-    let title_chars: Vec<String> = "Circuit Ricardo Tormo"
-        .chars()
-        .map(|c| c.to_string())
-        .collect();
-    let (title_col, title_row) = app
-        .last_frame_grid
-        .iter()
-        .enumerate()
-        .find_map(|(r, cells)| {
-            let col = cells
-                .windows(title_chars.len())
-                .position(|w| w == title_chars.as_slice())?;
-            Some((u16::try_from(col).ok()?, u16::try_from(r).ok()?))
-        })
-        .expect("centered circuit title in buffer grid");
-    let _ = app.apply_mouse_event(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: title_col,
-        row: title_row,
-        modifiers: KeyModifiers::NONE,
-    });
-    let _ = app.apply_mouse_event(MouseEvent {
-        kind: MouseEventKind::Drag(MouseButton::Left),
-        column: title_col + 20,
-        row: title_row,
-        modifiers: KeyModifiers::NONE,
-    });
-    assert!(app.text_selection.is_some());
-    let up = app.apply_mouse_event(MouseEvent {
-        kind: MouseEventKind::Up(MouseButton::Left),
-        column: title_col + 20,
-        row: title_row,
-        modifiers: KeyModifiers::NONE,
-    });
-    assert_eq!(up.copied_text.as_deref(), Some("Circuit Ricardo Tormo"));
-    assert!(app.text_selection.is_none());
-    assert!(
-        app.active_info_banner()
-            .is_some_and(|m| m.contains("Copied selection to clipboard"))
-    );
 }
 
 #[test]
@@ -2818,13 +2752,20 @@ fn orders_live_details_weather_rider_separator_next_event_and_deduplicates_wide_
     app.live_table.select(Some(0));
 
     // Wide terminal (Details & Visuals visible):
-    // 1. Centered circuit title above legend
+    // 1. Centered circuit title sits directly below the circuit map and 1 row above the legend
     // 2. Track Weather -> Rider -> horizontal separator -> Next Session at bottom
     // 3. Top banner omits countdown/date to avoid duplicating Details & Visuals
     let wide = render_to_string(&mut app, 132, 46);
-    let (_, circuit_title_row) =
-        find_text_pos(&wide, "Circuit Ricardo Tormo").expect("circuit title");
     let (_, legend_row) = find_text_pos(&wide, "FL/I1-I3").expect("legend");
+    // Centered circuit caption sits directly on the row immediately above the legend
+    // (after at least 3 rows of circuit image/Braille area starting at row 4).
+    assert!(legend_row >= 8);
+    let caption_line = wide
+        .lines()
+        .nth(usize::from(legend_row - 1))
+        .expect("circuit caption row above legend");
+    let caption_right: String = caption_line.chars().skip(88).collect();
+    assert!(caption_right.contains("Circuit Ricardo Tormo"));
     let (_, weather_row) = find_text_pos(&wide, "Track Weather").expect("weather");
     let (_, rider_row) = find_text_pos(&wide, "Marc MARQUEZ ↗").expect("rider");
     let sep_row = wide
@@ -2849,7 +2790,7 @@ fn orders_live_details_weather_rider_separator_next_event_and_deduplicates_wide_
                 .then(|| u16::try_from(r).ok())?
         })
         .expect("next section in details below separator");
-    assert!(circuit_title_row < legend_row);
+    assert!(legend_row < weather_row);
     assert!(weather_row < rider_row);
     assert!(rider_row < sep_row);
     assert!(sep_row < next_row);

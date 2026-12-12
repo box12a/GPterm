@@ -83,49 +83,6 @@ pub fn render(frame: &mut Frame<'_>, app: &mut TuiApp) {
     if app.show_help {
         help::render(frame, area, app);
     }
-
-    snapshot_frame_grid_and_selection(frame, app);
-}
-
-fn snapshot_frame_grid_and_selection(frame: &mut Frame<'_>, app: &mut TuiApp) {
-    let area = frame.area();
-    let buf = frame.buffer_mut();
-    let rows = usize::from(area.height);
-    let cols = usize::from(area.width);
-    if app.last_frame_grid.len() != rows {
-        app.last_frame_grid.resize_with(rows, Vec::new);
-    }
-    for y in 0..area.height {
-        let row_vec = &mut app.last_frame_grid[usize::from(y)];
-        row_vec.clear();
-        row_vec.reserve(cols);
-        let mut skip_next = 0_usize;
-        for x in 0..area.width {
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                if skip_next > 0 {
-                    row_vec.push(String::new());
-                    skip_next -= 1;
-                } else {
-                    let sym = cell.symbol();
-                    if sym.contains('\x1b') || sym.contains('\u{10EEEE}') {
-                        row_vec.push(" ".to_owned());
-                    } else {
-                        let w = Span::raw(sym).width();
-                        if w > 1 {
-                            skip_next = w - 1;
-                        }
-                        row_vec.push(sym.to_owned());
-                    }
-                }
-                if let Some(sel) = app.text_selection
-                    && sel.contains(x, y)
-                {
-                    let next_style = cell.style().add_modifier(Modifier::REVERSED);
-                    cell.set_style(next_style);
-                }
-            }
-        }
-    }
 }
 
 fn render_dev_console(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
@@ -913,18 +870,56 @@ pub fn render_circuit_with_legend(
     url: Option<&str>,
     fallback_caption: &str,
 ) {
-    if area.height < 4 || area.width < 8 {
+    render_circuit_with_caption_and_legend(frame, area, app, None, url, fallback_caption);
+}
+
+/// Renders a circuit layout, an optional centered circuit name directly underneath the map, and a
+/// compact 1-line official marker legend (`FL/I1-I3`, `Speed Trap`, `(z)`, `(o)`) right below it.
+pub fn render_circuit_with_caption_and_legend(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &mut TuiApp,
+    circuit_title: Option<&str>,
+    url: Option<&str>,
+    fallback_caption: &str,
+) {
+    let title_text = circuit_title.map(str::trim).filter(|s| !s.is_empty());
+    let min_h = if title_text.is_some() { 5 } else { 4 };
+    if area.height < min_h || area.width < 8 {
         render_circuit_image_box(frame, area, app, url, fallback_caption);
         return;
     }
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(3), Constraint::Length(1)])
-        .split(area);
 
-    render_circuit_image_box(frame, chunks[0], app, url, fallback_caption);
+    let (img_area, title_area, legend_area) = if title_text.is_some() {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Min(3),
+                Constraint::Length(1),
+                Constraint::Length(1),
+            ])
+            .split(area);
+        (chunks[0], Some(chunks[1]), chunks[2])
+    } else {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(3), Constraint::Length(1)])
+            .split(area);
+        (chunks[0], None, chunks[1])
+    };
+
+    render_circuit_image_box(frame, img_area, app, url, fallback_caption);
     app.hit_map
-        .push_click(chunks[0], HitAction::Command(TuiCommand::ToggleCircuitZoom));
+        .push_click(img_area, HitAction::Command(TuiCommand::ToggleCircuitZoom));
+
+    if let (Some(title), Some(t_area)) = (title_text, title_area) {
+        let title_line = Line::from(Span::styled(
+            truncate_with_ellipsis(title, t_area.width),
+            app.theme.table_header(),
+        ))
+        .centered();
+        frame.render_widget(Paragraph::new(title_line).style(app.theme.base()), t_area);
+    }
 
     let locale = app.locale;
     let theme = app.theme;
@@ -938,18 +933,18 @@ pub fn render_circuit_with_legend(
         + 2
         + 2
         + u16::try_from(Span::raw(speed_lbl).width()).unwrap_or(0);
-    let z_x = chunks[1].x.saturating_add(prefix_w).saturating_add(2);
+    let z_x = legend_area.x.saturating_add(prefix_w).saturating_add(2);
     let o_x = z_x.saturating_add(4);
-    let max_x = chunks[1].x.saturating_add(chunks[1].width);
+    let max_x = legend_area.x.saturating_add(legend_area.width);
     if z_x < max_x {
         app.hit_map.push_click(
-            Rect::new(z_x, chunks[1].y, 3_u16.min(max_x - z_x), 1),
+            Rect::new(z_x, legend_area.y, 3_u16.min(max_x - z_x), 1),
             HitAction::Command(TuiCommand::ToggleCircuitZoom),
         );
     }
     if o_x < max_x {
         app.hit_map.push_click(
-            Rect::new(o_x, chunks[1].y, 3_u16.min(max_x - o_x), 1),
+            Rect::new(o_x, legend_area.y, 3_u16.min(max_x - o_x), 1),
             HitAction::Command(TuiCommand::OpenVisualExternally),
         );
     }
@@ -977,7 +972,7 @@ pub fn render_circuit_with_legend(
         Span::styled("(o)", o_style),
     ]))
     .style(theme.base());
-    frame.render_widget(legend, chunks[1]);
+    frame.render_widget(legend, legend_area);
 }
 
 /// Partitioned rider row indices separating classified riders from non-classified groups
