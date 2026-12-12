@@ -9,8 +9,8 @@ pub mod standings;
 pub mod teams;
 
 use gpterm_core::{
-    DualTimeDisplay, Locale, NonClassifiedGroup, RequestSource, RgbColor, TextKey, TrackWeather,
-    country_iso2, flag_emoji_from_iso,
+    ChampionshipHistoryEntry, DualTimeDisplay, Locale, NonClassifiedGroup, RequestSource, RgbColor,
+    StandingsKind, TextKey, TrackWeather, country_iso2, flag_emoji_from_iso,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -23,7 +23,7 @@ use ratatui_image::{Resize, StatefulImage};
 
 use crate::app::{CalendarDrill, Tab, TuiApp};
 use crate::images::{PhotoCrop, render_braille_circuit, render_braille_photo};
-use crate::input::{HitAction, TuiCommand};
+use crate::input::{HitAction, NavTarget, TuiCommand};
 
 /// Minimum terminal width required to show the adaptive right-hand detail/visual/weather panel.
 pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
@@ -428,7 +428,16 @@ fn footer_items(app: &TuiApp) -> &'static [(&'static str, Option<TuiCommand>)] {
 
 fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let theme = app.theme;
-    let items = footer_items(app);
+    let base_items = footer_items(app);
+    let mut items: Vec<(&'static str, Option<TuiCommand>)> =
+        Vec::with_capacity(base_items.len() + 1);
+    if app.can_nav_back() {
+        items.push((
+            app.locale.t(TextKey::FooterNavBack),
+            Some(TuiCommand::NavBack),
+        ));
+    }
+    items.extend_from_slice(base_items);
     let footer_y = if app.last_error.is_some() {
         area.y.saturating_add(1)
     } else {
@@ -964,6 +973,126 @@ pub fn invert_visual_row_map(
     map
 }
 
+/// Associates a logical line index inside a `Details & Visuals` [`Paragraph`] with a clickable
+/// cross-view navigation target registered automatically in [`crate::input::HitMap`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetailLineLink {
+    /// Zero-based index into the logical `lines` slice passed to [`render_scrollable_details_with_links`].
+    pub line_idx: usize,
+    /// Destination view and selection payload triggered when the user clicks this line.
+    pub target: NavTarget,
+}
+
+/// Formats a clickable hyperlink span (`"<label> ↗"`) inside `Details & Visuals`, automatically
+/// switching to the hover pill style when the pointer is over `target`.
+#[must_use]
+pub fn detail_link_span(
+    label: impl Into<String>,
+    target: &NavTarget,
+    app: &TuiApp,
+) -> Span<'static> {
+    let text = format!("{} ↗", label.into());
+    let style = if app.hovered_nav_target() == Some(target) {
+        app.theme.hover_item()
+    } else {
+        app.theme.detail_link()
+    };
+    Span::styled(text, style)
+}
+
+/// Appends the clickable "Previous Championships" section to a rider or team `Details & Visuals`
+/// panel, registering each season row as a [`DetailLineLink`] pointing to `Standings`.
+/// Appends a line ending with a clickable [`detail_link_span`] and registers its [`DetailLineLink`].
+pub fn push_detail_link_line(
+    lines: &mut Vec<Line<'static>>,
+    nav_links: &mut Vec<DetailLineLink>,
+    mut prefix: Vec<Span<'static>>,
+    label: impl Into<String>,
+    target: NavTarget,
+    app: &TuiApp,
+) {
+    let line_idx = lines.len();
+    prefix.push(detail_link_span(label, &target, app));
+    lines.push(Line::from(prefix));
+    nav_links.push(DetailLineLink { line_idx, target });
+}
+
+/// Appends the clickable "Previous Championships" section to a rider or team `Details & Visuals`
+/// panel, registering each season row as a [`DetailLineLink`] pointing to `Standings`.
+#[allow(clippy::too_many_arguments)]
+pub fn format_history_lines(
+    entries: Option<&[ChampionshipHistoryEntry]>,
+    is_loading: bool,
+    empty_key: TextKey,
+    kind: StandingsKind,
+    highlight_name: &str,
+    app: &TuiApp,
+    lines: &mut Vec<Line<'static>>,
+    nav_links: &mut Vec<DetailLineLink>,
+) {
+    if !is_loading && entries.is_none() {
+        return;
+    }
+
+    let locale = app.locale;
+    let theme = app.theme;
+    lines.push(Line::default());
+    lines.push(Line::from(Span::styled(
+        locale.t(TextKey::SectionPrevChampionships).to_owned(),
+        theme.table_header(),
+    )));
+
+    if is_loading {
+        lines.push(Line::from(Span::styled(
+            format!("  {}", locale.t(TextKey::StatusLoading)),
+            theme.muted(),
+        )));
+        return;
+    }
+
+    let Some(list) = entries else {
+        return;
+    };
+    if list.is_empty() {
+        lines.push(Line::from(Span::styled(
+            format!("  {}", locale.t(empty_key)),
+            theme.muted(),
+        )));
+        return;
+    }
+
+    for entry in list {
+        let rank_label = entry
+            .position
+            .map_or_else(|| "NC".to_owned(), |p| format!("P{p}"));
+        let points_label = format_history_points(entry.points);
+        let target = NavTarget::Standings {
+            kind,
+            season: entry.season_year,
+            category: entry.category_slug.clone(),
+            highlight_name: highlight_name.to_owned(),
+        };
+        let clean_cat = entry.category_name.replace('™', "");
+        let label = if matches!(kind, StandingsKind::Riders) {
+            format!(
+                "{} • {} • {} ({})",
+                entry.season_year, clean_cat, rank_label, points_label
+            )
+        } else {
+            format!("{} • {} ({})", entry.season_year, rank_label, points_label)
+        };
+        push_detail_link_line(lines, nav_links, vec![Span::raw("  ")], label, target, app);
+    }
+}
+
+fn format_history_points(points: f64) -> String {
+    if points.fract().abs() < 1e-6 {
+        format!("{points:.0} pts")
+    } else {
+        format!("{points:.1} pts")
+    }
+}
+
 /// Renders scrollable text inside a `Details & Visuals` panel, placing a sleek slim vertical
 /// [`Scrollbar`] (`┃` on `│`, no arrows) directly on the right border of `border_area` plus a
 /// compact scroll hint (`↓ PgDn / J`, `↑↓ PgUp / PgDn`, `↑ PgUp / K`) whenever content overflows.
@@ -973,6 +1102,20 @@ pub fn render_scrollable_details(
     content_area: Rect,
     app: &mut TuiApp,
     lines: Vec<Line<'static>>,
+) {
+    render_scrollable_details_with_links(frame, border_area, content_area, app, lines, &[]);
+}
+
+/// Renders scrollable text inside a `Details & Visuals` panel and registers any visible
+/// [`DetailLineLink`] targets in [`TuiApp::hit_map`] while accounting for line wrapping and scroll
+/// offset.
+pub fn render_scrollable_details_with_links(
+    frame: &mut Frame<'_>,
+    border_area: Rect,
+    content_area: Rect,
+    app: &mut TuiApp,
+    lines: Vec<Line<'static>>,
+    nav_links: &[DetailLineLink],
 ) {
     app.hit_map.set_details_panel(border_area);
     if content_area.width == 0 || content_area.height == 0 {
@@ -988,6 +1131,7 @@ pub fn render_scrollable_details(
     if !overflows {
         app.details_max_scroll = 0;
         app.details_scroll = 0;
+        register_detail_links(content_area, &lines, nav_links, 0, &mut app.hit_map);
         let paragraph = Paragraph::new(lines)
             .style(theme.base())
             .wrap(Wrap { trim: true });
@@ -1010,6 +1154,14 @@ pub fn render_scrollable_details(
         .unwrap_or(u16::MAX);
     app.details_max_scroll = max_scroll;
     app.details_scroll = app.details_scroll.min(max_scroll);
+
+    register_detail_links(
+        text_area,
+        &lines,
+        nav_links,
+        app.details_scroll,
+        &mut app.hit_map,
+    );
 
     let paragraph = Paragraph::new(lines)
         .style(theme.base())
@@ -1045,6 +1197,57 @@ pub fn render_scrollable_details(
         };
         let hint_line = Line::from(Span::styled(hint, theme.cutoff_line())).right_aligned();
         frame.render_widget(Paragraph::new(hint_line).style(theme.base()), hint_rect);
+    }
+}
+
+fn register_detail_links(
+    text_area: Rect,
+    lines: &[Line<'_>],
+    nav_links: &[DetailLineLink],
+    scroll: u16,
+    hit_map: &mut crate::input::HitMap,
+) {
+    if nav_links.is_empty() || text_area.width == 0 || text_area.height == 0 {
+        return;
+    }
+    let max_w = usize::from(text_area.width.max(1));
+    let mut row_starts = Vec::with_capacity(lines.len());
+    let mut row_heights = Vec::with_capacity(lines.len());
+    let mut cursor = 0_usize;
+    for line in lines {
+        let w = line.width();
+        let h = if w == 0 { 1 } else { w.div_ceil(max_w) };
+        row_starts.push(cursor);
+        row_heights.push(h);
+        cursor += h;
+    }
+
+    let scroll_us = usize::from(scroll);
+    let view_end = scroll_us.saturating_add(usize::from(text_area.height));
+    for link in nav_links {
+        let Some(&start) = row_starts.get(link.line_idx) else {
+            continue;
+        };
+        let height = row_heights.get(link.line_idx).copied().unwrap_or(1);
+        let end = start.saturating_add(height);
+        let vis_start = start.max(scroll_us);
+        let vis_end = end.min(view_end);
+        if vis_start >= vis_end {
+            continue;
+        }
+        let Ok(rel_y) = u16::try_from(vis_start - scroll_us) else {
+            continue;
+        };
+        let Ok(vis_h) = u16::try_from(vis_end - vis_start) else {
+            continue;
+        };
+        let rect = Rect::new(
+            text_area.x,
+            text_area.y.saturating_add(rel_y),
+            text_area.width,
+            vis_h,
+        );
+        hit_map.push_nav(rect, link.target.clone());
     }
 }
 

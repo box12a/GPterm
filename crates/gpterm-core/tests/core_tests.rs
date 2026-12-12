@@ -192,6 +192,17 @@ impl MotoGpClient for FakeMotoGpClient {
         ))
     }
 
+    fn rider_statistics(
+        &self,
+        _legacy_id: u64,
+    ) -> impl Future<Output = ApiResult<Vec<gpterm_api::models::broadcast::RiderSeasonStatDto>>> + Send
+    {
+        ready(parse_fixture(
+            "rider_statistics",
+            include_str!("../../gpterm-api/tests/fixtures/broadcast_rider_statistics_bulega.json"),
+        ))
+    }
+
     fn broadcast_teams(
         &self,
         _category_uuid: &CategoryUuid,
@@ -1112,4 +1123,39 @@ fn materializes_cached_assets_with_proper_extensions_for_os_viewer() {
         )
         .expect("idempotent materialize");
     assert_eq!(svg_path, svg_path_again);
+}
+
+#[tokio::test]
+async fn fetches_rider_and_team_previous_championship_history_handling_gaps_and_sponsors() {
+    let temp = TempDir::new().expect("tempdir");
+    let cache = DiskCache::with_root(temp.path().join("cache"));
+    let service = MotoGpService::new(FakeMotoGpClient::default(), cache, CachePolicy::Normal);
+
+    // 1. Rider history (Nicolò Bulega fixture):
+    // Before 2027 -> skips zero-start 2026 reserve row, keeps 2025 MotoGP (P27),
+    // bridges the multi-year WorldSBK gap cleanly to 2021 Moto2 (P26, 12.5 pts) & 2020 Moto2 (P20).
+    let history = service
+        .rider_championship_history(8756, SeasonYear::new(2027), 3)
+        .await
+        .expect("rider history");
+    assert_eq!(history.len(), 3);
+    assert_eq!(history[0].season_year, SeasonYear::new(2025));
+    assert_eq!(history[0].category_slug, "motogp");
+    assert_eq!(history[0].position, Some(27));
+    assert_eq!(history[1].season_year, SeasonYear::new(2021));
+    assert_eq!(history[1].category_slug, "moto2");
+    assert_eq!(history[1].position, Some(26));
+    assert!((history[1].points - 12.5).abs() < f64::EPSILON);
+    assert_eq!(history[2].season_year, SeasonYear::new(2020));
+    assert_eq!(history[2].category_slug, "moto2");
+    assert_eq!(history[2].position, Some(20));
+
+    // 2. Team history matches across previous seasons (even across sponsor variations)
+    let team_hist = service
+        .team_championship_history("Aprilia Racing", Some("motogp"), SeasonYear::new(2027), 3)
+        .await
+        .expect("team history");
+    assert!(!team_hist.is_empty());
+    assert_eq!(team_hist[0].category_slug, "motogp");
+    assert!(team_hist[0].position.is_some());
 }

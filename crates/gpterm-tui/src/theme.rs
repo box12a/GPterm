@@ -147,6 +147,16 @@ impl TuiTheme {
         }
     }
 
+    /// Subtle underlined link style for clickable cross-view items inside `Details & Visuals`.
+    pub fn detail_link(self) -> Style {
+        match self.mode {
+            ColorMode::Monochrome => Style::new().add_modifier(Modifier::UNDERLINED),
+            _ => Style::new()
+                .fg(self.rgb(Self::SKY_CYAN))
+                .add_modifier(Modifier::UNDERLINED),
+        }
+    }
+
     /// Style for active sub-tabs (e.g., Standings sub-tabs).
     pub fn active_sub_tab(self) -> Style {
         match self.mode {

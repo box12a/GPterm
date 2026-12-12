@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#033] Add clickable cross-view links in `Details & Visuals`, navigation history (`Backspace` / `Alt+←`), and clickable previous championship history for Riders & Teams
+
+- **Timestamp (UTC)**: 2026-12-12T12:17:54Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-cross-links-and-history`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#033`
+
+### Summary
+Added clickable `↗` cross-view links inside `Details & Visuals` (`Live` Event/Rider/Team, `Standings` Rider/Team, `Calendar → Session` Rider/Team, `Riders` Team, `Teams` Roster Riders), a multi-step Back navigation history (`Backspace` / `Alt+←` / right-click / contextual `⌫ Back` footer button) with `PendingSelect` fuzzy auto-highlight, and clickable **Previous Championships** history for Riders (via `GET /motogp/v1/riders/{legacyId}/statistics` handling Moto2/Moto3 rookies & multi-year paddock gaps) and Teams (via cached v2 team standings with sponsor-resilient matching).
+
+### Files Changed
+- `[NEW]` `crates/gpterm-api/tests/fixtures/broadcast_rider_statistics_bulega.json`
+- `[MOD]` `crates/gpterm-api`, `crates/gpterm-core`, `crates/gpterm-tui`, `.agents/context/api-reference.md`, `docs/tui-guide.md`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (75 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#032] Document graphics-capable terminal recommendation (tested with Rio Terminal) in `README.md` and `docs/tui-guide.md`
 
 - **Timestamp (UTC)**: 2026-12-11T20:27:11Z
@@ -203,28 +226,6 @@ Migrated GPterm from retired `HTTP 410 Gone` `/v1/results/standings` to `GET /mo
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (63 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#023] Add surgical `FlagSafeBackend` line-clearing (restoring emoji flags everywhere) and 2×2 Quadrant photo rendering with rider head crop and `z` fullscreen zoom
-
-- **Timestamp (UTC)**: 2026-12-11T13:32:12Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/tui-flag-safe-lines-and-quadrant-photos`
-- **Scope**: `tui`
-- **Commit**: Linked via `Journal-Ref: 2026-12#023`
-
-### Summary
-Implemented `FlagSafeBackend` wrapping `CrosstermBackend` with a shadow screen grid to atomically wipe (`\x1b[2K` inside DEC Mode 2026) and repaint only dirty rows that had/have Regional Indicator flag emojis—eliminating ghost letters on scrolled blank separator rows (e.g., before `NC`) with zero full-screen flash while restoring emoji flags in `Details & Visuals`; added optimal 2×2 solid Quadrant Block rendering (`render_quadrant_image`) with head-and-shoulders framing (`PhotoCrop::HeadAndShoulders`) for rider portraits and generalized `z` fullscreen zoom (`ZoomTarget::Photo`) to Riders and Teams.
-
-### Files Changed
-- `[MOD]` `crates/gpterm-core/src/i18n/mod.rs`, `crates/gpterm-tui/src/{terminal,images,app,lib}.rs`, `crates/gpterm-tui/src/views/{mod,circuit_zoom,calendar,live,riders,standings,teams,help}.rs`, `crates/gpterm-tui/tests/tui_render.rs`, `docs/tui-guide.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (60 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

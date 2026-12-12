@@ -11,7 +11,9 @@ use url::Url;
 
 use crate::DEFAULT_BASE_URL;
 use crate::error::{ApiError, ApiResult};
-use crate::models::broadcast::{BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto};
+use crate::models::broadcast::{
+    BroadcastEventDto, BroadcastRiderDto, BroadcastTeamDto, RiderSeasonStatDto,
+};
 use crate::models::live_timing::LiveTimingFeedDto;
 use crate::models::results::{
     BmwAwardResponseDto, GridPositionDto, ResultsCategoryDto, ResultsEventDto, ResultsSessionDto,
@@ -174,6 +176,13 @@ pub trait MotoGpClient: Send + Sync {
         &self,
         rider_uuid: &RiderUuid,
     ) -> impl Future<Output = ApiResult<BroadcastRiderDto>> + Send;
+
+    /// Fetches season-by-season career championship statistics across all categories
+    /// (`GET /riders/{legacyId}/statistics`).
+    fn rider_statistics(
+        &self,
+        legacy_id: u64,
+    ) -> impl Future<Output = ApiResult<Vec<RiderSeasonStatDto>>> + Send;
 
     /// Fetches Broadcast teams with official hex colors (`GET /teams?categoryUuid=...&seasonYear=...`).
     fn broadcast_teams(
@@ -584,6 +593,10 @@ impl MotoGpClient for MotoGpHttpClient {
 
     async fn broadcast_rider(&self, rider_uuid: &RiderUuid) -> ApiResult<BroadcastRiderDto> {
         self.fetch_broadcast_rider(rider_uuid).await
+    }
+
+    async fn rider_statistics(&self, legacy_id: u64) -> ApiResult<Vec<RiderSeasonStatDto>> {
+        self.fetch_rider_statistics(legacy_id).await
     }
 
     async fn broadcast_teams(

@@ -66,6 +66,7 @@
 | `GET /events/{eventUuid}` | *(none)* | Single event detail (using Results `toad_api_uuid`), full weekend `broadcasts` slots & `schedule` | `implemented` |
 | `GET /riders` | `seasonYear={year}` | Rider roster with nationality SVG `flag`, `current_career_step` team hex `color`/`text_color`, and `pictures` URLs | `implemented` |
 | `GET /riders/{riderUuid}` | *(none)* | Single rider detail (using Results `riders_api_uuid`), full season-by-season `career` history & `legend` flag | `implemented` |
+| `GET /riders/{legacyId}/statistics` | *(none)* | Full season-by-season career championship statistics across all classes (`season` string, `category`, `constructor`, `starts`, `points`, `position`, `podiums`, `poles`) | `implemented` |
 | `GET /teams` | `categoryUuid={broadcastCategoryUuid}`, `seasonYear={year}` | Official teams with hex `color`, `text_color`, `background_picture`, `picture`, `riders`, and `social_media` | `implemented` |
 
 > **Verified 400 Responses (Non-Existent Paths on v1)**: `/circuits`, `/broadcast`, `/broadcasters`, `/categories`, `/seasons`, and `/teams` without `categoryUuid` returned HTTP `400`. Circuit and schedule data are embedded inside `/events` and `/events/{id}`.

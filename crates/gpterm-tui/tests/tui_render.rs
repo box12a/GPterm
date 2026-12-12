@@ -409,6 +409,7 @@ fn renders_riders_and_teams_tabs_and_monochrome_theme() {
     app.theme = TuiTheme::new(ColorMode::Monochrome);
     app.riders = vec![RiderProfile {
         id: None,
+        legacy_id: Some(8020),
         full_name: "Fabio Quartararo".to_owned(),
         number: Some(20),
         country_iso: Some("FR".to_owned()),
@@ -1755,6 +1756,7 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
         .insert(rider_url.clone(), portrait_img.clone());
     app.riders = vec![RiderProfile {
         id: Some(gpterm_api::RiderUuid::new("r-93")),
+        legacy_id: Some(8093),
         full_name: "Marc Marquez".to_owned(),
         number: Some(93),
         country_iso: Some("ES".to_owned()),
@@ -2272,4 +2274,369 @@ fn updates_osc22_pointer_shape_and_hover_highlights_only_on_target_change() {
     assert!(app.take_needs_redraw());
     let _ = app.apply_mouse_event(move_to(1, 0));
     assert!(!app.take_needs_redraw());
+}
+
+#[test]
+fn maps_backspace_and_alt_left_to_nav_back_and_matches_fuzzy_names() {
+    use gpterm_tui::names_match_fuzzy;
+
+    assert_eq!(
+        map_key_event(
+            KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+            false,
+            false
+        ),
+        Some(TuiCommand::NavBack)
+    );
+    assert_eq!(
+        map_key_event(
+            KeyEvent::new(KeyCode::Left, KeyModifiers::ALT),
+            false,
+            false
+        ),
+        Some(TuiCommand::NavBack)
+    );
+    assert_eq!(
+        map_key_event(
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            false,
+            false
+        ),
+        Some(TuiCommand::Back)
+    );
+
+    assert!(names_match_fuzzy("Marc Marquez", "M. Marquez"));
+    assert!(names_match_fuzzy("Nicolò Bulega", "Nicolo Bulega"));
+    assert!(names_match_fuzzy(
+        "Pertamina Enduro VR46 Racing Team",
+        "Mooney VR46 Racing Team"
+    ));
+    assert!(!names_match_fuzzy("Fabio Quartararo", "Francesco Bagnaia"));
+}
+
+fn find_text_pos(screen: &str, needle: &str) -> Option<(u16, u16)> {
+    screen.lines().enumerate().find_map(|(row, line)| {
+        let byte_idx = line.find(needle)?;
+        let col = ratatui::text::Span::raw(&line[..byte_idx]).width();
+        Some((u16::try_from(col).ok()?, u16::try_from(row).ok()?))
+    })
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn cross_view_detail_links_navigate_and_pop_history_with_backspace_and_footer_button() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use gpterm_tui::{NavTarget, PendingSelect, PointerShape};
+
+    let click_at = |column: u16, row: u16| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    let right_click = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: 20,
+        row: 10,
+        modifiers: KeyModifiers::NONE,
+    };
+    let move_to = |column: u16, row: u16| MouseEvent {
+        kind: MouseEventKind::Moved,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.live = Some(sample_live_snapshot());
+    app.live_table.select(Some(0));
+
+    // 1. Live Details & Visuals renders clickable Event, Rider, and Team `↗` links
+    let live_screen = render_to_string(&mut app, 132, 46);
+    assert!(live_screen.contains("VALENCIA TEST ↗"));
+    assert!(live_screen.contains("Marc MARQUEZ ↗"));
+    assert!(live_screen.contains("Ducati Lenovo Team ↗"));
+    assert!(!live_screen.contains("⌫ Back"));
+
+    // Hovering the Event link switches cursor to Pointer and resolves NavTarget::CalendarEvent
+    let (ev_col, ev_row) = find_text_pos(&live_screen, "VALENCIA TEST ↗").expect("event link");
+    let _ = app.apply_mouse_event(move_to(ev_col + 1, ev_row));
+    assert_eq!(app.pointer_shape, PointerShape::Pointer);
+    assert!(matches!(
+        app.hovered_nav_target(),
+        Some(NavTarget::CalendarEvent { event_query, .. }) if event_query == "VALENCIA TEST"
+    ));
+
+    // Clicking Event jumps to Calendar -> Event Detail and records Live in navigation history
+    assert!(
+        app.apply_mouse_event(click_at(ev_col + 1, ev_row))
+            .needs_fetch
+    );
+    assert_eq!(app.active_tab, Tab::Calendar);
+    assert!(matches!(
+        &app.calendar_drill,
+        CalendarDrill::Event {
+            event_query: Some(q)
+        } if q == "VALENCIA TEST"
+    ));
+    assert!(app.can_nav_back());
+
+    // Contextual footer now displays clickable `⌫ Back`
+    let cal_screen = render_to_string(&mut app, 132, 36);
+    assert!(cal_screen.contains("⌫ Back"));
+    let (back_col, back_row) = find_text_pos(&cal_screen, "⌫ Back").expect("back button");
+    let _ = app.apply_mouse_event(click_at(back_col + 1, back_row));
+    assert_eq!(app.active_tab, Tab::Live);
+    assert!(!app.can_nav_back());
+
+    // 2. Live -> Rider -> Team -> Rider chain + Right-click & Backspace restoration
+    let live_screen2 = render_to_string(&mut app, 132, 46);
+    let (rider_col, rider_row) =
+        find_text_pos(&live_screen2, "Marc MARQUEZ ↗").expect("rider link");
+    assert!(
+        app.apply_mouse_event(click_at(rider_col + 1, rider_row))
+            .needs_fetch
+    );
+    assert_eq!(app.active_tab, Tab::Riders);
+    assert_eq!(
+        app.pending_select,
+        Some(PendingSelect::RiderName("Marc MARQUEZ".to_owned()))
+    );
+
+    // Populate Riders roster & click Team link inside Riders Details & Visuals
+    app.resolved_season_year = Some(SeasonYear::new(2026));
+    app.riders = vec![RiderProfile {
+        id: None,
+        legacy_id: Some(8093),
+        full_name: "Marc Marquez".to_owned(),
+        number: Some(93),
+        country_iso: Some("ES".to_owned()),
+        flag_emoji: Some("🇪🇸".to_owned()),
+        flag_url: None,
+        category_name: Some("MotoGP™".to_owned()),
+        team_name: Some("Ducati Lenovo Team".to_owned()),
+        constructor_name: Some("Ducati".to_owned()),
+        color: None,
+        portrait_url: None,
+    }];
+    app.riders_table.select(Some(0));
+    let riders_screen = render_to_string(&mut app, 132, 36);
+    assert!(riders_screen.contains("Ducati Lenovo Team ↗"));
+    let (team_col, team_row) =
+        find_text_pos(&riders_screen, "Ducati Lenovo Team ↗").expect("team link");
+    assert!(
+        app.apply_mouse_event(click_at(team_col + 1, team_row))
+            .needs_fetch
+    );
+    assert_eq!(app.active_tab, Tab::Teams);
+    assert_eq!(
+        app.pending_select,
+        Some(PendingSelect::TeamName("Ducati Lenovo Team".to_owned()))
+    );
+
+    // Populate Teams roster & click Rider link inside Teams Details & Visuals
+    app.teams = vec![TeamProfile {
+        id: None,
+        name: "Ducati Lenovo Team".to_owned(),
+        constructor_name: Some("Ducati".to_owned()),
+        team_type: Some("Official".to_owned()),
+        color: None,
+        rider_names: vec!["Marc Marquez".to_owned(), "Francesco Bagnaia".to_owned()],
+        picture_url: None,
+    }];
+    app.teams_table.select(Some(0));
+    let teams_screen = render_to_string(&mut app, 132, 36);
+    assert!(teams_screen.contains("Francesco Bagnaia ↗"));
+    let (pecco_col, pecco_row) =
+        find_text_pos(&teams_screen, "Francesco Bagnaia ↗").expect("team rider link");
+    assert!(
+        app.apply_mouse_event(click_at(pecco_col + 1, pecco_row))
+            .needs_fetch
+    );
+    assert_eq!(app.active_tab, Tab::Riders);
+    assert_eq!(
+        app.pending_select,
+        Some(PendingSelect::RiderName("Francesco Bagnaia".to_owned()))
+    );
+
+    // Unwind full history stack: Right-click -> Teams, Backspace -> Riders, Backspace -> Live
+    let _ = app.apply_mouse_event(right_click);
+    assert_eq!(app.active_tab, Tab::Teams);
+    let _ = app.apply_command(TuiCommand::NavBack);
+    assert_eq!(app.active_tab, Tab::Riders);
+    let _ = app.apply_command(TuiCommand::NavBack);
+    assert_eq!(app.active_tab, Tab::Live);
+    assert!(!app.can_nav_back());
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn renders_clickable_previous_championship_history_for_riders_rookies_and_teams() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use gpterm_core::ChampionshipHistoryEntry;
+    use gpterm_tui::PendingSelect;
+
+    let click_at = |column: u16, row: u16| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+
+    // 1. Rider with multi-year gap (Nicolò Bulega: 2025 MotoGP, 2021 Moto2, 2020 Moto2)
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        show_images: false,
+        initial_route: Route::Riders {
+            season: Some(SeasonYear::new(2026)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.resolved_season_year = Some(SeasonYear::new(2026));
+    app.riders = vec![
+        RiderProfile {
+            id: None,
+            legacy_id: Some(8756),
+            full_name: "Nicolò Bulega".to_owned(),
+            number: Some(11),
+            country_iso: Some("IT".to_owned()),
+            flag_emoji: Some("🇮🇹".to_owned()),
+            flag_url: None,
+            category_name: Some("MotoGP™".to_owned()),
+            team_name: Some("Ducati Lenovo Team".to_owned()),
+            constructor_name: Some("Ducati".to_owned()),
+            color: None,
+            portrait_url: None,
+        },
+        RiderProfile {
+            id: None,
+            legacy_id: Some(99999),
+            full_name: "Brand New Rookie".to_owned(),
+            number: Some(99),
+            country_iso: Some("FR".to_owned()),
+            flag_emoji: Some("🇫🇷".to_owned()),
+            flag_url: None,
+            category_name: Some("Moto3™".to_owned()),
+            team_name: Some("Test Team".to_owned()),
+            constructor_name: Some("KTM".to_owned()),
+            color: None,
+            portrait_url: None,
+        },
+    ];
+    app.riders_table.select(Some(0));
+    app.rider_history.insert(
+        (8756, 2026),
+        vec![
+            ChampionshipHistoryEntry {
+                season_year: SeasonYear::new(2025),
+                category_name: "MotoGP™".to_owned(),
+                category_slug: "motogp".to_owned(),
+                position: Some(27),
+                points: 2.0,
+                constructor_name: Some("Ducati".to_owned()),
+                starts: Some(2),
+                wins: 0,
+            },
+            ChampionshipHistoryEntry {
+                season_year: SeasonYear::new(2021),
+                category_name: "Moto2™".to_owned(),
+                category_slug: "moto2".to_owned(),
+                position: Some(26),
+                points: 12.0,
+                constructor_name: Some("Kalex".to_owned()),
+                starts: Some(16),
+                wins: 0,
+            },
+            ChampionshipHistoryEntry {
+                season_year: SeasonYear::new(2020),
+                category_name: "Moto2™".to_owned(),
+                category_slug: "moto2".to_owned(),
+                position: Some(20),
+                points: 32.5,
+                constructor_name: Some("Kalex".to_owned()),
+                starts: Some(15),
+                wins: 0,
+            },
+        ],
+    );
+    app.rider_history.insert((99999, 2026), Vec::new());
+
+    let bulega_screen = render_to_string(&mut app, 132, 36);
+    assert!(bulega_screen.contains("Previous Championships"));
+    assert!(bulega_screen.contains("2025 • MotoGP • P27 (2 pts) ↗"));
+    assert!(bulega_screen.contains("2021 • Moto2 • P26 (12 pts) ↗"));
+    assert!(bulega_screen.contains("2020 • Moto2 • P20 (32.5 pts) ↗"));
+
+    // Click 2021 Moto2 row -> Standings (Riders, 2021, moto2) highlighting Nicolò Bulega
+    let (h_col, h_row) =
+        find_text_pos(&bulega_screen, "2021 • Moto2 • P26 (12 pts) ↗").expect("rider history link");
+    assert!(
+        app.apply_mouse_event(click_at(h_col + 2, h_row))
+            .needs_fetch
+    );
+    assert_eq!(app.active_tab, Tab::Standings);
+    assert_eq!(app.standings_kind, StandingsKind::Riders);
+    assert_eq!(app.selected_season, Some(SeasonYear::new(2021)));
+    assert_eq!(app.selected_category, "moto2");
+    assert_eq!(
+        app.pending_select,
+        Some(PendingSelect::StandingName("Nicolò Bulega".to_owned()))
+    );
+
+    // Pop back to Riders and verify Rookie empty state renders gracefully
+    assert!(app.apply_command(TuiCommand::NavBack));
+    assert_eq!(app.active_tab, Tab::Riders);
+    app.riders_table.select(Some(1));
+    let rookie_screen = render_to_string(&mut app, 132, 36);
+    assert!(rookie_screen.contains("Rookie — no previous GP standings"));
+
+    // 2. Teams Previous Championships renders and clicks into Standings -> Teams
+    app.active_tab = Tab::Teams;
+    app.selected_season = Some(SeasonYear::new(2026));
+    app.selected_category = "motogp".to_owned();
+    app.teams = vec![TeamProfile {
+        id: None,
+        name: "Ducati Lenovo Team".to_owned(),
+        constructor_name: Some("Ducati".to_owned()),
+        team_type: Some("Official".to_owned()),
+        color: None,
+        rider_names: vec!["Marc Marquez".to_owned()],
+        picture_url: None,
+    }];
+    app.teams_table.select(Some(0));
+    app.team_history.insert(
+        ("ducati lenovo team".to_owned(), "motogp".to_owned(), 2026),
+        vec![ChampionshipHistoryEntry {
+            season_year: SeasonYear::new(2025),
+            category_name: "MotoGP™".to_owned(),
+            category_slug: "motogp".to_owned(),
+            position: Some(1),
+            points: 835.0,
+            constructor_name: Some("Ducati".to_owned()),
+            starts: None,
+            wins: 16,
+        }],
+    );
+
+    let team_screen = render_to_string(&mut app, 132, 36);
+    assert!(team_screen.contains("Previous Championships"));
+    assert!(team_screen.contains("2025 • P1 (835 pts) ↗"));
+    let (th_col, th_row) =
+        find_text_pos(&team_screen, "2025 • P1 (835 pts) ↗").expect("team history link");
+    assert!(
+        app.apply_mouse_event(click_at(th_col + 2, th_row))
+            .needs_fetch
+    );
+    assert_eq!(app.active_tab, Tab::Standings);
+    assert_eq!(app.standings_kind, StandingsKind::Teams);
+    assert_eq!(app.selected_season, Some(SeasonYear::new(2025)));
+    assert_eq!(
+        app.pending_select,
+        Some(PendingSelect::StandingName("Ducati Lenovo Team".to_owned()))
+    );
 }

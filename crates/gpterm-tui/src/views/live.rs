@@ -4,6 +4,7 @@
 
 use std::fmt::Write as _;
 
+use gpterm_api::SeasonYear;
 use gpterm_core::{
     LiveSessionState, NonClassifiedGroup, TextKey, UpcomingSchedule, classify_rider_group,
     format_countdown,
@@ -14,11 +15,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 
 use crate::app::TuiApp;
+use crate::input::NavTarget;
 use crate::views::{
-    GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    invert_visual_row_map, render_circuit_with_legend, render_scrollable_details,
-    render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
-    split_main_and_side, style_row_hover, truncate_with_ellipsis, weather_detail_lines,
+    DetailLineLink, GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines,
+    format_country_prefix, invert_visual_row_map, push_detail_link_line,
+    render_circuit_with_legend, render_scrollable_details_with_links, render_table_scrollbar,
+    render_table_section_headers, resolve_table_col_widths, split_main_and_side, style_row_hover,
+    truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Live Timing Tower tab.
@@ -435,7 +438,7 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         .constraints([Constraint::Percentage(36), Constraint::Percentage(64)])
         .split(inner);
 
-    let (asset_url, circuit_caption, info_lines) = build_live_side_content(app);
+    let (asset_url, circuit_caption, info_lines, nav_links) = build_live_side_content(app);
 
     render_circuit_with_legend(
         frame,
@@ -445,10 +448,17 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         &circuit_caption,
     );
 
-    render_scrollable_details(frame, area, sections[1], app, info_lines);
+    render_scrollable_details_with_links(frame, area, sections[1], app, info_lines, &nav_links);
 }
 
-fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'static>>) {
+fn build_live_side_content(
+    app: &TuiApp,
+) -> (
+    Option<String>,
+    String,
+    Vec<Line<'static>>,
+    Vec<DetailLineLink>,
+) {
     let locale = app.locale;
     let theme = app.theme;
 
@@ -457,16 +467,39 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
             None,
             locale.t(TextKey::TitleLiveTiming).to_owned(),
             vec![Line::from(locale.t(TextKey::MsgNoData))],
+            Vec::new(),
         );
     };
 
-    let mut lines = vec![
-        Line::from(Span::styled(
+    let live_cat_slug = {
+        let cleaned = snapshot
+            .category
+            .replace('™', "")
+            .trim()
+            .to_ascii_lowercase();
+        (!cleaned.is_empty()).then_some(cleaned)
+    };
+    let mut lines = Vec::new();
+    let mut nav_links = Vec::new();
+
+    if !snapshot.event_name.trim().is_empty() {
+        push_detail_link_line(
+            &mut lines,
+            &mut nav_links,
+            Vec::new(),
             snapshot.event_name.clone(),
-            theme.brand_title(),
-        )),
-        Line::from(Span::styled(snapshot.circuit_name.clone(), theme.muted())),
-    ];
+            NavTarget::CalendarEvent {
+                event_query: snapshot.event_name.clone(),
+                season: None,
+                category: live_cat_slug.clone(),
+            },
+            app,
+        );
+    }
+    lines.push(Line::from(Span::styled(
+        snapshot.circuit_name.clone(),
+        theme.muted(),
+    )));
     lines.extend(format_live_detail_refresh_lines(app, snapshot));
 
     if let Some(weather) = snapshot.weather.as_ref().filter(|w| !w.is_empty()) {
@@ -475,7 +508,7 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
     }
 
     if let Some(next) = &snapshot.next_up {
-        append_live_next_lines(&mut lines, app, next);
+        append_live_next_lines(&mut lines, &mut nav_links, app, next);
     }
 
     let grouped = group_live_riders(snapshot);
@@ -485,40 +518,75 @@ fn build_live_side_content(app: &TuiApp) -> (Option<String>, String, Vec<Line<'s
         .get(idx)
         .and_then(|&orig| snapshot.riders.get(orig))
     {
-        lines.push(Line::default());
-        let badge = Span::styled(
-            format!(" #{} ", rider.rider_number),
-            theme.official_badge(rider.color),
-        );
-        // Use fixed-width ISO tags in Details & Visuals so smooth incremental scrolling never leaves ghost letters.
-        let flag = format_country_prefix(
-            app.emoji_flags,
-            rider.flag_emoji.as_deref(),
-            rider.nation.as_deref(),
-        );
-        lines.push(Line::from(vec![
-            badge,
-            Span::raw(format!(" {flag}{}", rider.rider_name)),
-        ]));
-        if let Some(team) = &rider.team_name {
-            lines.push(Line::from(format!("  {team}")));
-        }
-        if let Some(best) = &rider.best_lap {
-            lines.push(Line::from(format!("  Best: {best}")));
-        }
-        if let Some(last) = &rider.last_lap {
-            lines.push(Line::from(format!("  Last: {last}")));
-        }
+        append_live_rider_lines(&mut lines, &mut nav_links, app, rider, live_cat_slug);
     }
 
     (
         snapshot.circuit_asset_url.clone(),
         snapshot.circuit_name.clone(),
         lines,
+        nav_links,
     )
 }
 
-fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &UpcomingSchedule) {
+fn append_live_rider_lines(
+    lines: &mut Vec<Line<'static>>,
+    nav_links: &mut Vec<DetailLineLink>,
+    app: &TuiApp,
+    rider: &gpterm_core::domain::LiveRiderRow,
+    live_cat_slug: Option<String>,
+) {
+    let theme = app.theme;
+    lines.push(Line::default());
+    let badge = Span::styled(
+        format!(" #{} ", rider.rider_number),
+        theme.official_badge(rider.color),
+    );
+    let flag = format_country_prefix(
+        app.emoji_flags,
+        rider.flag_emoji.as_deref(),
+        rider.nation.as_deref(),
+    );
+    push_detail_link_line(
+        lines,
+        nav_links,
+        vec![badge, Span::raw(format!(" {flag}"))],
+        rider.rider_name.clone(),
+        NavTarget::Rider {
+            name: rider.rider_name.clone(),
+            season: None,
+            category: live_cat_slug.clone(),
+        },
+        app,
+    );
+    if let Some(team) = &rider.team_name {
+        push_detail_link_line(
+            lines,
+            nav_links,
+            vec![Span::raw("  ")],
+            team.clone(),
+            NavTarget::Team {
+                name: team.clone(),
+                season: None,
+                category: live_cat_slug,
+            },
+            app,
+        );
+    }
+    if let Some(best) = &rider.best_lap {
+        lines.push(Line::from(format!("  Best: {best}")));
+    }
+    if let Some(last) = &rider.last_lap {
+        lines.push(Line::from(format!("  Last: {last}")));
+    }
+}
+
+fn append_live_next_lines(
+    lines: &mut Vec<Line<'static>>,
+    nav_links: &mut Vec<DetailLineLink>,
+    app: &TuiApp,
+    next: &UpcomingSchedule,
+) {
     let locale = app.locale;
     let theme = app.theme;
 
@@ -535,7 +603,28 @@ fn append_live_next_lines(lines: &mut Vec<Line<'static>>, app: &TuiApp, next: &U
             next.flag_emoji.as_deref(),
             next.country_iso.as_deref(),
         );
-        lines.push(Line::from(format!("  {flag}{}", next.event_name)));
+        let next_season = next
+            .start_iso
+            .as_deref()
+            .and_then(|iso| iso.get(..4))
+            .and_then(|y| y.parse::<u16>().ok())
+            .map(SeasonYear::new);
+        push_detail_link_line(
+            lines,
+            nav_links,
+            vec![Span::raw(format!("  {flag}"))],
+            next.event_name.clone(),
+            NavTarget::CalendarEvent {
+                event_query: next
+                    .event_short_name
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| next.event_name.clone()),
+                season: next_season,
+                category: None,
+            },
+            app,
+        );
         if let Some(circuit) = &next.circuit_name {
             lines.push(Line::from(Span::styled(
                 format!("  {circuit}"),

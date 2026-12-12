@@ -38,8 +38,8 @@ Pass `--cli`, `--json`, or `--format table|json|csv` (or pipe stdout to another 
 | `1` | **Live** | Locked to the active/latest session (`LIVE`/`FINISHED`/`PIT`/`NC`), smart standby polling (active only during live sessions or T-2 min before start), **Next Session / Next Event** banner & live countdown across all categories, enriched **Track Weather**, and official circuit map |
 | `2` | **Standings** | Sub-tabs (`←`/`→` or `h`/`l`): **Riders**, **BMW M Award**, **Teams**, and **Constructors** (with official color swatches and derived standings notices) |
 | `3` | **Calendar** | Season calendar (`t` toggles official tests) → `Enter` into **Grand Prix Weekend** (auto-detected multi-era format incl. 2027+, sessions, starting grid, circuit map, **Track Weather**) → `Enter` into **Session Classification** (qualifying cutoffs like `Top 10 → Q2` / `Top 12 → Q2`, `AVG KM/H` vs `TOP KM/H`, normalized `DNF` status, **Track Weather**) |
-| `4` | **Riders** | Official riders roster with nationalities, racing number badges, official hex colors, and portrait panel |
-| `5` | **Teams** | Official teams roster with hex color swatches, constructor tags, rider lineup, and team banner panel |
+| `4` | **Riders** | Official riders roster with nationalities, racing number badges, official hex colors, portrait panel, clickable Team link (`↗`), and **Previous Championships** history across all GP classes (handling rookies & multi-year paddock gaps) |
+| `5` | **Teams** | Official teams roster with hex color swatches, constructor tags, clickable rider lineup (`↗`), team banner panel, and clickable **Previous Championships** history |
 
 ---
 
@@ -49,10 +49,10 @@ Mouse click and scroll capture is **enabled by default** (hold **`Shift + drag`*
 
 ### Mouse Interactions
 - **Hover feedback (`btop`-style + OSC 22)**: Hovering over tabs, sub-tabs, table rows, `(z)`/`(o)` controls, or footer buttons highlights them immediately (subtle slate tint on table rows distinct from the active selection); on terminals supporting OSC 22 (**Kitty**, **Ghostty**, **Foot**, **XTerm**), the OS pointer switches dynamically between a **hand (`pointer`)** over clickable zones and the standard **arrow (`default`)** elsewhere (automatically reset on exit).
-- **Left-click** top-level tabs (`1 Live` – `5 Teams`), Standings sub-tabs (`Riders`, `BMW M Award`, `Teams`, `Constructors`), table rows, circuit/photo previews (or `(z)` / `(o)`), and any action in the bottom footer bar.
+- **Left-click** top-level tabs (`1 Live` – `5 Teams`), Standings sub-tabs (`Riders`, `BMW M Award`, `Teams`, `Constructors`), table rows, circuit/photo previews (or `(z)` / `(o)`), any underlined **`↗` cross-view link** inside **`Details & Visuals`** (Event → Calendar, Rider → Riders, Team → Teams, Team roster → Riders, or a **Previous Championship** row → Standings for that exact season & category), and any action in the bottom footer bar (including the contextual **`⌫ Back`** button).
 - **Double-click** a Grand Prix in Calendar or a Session in Event Detail to open it (`Enter`).
 - **Mouse wheel** over the left table moves selection up/down; wheel over the right **`Details & Visuals`** panel scrolls the detail view.
-- **Right-click** navigates back (`Esc` in Calendar drill-downs) or closes open popups (`?` Help / `z` Zoom); clicking outside a popup also closes it.
+- **Right-click** navigates back through cross-view navigation history (or up one level in Calendar drill-downs) or closes open popups (`?` Help / `z` Zoom); clicking outside a popup also closes it.
 
 ### Keyboard Shortcuts
 
@@ -65,7 +65,8 @@ Mouse click and scroll capture is **enabled by default** (hold **`Shift + drag`*
 | `PgUp` / `PgDn` or `K` / `J` (`Shift+↑`/`↓`) | Scroll the `Details & Visuals` side panel up / down (scrollbar appears automatically when content overflows) |
 | `←` / `→` or `h` / `l` | Switch Standings sub-tabs (`Riders`, `BMW M Award`, `Teams`, `Constructors`) |
 | `Enter` | Drill down (`Calendar` → `Grand Prix Weekend` → `Session Classification`) |
-| `Esc` / `Backspace` | Navigate back one level (`Session` → `Event` → `Calendar`) |
+| `Esc` | Close active popup or navigate up one level (`Session` → `Event` → `Calendar`) |
+| `Backspace` / `Alt+←` | Go back to the previous view in cross-view navigation history (falls back to Calendar drill-back when history is empty) |
 | `[` | Switch to previous (older) season *(Standings, Calendar, Riders, Teams)* |
 | `]` | Switch to next (newer) season *(Standings, Calendar, Riders, Teams)* |
 | `c` | Cycle championship category *(Standings, Event, Session, Riders, Teams)* |

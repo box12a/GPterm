@@ -240,6 +240,20 @@ fn deserializes_broadcast_events_riders_and_teams_including_pulselive_quirks() {
             .unwrap_or_default()
             .starts_with('#')
     );
+
+    let stats: Vec<gpterm_api::models::broadcast::RiderSeasonStatDto> = serde_json::from_str(
+        include_str!("fixtures/broadcast_rider_statistics_bulega.json"),
+    )
+    .expect("valid rider statistics fixture");
+    assert_eq!(stats.len(), 5);
+    assert_eq!(stats[0].season, Some(2026));
+    assert_eq!(stats[0].starts, 0);
+    assert_eq!(stats[0].position, None);
+    assert_eq!(stats[1].season, Some(2025));
+    assert_eq!(stats[1].position, Some(27));
+    assert_eq!(stats[2].season, Some(2021));
+    assert_eq!(stats[2].category.as_deref(), Some("Moto2™"));
+    assert_eq!(stats[2].points, Some(12.5));
 }
 
 #[test]

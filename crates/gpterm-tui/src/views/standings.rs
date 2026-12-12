@@ -9,10 +9,11 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, Tabs, Wrap};
 
 use crate::app::{StandingsData, TuiApp};
-use crate::input::HitAction;
+use crate::input::{HitAction, NavTarget};
 use crate::views::{
-    TABLE_COL_SPACING, format_country_prefix, render_scrollable_details, render_table_scrollbar,
-    resolve_table_col_widths, split_main_and_side, style_row_hover, truncate_with_ellipsis,
+    DetailLineLink, TABLE_COL_SPACING, format_country_prefix, push_detail_link_line,
+    render_scrollable_details_with_links, render_table_scrollbar, resolve_table_col_widths,
+    split_main_and_side, style_row_hover, truncate_with_ellipsis,
 };
 
 const SUB_TABS: [(StandingsKind, TextKey); 4] = [
@@ -490,7 +491,7 @@ fn render_group_table(
 fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let locale = app.locale;
     let theme = app.theme;
-    let lines = build_standings_side_lines(app);
+    let (lines, nav_links) = build_standings_side_lines(app);
 
     let outer = Block::default()
         .borders(Borders::ALL)
@@ -502,107 +503,186 @@ fn render_side_panel(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
         ));
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
-    render_scrollable_details(frame, area, inner, app, lines);
+    render_scrollable_details_with_links(frame, area, inner, app, lines, &nav_links);
 }
 
-fn build_standings_side_lines(app: &TuiApp) -> Vec<Line<'static>> {
+fn build_standings_side_lines(app: &TuiApp) -> (Vec<Line<'static>>, Vec<DetailLineLink>) {
     let locale = app.locale;
-    let theme = app.theme;
     let idx = app.standings_table.selected().unwrap_or(0);
     let mut lines = Vec::new();
+    let mut nav_links = Vec::new();
 
     match &app.standings {
         Some(StandingsData::Riders(s)) => {
             if let Some(r) = s.rows.get(idx) {
-                let badge = Span::styled(
-                    format!(" #{} ", r.rider_number.unwrap_or(0)),
-                    theme.official_badge(r.color),
-                );
-                let tag = format_country_prefix(
-                    app.emoji_flags,
-                    r.flag_emoji.as_deref(),
-                    r.country_iso.as_deref(),
-                );
-                lines.push(Line::from(vec![
-                    badge,
-                    Span::raw(format!(" {tag}{}", r.rider_name)),
-                ]));
-                lines.push(Line::default());
-                if let Some(team) = &r.team_name {
-                    lines.push(Line::from(format!(
-                        "  {}: {team}",
-                        locale.t(TextKey::ColTeam)
-                    )));
-                }
-                if let Some(bike) = &r.constructor_name {
-                    lines.push(Line::from(format!(
-                        "  {}: {bike}",
-                        locale.t(TextKey::ColConstructor)
-                    )));
-                }
-                lines.push(Line::from(format!(
-                    "  {}: {}",
-                    locale.t(TextKey::ColPoints),
-                    format_points(r.points)
-                )));
-                lines.push(Line::from(format!(
-                    "  {}: {}  |  {}: {}  |  {}: {}",
-                    locale.t(TextKey::ColWins),
-                    r.race_wins,
-                    locale.t(TextKey::ColSprintWins),
-                    r.sprint_wins,
-                    locale.t(TextKey::ColPodiums),
-                    r.podiums
-                )));
+                append_rider_standing_side_lines(&mut lines, &mut nav_links, app, s.season_year, r);
             }
         }
         Some(StandingsData::BmwAward(s)) => {
             if let Some(r) = s.rows.get(idx) {
-                let badge = Span::styled(
-                    format!(" #{} ", r.rider_number.unwrap_or(0)),
-                    theme.official_badge(r.color),
-                );
-                let tag = format_country_prefix(
-                    app.emoji_flags,
-                    r.flag_emoji.as_deref(),
-                    r.country_iso.as_deref(),
-                );
-                lines.push(Line::from(vec![
-                    badge,
-                    Span::raw(format!(" {tag}{}", r.rider_name)),
-                ]));
-                lines.push(Line::default());
-                if let Some(team) = &r.team_name {
-                    lines.push(Line::from(format!("  {team}")));
-                }
-                lines.push(Line::from(format!(
-                    "  {}: {}",
-                    locale.t(TextKey::ColPoints),
-                    format_points(r.points)
-                )));
+                append_bmw_side_lines(&mut lines, &mut nav_links, app, s.season_year, r);
             }
         }
-        Some(StandingsData::Teams(g) | StandingsData::Constructors(g)) => {
-            append_group_side_lines(&mut lines, app, g, idx);
+        Some(StandingsData::Teams(g)) => {
+            append_group_side_lines(&mut lines, &mut nav_links, app, g, idx, true);
+        }
+        Some(StandingsData::Constructors(g)) => {
+            append_group_side_lines(&mut lines, &mut nav_links, app, g, idx, false);
         }
         None => lines.push(Line::from(locale.t(TextKey::MsgNoData))),
     }
-    lines
+    (lines, nav_links)
+}
+
+fn append_rider_standing_side_lines(
+    lines: &mut Vec<Line<'static>>,
+    nav_links: &mut Vec<DetailLineLink>,
+    app: &TuiApp,
+    season_year: gpterm_api::SeasonYear,
+    r: &gpterm_core::domain::RiderStandingRow,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let badge = Span::styled(
+        format!(" #{} ", r.rider_number.unwrap_or(0)),
+        theme.official_badge(r.color),
+    );
+    let tag = format_country_prefix(
+        app.emoji_flags,
+        r.flag_emoji.as_deref(),
+        r.country_iso.as_deref(),
+    );
+    push_detail_link_line(
+        lines,
+        nav_links,
+        vec![badge, Span::raw(format!(" {tag}"))],
+        r.rider_name.clone(),
+        NavTarget::Rider {
+            name: r.rider_name.clone(),
+            season: Some(season_year),
+            category: Some(app.selected_category.clone()),
+        },
+        app,
+    );
+    lines.push(Line::default());
+    if let Some(team) = &r.team_name {
+        push_detail_link_line(
+            lines,
+            nav_links,
+            vec![Span::raw(format!("  {}: ", locale.t(TextKey::ColTeam)))],
+            team.clone(),
+            NavTarget::Team {
+                name: team.clone(),
+                season: Some(season_year),
+                category: Some(app.selected_category.clone()),
+            },
+            app,
+        );
+    }
+    if let Some(bike) = &r.constructor_name {
+        lines.push(Line::from(format!(
+            "  {}: {bike}",
+            locale.t(TextKey::ColConstructor)
+        )));
+    }
+    lines.push(Line::from(format!(
+        "  {}: {}",
+        locale.t(TextKey::ColPoints),
+        format_points(r.points)
+    )));
+    lines.push(Line::from(format!(
+        "  {}: {}  |  {}: {}  |  {}: {}",
+        locale.t(TextKey::ColWins),
+        r.race_wins,
+        locale.t(TextKey::ColSprintWins),
+        r.sprint_wins,
+        locale.t(TextKey::ColPodiums),
+        r.podiums
+    )));
+}
+
+fn append_bmw_side_lines(
+    lines: &mut Vec<Line<'static>>,
+    nav_links: &mut Vec<DetailLineLink>,
+    app: &TuiApp,
+    season_year: gpterm_api::SeasonYear,
+    r: &gpterm_core::domain::BmwAwardRow,
+) {
+    let locale = app.locale;
+    let theme = app.theme;
+    let badge = Span::styled(
+        format!(" #{} ", r.rider_number.unwrap_or(0)),
+        theme.official_badge(r.color),
+    );
+    let tag = format_country_prefix(
+        app.emoji_flags,
+        r.flag_emoji.as_deref(),
+        r.country_iso.as_deref(),
+    );
+    push_detail_link_line(
+        lines,
+        nav_links,
+        vec![badge, Span::raw(format!(" {tag}"))],
+        r.rider_name.clone(),
+        NavTarget::Rider {
+            name: r.rider_name.clone(),
+            season: Some(season_year),
+            category: Some("motogp".to_owned()),
+        },
+        app,
+    );
+    lines.push(Line::default());
+    if let Some(team) = &r.team_name {
+        push_detail_link_line(
+            lines,
+            nav_links,
+            vec![Span::raw("  ")],
+            team.clone(),
+            NavTarget::Team {
+                name: team.clone(),
+                season: Some(season_year),
+                category: Some("motogp".to_owned()),
+            },
+            app,
+        );
+    }
+    lines.push(Line::from(format!(
+        "  {}: {}",
+        locale.t(TextKey::ColPoints),
+        format_points(r.points)
+    )));
 }
 
 fn append_group_side_lines(
     lines: &mut Vec<Line<'static>>,
+    nav_links: &mut Vec<DetailLineLink>,
     app: &TuiApp,
     g: &gpterm_core::domain::GroupStandings,
     idx: usize,
+    link_to_team: bool,
 ) {
     let locale = app.locale;
     let theme = app.theme;
     if let Some(r) = g.rows.get(idx) {
-        lines.push(Line::from(vec![
-            Span::styled("██ ", theme.official_accent(r.color)),
-            Span::styled(r.name.clone(), theme.brand_title()),
-        ]));
+        if link_to_team {
+            push_detail_link_line(
+                lines,
+                nav_links,
+                vec![Span::styled("██ ", theme.official_accent(r.color))],
+                r.name.clone(),
+                NavTarget::Team {
+                    name: r.name.clone(),
+                    season: Some(g.season_year),
+                    category: Some(app.selected_category.clone()),
+                },
+                app,
+            );
+        } else {
+            lines.push(Line::from(vec![
+                Span::styled("██ ", theme.official_accent(r.color)),
+                Span::styled(r.name.clone(), theme.brand_title()),
+            ]));
+        }
         if let Some(sub) = &r.subtitle {
             lines.push(Line::from(format!("  {sub}")));
         }

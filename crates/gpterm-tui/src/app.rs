@@ -8,8 +8,9 @@ use chrono::{DateTime, Utc};
 use crossterm::event::{self, Event, MouseButton, MouseEvent, MouseEventKind};
 use gpterm_api::{MotoGpClient, SeasonYear};
 use gpterm_core::domain::{
-    BmwAwardStandings, Category, CircuitSpecs, EventDetail, EventSummary, GroupStandings,
-    LiveTimingSnapshot, RiderProfile, RiderStandings, Season, SessionClassification, TeamProfile,
+    BmwAwardStandings, Category, ChampionshipHistoryEntry, CircuitSpecs, EventDetail, EventSummary,
+    GroupStandings, LiveTimingSnapshot, RiderProfile, RiderStandings, Season,
+    SessionClassification, TeamProfile,
 };
 use gpterm_core::{Locale, MotoGpService, RequestTrace, Route, StandingsKind, TextKey};
 use image::DynamicImage;
@@ -23,7 +24,7 @@ use crate::error::TuiResult;
 use crate::images::{
     decode_image_bytes, detect_image_picker, graphics_protocol_label, open_file_in_system_viewer,
 };
-use crate::input::{HitAction, HitMap, ScrollTarget, TuiCommand, map_key_event};
+use crate::input::{HitAction, HitMap, NavTarget, ScrollTarget, TuiCommand, map_key_event};
 use crate::terminal::{PointerShape, TerminalGuard};
 use crate::theme::TuiTheme;
 use crate::views;
@@ -188,6 +189,38 @@ struct LastRowClick {
     at: Instant,
 }
 
+/// Deferred row selection applied once an async tab/standings fetch finishes after a cross-link jump.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PendingSelect {
+    /// Highlight the rider matching `name` on the Riders tab.
+    RiderName(String),
+    /// Highlight the team matching `name` on the Teams tab.
+    TeamName(String),
+    /// Highlight the rider/team row matching `name` on Standings.
+    StandingName(String),
+    /// Restore an exact row index after popping navigation history.
+    RowIndex(usize),
+}
+
+/// Saved screen state pushed onto [`TuiApp::nav_history`] before following a cross-view hyperlink.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NavSnapshot {
+    /// Previous active tab.
+    pub active_tab: Tab,
+    /// Previous standings sub-tab.
+    pub standings_kind: StandingsKind,
+    /// Previous calendar drill state.
+    pub calendar_drill: CalendarDrill,
+    /// Previous explicit season selection.
+    pub selected_season: Option<SeasonYear>,
+    /// Previous resolved season year.
+    pub resolved_season_year: Option<SeasonYear>,
+    /// Previous category slug.
+    pub selected_category: String,
+    /// Previous selected row index in the active table.
+    pub selected_row: Option<usize>,
+}
+
 /// Loaded standings table payload for the active [`StandingsKind`].
 #[derive(Debug, Clone)]
 pub enum StandingsData {
@@ -308,6 +341,18 @@ pub struct TuiApp {
     pub pointer_shape: PointerShape,
     /// Tracks the previous table row click for double-click drill-down (`Enter`).
     last_row_click: Option<LastRowClick>,
+    /// Browser-style back stack populated when following cross-view links in `Details & Visuals`.
+    pub nav_history: Vec<NavSnapshot>,
+    /// Optional row to auto-select once the target view finishes loading after a cross-link jump.
+    pub pending_select: Option<PendingSelect>,
+    /// Cached previous championship seasons per rider (`(legacy_id, before_season_year)`).
+    pub rider_history: HashMap<(u64, u16), Vec<ChampionshipHistoryEntry>>,
+    /// In-flight rider championship history requests.
+    pending_rider_history: HashSet<(u64, u16)>,
+    /// Cached previous championship seasons per team (`(team_name_lower, category_slug, before_season_year)`).
+    pub team_history: HashMap<(String, String, u16), Vec<ChampionshipHistoryEntry>>,
+    /// In-flight team championship history requests.
+    pending_team_history: HashSet<(String, String, u16)>,
     /// Whether the event loop should exit cleanly.
     pub should_quit: bool,
 }
@@ -371,6 +416,12 @@ impl TuiApp {
             hovered_action: None,
             pointer_shape: PointerShape::Default,
             last_row_click: None,
+            nav_history: Vec::new(),
+            pending_select: None,
+            rider_history: HashMap::new(),
+            pending_rider_history: HashSet::new(),
+            team_history: HashMap::new(),
+            pending_team_history: HashSet::new(),
             should_quit: false,
         };
 
@@ -780,6 +831,22 @@ impl TuiApp {
                 }
                 fetch
             }
+            TuiCommand::NavBack => {
+                if self.nav_history.is_empty() {
+                    let prev = self.calendar_drill.clone();
+                    let fetch = self.handle_back();
+                    if self.calendar_drill != prev {
+                        ui_changed = true;
+                        if native_hd {
+                            self.needs_clear = true;
+                        }
+                    }
+                    fetch
+                } else {
+                    ui_changed = true;
+                    self.navigate_back()
+                }
+            }
             TuiCommand::PrevSeason => self.step_season(1),
             TuiCommand::NextSeason => self.step_season(-1),
             TuiCommand::CycleCategory => self.cycle_category(),
@@ -804,6 +871,222 @@ impl TuiApp {
             self.needs_redraw = true;
         }
         needs_fetch
+    }
+
+    /// Returns `true` when cross-view navigation history contains at least one previous page.
+    #[must_use]
+    pub fn can_nav_back(&self) -> bool {
+        !self.nav_history.is_empty()
+    }
+
+    /// Returns the currently mouse-hovered cross-view [`NavTarget`], if any.
+    #[must_use]
+    pub fn hovered_nav_target(&self) -> Option<&NavTarget> {
+        match self.hovered_action {
+            Some(HitAction::Navigate(idx)) => self.hit_map.nav_target(idx),
+            _ => None,
+        }
+    }
+
+    /// Returns the active season year used for championship history lookbacks (`before_season`).
+    #[must_use]
+    pub fn active_season_year(&self) -> Option<SeasonYear> {
+        self.selected_season.or(self.resolved_season_year)
+    }
+
+    /// Returns the loaded previous championship seasons for the currently highlighted rider, if cached.
+    #[must_use]
+    pub fn highlighted_rider_history(&self) -> Option<&[ChampionshipHistoryEntry]> {
+        let idx = self.riders_table.selected().unwrap_or(0);
+        let rider = self.riders.get(idx)?;
+        let legacy_id = rider.legacy_id?;
+        let season = self.active_season_year()?;
+        self.rider_history
+            .get(&(legacy_id, season.value()))
+            .map(Vec::as_slice)
+    }
+
+    /// Returns `true` when a background championship history fetch is in flight for the selected rider.
+    #[must_use]
+    pub fn is_loading_highlighted_rider_history(&self) -> bool {
+        let idx = self.riders_table.selected().unwrap_or(0);
+        let Some(rider) = self.riders.get(idx) else {
+            return false;
+        };
+        let (Some(legacy_id), Some(season)) = (rider.legacy_id, self.active_season_year()) else {
+            return false;
+        };
+        self.pending_rider_history
+            .contains(&(legacy_id, season.value()))
+    }
+
+    /// Returns the loaded previous championship seasons for the currently highlighted team, if cached.
+    #[must_use]
+    pub fn highlighted_team_history(&self) -> Option<&[ChampionshipHistoryEntry]> {
+        let idx = self.teams_table.selected().unwrap_or(0);
+        let team = self.teams.get(idx)?;
+        let season = self.active_season_year()?;
+        let key = team_history_key(&team.name, &self.selected_category, season);
+        self.team_history.get(&key).map(Vec::as_slice)
+    }
+
+    /// Returns `true` when a background championship history fetch is in flight for the selected team.
+    #[must_use]
+    pub fn is_loading_highlighted_team_history(&self) -> bool {
+        let idx = self.teams_table.selected().unwrap_or(0);
+        let Some(team) = self.teams.get(idx) else {
+            return false;
+        };
+        let Some(season) = self.active_season_year() else {
+            return false;
+        };
+        let key = team_history_key(&team.name, &self.selected_category, season);
+        self.pending_team_history.contains(&key)
+    }
+
+    fn capture_nav_snapshot(&self) -> NavSnapshot {
+        let selected_row = match self.active_tab {
+            Tab::Live => self.live_table.selected(),
+            Tab::Standings => self.standings_table.selected(),
+            Tab::Calendar => match &self.calendar_drill {
+                CalendarDrill::List => self.calendar_table.selected(),
+                CalendarDrill::Event { .. } => self.event_sessions_table.selected(),
+                CalendarDrill::Session { .. } => self.session_table.selected(),
+            },
+            Tab::Riders => self.riders_table.selected(),
+            Tab::Teams => self.teams_table.selected(),
+        };
+        NavSnapshot {
+            active_tab: self.active_tab,
+            standings_kind: self.standings_kind,
+            calendar_drill: self.calendar_drill.clone(),
+            selected_season: self.selected_season,
+            resolved_season_year: self.resolved_season_year,
+            selected_category: self.selected_category.clone(),
+            selected_row,
+        }
+    }
+
+    /// Jumps to a cross-view [`NavTarget`] (pushing the current screen onto [`Self::nav_history`]),
+    /// returning `true` when a background data fetch is needed.
+    pub fn navigate_to(&mut self, target: NavTarget) -> bool {
+        const MAX_HISTORY: usize = 32;
+        let snapshot = self.capture_nav_snapshot();
+        if self.nav_history.len() >= MAX_HISTORY {
+            self.nav_history.remove(0);
+        }
+        self.nav_history.push(snapshot);
+
+        if self.supports_native_hd_images() {
+            self.needs_clear = true;
+        }
+        self.hovered_action = None;
+        self.reset_details_scroll();
+        self.needs_redraw = true;
+
+        match target {
+            NavTarget::CalendarEvent {
+                event_query,
+                season,
+                category,
+            } => {
+                self.active_tab = Tab::Calendar;
+                self.calendar_drill = CalendarDrill::Event {
+                    event_query: Some(event_query),
+                };
+                if let Some(y) = season {
+                    self.selected_season = Some(y);
+                    self.resolved_season_year = Some(y);
+                    self.categories.clear();
+                }
+                if let Some(cat) = category {
+                    self.selected_category = cat;
+                }
+                self.event_sessions_table.select(Some(0));
+                self.pending_select = None;
+                true
+            }
+            NavTarget::Rider {
+                name,
+                season,
+                category,
+            } => {
+                self.active_tab = Tab::Riders;
+                if let Some(y) = season {
+                    self.selected_season = Some(y);
+                    self.resolved_season_year = Some(y);
+                    self.categories.clear();
+                }
+                if let Some(cat) = category {
+                    self.selected_category = cat;
+                }
+                self.pending_select = Some(PendingSelect::RiderName(name));
+                true
+            }
+            NavTarget::Team {
+                name,
+                season,
+                category,
+            } => {
+                self.active_tab = Tab::Teams;
+                if let Some(y) = season {
+                    self.selected_season = Some(y);
+                    self.resolved_season_year = Some(y);
+                    self.categories.clear();
+                }
+                if let Some(cat) = category {
+                    self.selected_category = cat;
+                }
+                self.pending_select = Some(PendingSelect::TeamName(name));
+                true
+            }
+            NavTarget::Standings {
+                kind,
+                season,
+                category,
+                highlight_name,
+            } => {
+                self.active_tab = Tab::Standings;
+                self.standings_kind = kind;
+                self.standings = None;
+                self.standings_table.select(None);
+                self.selected_season = Some(season);
+                self.resolved_season_year = Some(season);
+                self.categories.clear();
+                self.selected_category = category;
+                self.pending_select = Some(PendingSelect::StandingName(highlight_name));
+                true
+            }
+        }
+    }
+
+    /// Pops the top [`NavSnapshot`] from [`Self::nav_history`] and restores the previous view,
+    /// returning `true` when a background data fetch is needed.
+    pub fn navigate_back(&mut self) -> bool {
+        let Some(prev) = self.nav_history.pop() else {
+            return false;
+        };
+        if self.supports_native_hd_images() {
+            self.needs_clear = true;
+        }
+        let season_changed = self.selected_season != prev.selected_season;
+        self.active_tab = prev.active_tab;
+        self.standings_kind = prev.standings_kind;
+        self.calendar_drill = prev.calendar_drill;
+        self.selected_season = prev.selected_season;
+        self.resolved_season_year = prev.resolved_season_year;
+        self.selected_category = prev.selected_category;
+        if season_changed {
+            self.categories.clear();
+        }
+        self.pending_select = prev.selected_row.map(PendingSelect::RowIndex);
+        if let Some(idx) = prev.selected_row {
+            let _ = self.select_table_row(idx);
+        }
+        self.hovered_action = None;
+        self.reset_details_scroll();
+        self.needs_redraw = true;
+        true
     }
 
     /// Returns the logical row index of the currently mouse-hovered row in the active table, if any.
@@ -855,7 +1138,7 @@ impl TuiApp {
                 } else if self.show_circuit_zoom {
                     TuiCommand::ToggleCircuitZoom
                 } else {
-                    TuiCommand::Back
+                    TuiCommand::NavBack
                 };
                 MouseOutcome {
                     needs_fetch: self.apply_command(cmd),
@@ -975,6 +1258,18 @@ impl TuiApp {
                 self.last_row_click = None;
                 MouseOutcome {
                     needs_fetch: self.select_sub_tab(kind),
+                    open_external: false,
+                }
+            }
+            HitAction::Navigate(idx) => {
+                self.last_row_click = None;
+                let needs_fetch = self
+                    .hit_map
+                    .nav_target(idx)
+                    .cloned()
+                    .is_some_and(|target| self.navigate_to(target));
+                MouseOutcome {
+                    needs_fetch,
                     open_external: false,
                 }
             }
@@ -1302,6 +1597,14 @@ enum BgMessage {
         url: String,
         result: Result<DynamicImage, String>,
     },
+    RiderHistory {
+        key: (u64, u16),
+        result: Result<Vec<ChampionshipHistoryEntry>, String>,
+    },
+    TeamHistory {
+        key: (String, String, u16),
+        result: Result<Vec<ChampionshipHistoryEntry>, String>,
+    },
     ExternalOpenResult(Result<(), String>),
 }
 
@@ -1335,6 +1638,7 @@ where
         if let Some(ref active_picker) = picker {
             maybe_spawn_image_fetch(&mut app, &service, &tx, active_picker);
         }
+        maybe_spawn_history_fetch(&mut app, &service, &tx);
 
         if let Some(year) = app.selected_season.or(app.resolved_season_year)
             && loaded_categories_season != Some(year)
@@ -1746,6 +2050,62 @@ fn spawn_external_visual_open<C>(
     });
 }
 
+fn maybe_spawn_history_fetch<C>(
+    app: &mut TuiApp,
+    service: &MotoGpService<C>,
+    tx: &mpsc::UnboundedSender<BgMessage>,
+) where
+    C: MotoGpClient + Clone + 'static,
+{
+    let Some(season) = app.active_season_year() else {
+        return;
+    };
+    match app.active_tab {
+        Tab::Riders => {
+            let idx = app.riders_table.selected().unwrap_or(0);
+            let Some(legacy_id) = app.riders.get(idx).and_then(|r| r.legacy_id) else {
+                return;
+            };
+            let key = (legacy_id, season.value());
+            if app.rider_history.contains_key(&key) || app.pending_rider_history.contains(&key) {
+                return;
+            }
+            app.pending_rider_history.insert(key);
+            let svc = service.clone();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let result = svc
+                    .rider_championship_history(legacy_id, season, 3)
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(BgMessage::RiderHistory { key, result });
+            });
+        }
+        Tab::Teams => {
+            let idx = app.teams_table.selected().unwrap_or(0);
+            let Some(team_name) = app.teams.get(idx).map(|t| t.name.clone()) else {
+                return;
+            };
+            let category = app.selected_category.clone();
+            let key = team_history_key(&team_name, &category, season);
+            if app.team_history.contains_key(&key) || app.pending_team_history.contains(&key) {
+                return;
+            }
+            app.pending_team_history.insert(key.clone());
+            let svc = service.clone();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let result = svc
+                    .team_championship_history(&team_name, Some(&category), season, 3)
+                    .await
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(BgMessage::TeamHistory { key, result });
+            });
+        }
+        _ => {}
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) {
     match msg {
@@ -1767,13 +2127,13 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
         BgMessage::Live { generation, result } => {
             apply_fetch_result(app, generation, result, |a, snapshot| {
                 let snapshot = *snapshot;
-                let keep = a
-                    .live_table
-                    .selected()
-                    .unwrap_or(0)
-                    .min(snapshot.riders.len().saturating_sub(1));
+                let fallback = a.live_table.selected().unwrap_or(0);
+                let idx =
+                    resolve_pending_index(a.pending_select.take(), snapshot.riders.len(), |_| None)
+                        .unwrap_or(fallback)
+                        .min(snapshot.riders.len().saturating_sub(1));
                 a.live_table
-                    .select((!snapshot.riders.is_empty()).then_some(keep));
+                    .select((!snapshot.riders.is_empty()).then_some(idx));
                 a.live = Some(snapshot);
             });
         }
@@ -1785,6 +2145,7 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
                 |a| {
                     a.standings = None;
                     a.standings_table.select(None);
+                    a.pending_select = None;
                 },
                 |a, data| {
                     a.resolved_season_year = Some(match &data {
@@ -1792,9 +2153,32 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
                         StandingsData::BmwAward(s) => s.season_year,
                         StandingsData::Teams(s) | StandingsData::Constructors(s) => s.season_year,
                     });
+                    let pending = a.pending_select.take();
+                    let target_idx = match &data {
+                        StandingsData::Riders(s) => {
+                            resolve_pending_index(pending, s.rows.len(), |name| {
+                                s.rows
+                                    .iter()
+                                    .position(|r| names_match_fuzzy(&r.rider_name, name))
+                            })
+                        }
+                        StandingsData::BmwAward(s) => {
+                            resolve_pending_index(pending, s.rows.len(), |name| {
+                                s.rows
+                                    .iter()
+                                    .position(|r| names_match_fuzzy(&r.rider_name, name))
+                            })
+                        }
+                        StandingsData::Teams(g) | StandingsData::Constructors(g) => {
+                            resolve_pending_index(pending, g.rows.len(), |name| {
+                                g.rows.iter().position(|r| names_match_fuzzy(&r.name, name))
+                            })
+                        }
+                    };
                     a.standings = Some(data);
                     let len = a.active_table_len();
-                    a.standings_table.select((len > 0).then_some(0));
+                    a.standings_table
+                        .select((len > 0).then_some(target_idx.unwrap_or(0)));
                 },
             );
         }
@@ -1806,10 +2190,14 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
                 |a| {
                     a.calendar_events.clear();
                     a.calendar_table.select(None);
+                    a.pending_select = None;
                 },
                 |a, (season, events)| {
                     a.resolved_season_year = Some(season.year);
-                    a.calendar_table.select((!events.is_empty()).then_some(0));
+                    let idx =
+                        resolve_pending_index(a.pending_select.take(), events.len(), |_| None)
+                            .unwrap_or(0);
+                    a.calendar_table.select((!events.is_empty()).then_some(idx));
                     a.calendar_events = events;
                 },
             );
@@ -1817,15 +2205,21 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
         BgMessage::EventDetail { generation, result } => {
             apply_fetch_result(app, generation, result, |a, detail| {
                 a.resolved_season_year = Some(detail.season_year);
+                let idx =
+                    resolve_pending_index(a.pending_select.take(), detail.sessions.len(), |_| None)
+                        .unwrap_or(0);
                 a.event_sessions_table
-                    .select((!detail.sessions.is_empty()).then_some(0));
+                    .select((!detail.sessions.is_empty()).then_some(idx));
                 a.event_detail = Some(detail);
             });
         }
         BgMessage::SessionClassification { generation, result } => {
             apply_fetch_result(app, generation, result, |a, cls| {
                 a.resolved_season_year = Some(cls.season_year);
-                a.session_table.select((!cls.rows.is_empty()).then_some(0));
+                let idx = resolve_pending_index(a.pending_select.take(), cls.rows.len(), |_| None)
+                    .unwrap_or(0);
+                a.session_table
+                    .select((!cls.rows.is_empty()).then_some(idx));
                 a.session_classification = Some(cls);
             });
         }
@@ -1837,10 +2231,18 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
                 |a| {
                     a.riders.clear();
                     a.riders_table.select(None);
+                    a.pending_select = None;
                 },
                 |a, (year, riders)| {
                     a.resolved_season_year = Some(year);
-                    a.riders_table.select((!riders.is_empty()).then_some(0));
+                    let idx =
+                        resolve_pending_index(a.pending_select.take(), riders.len(), |name| {
+                            riders
+                                .iter()
+                                .position(|r| names_match_fuzzy(&r.full_name, name))
+                        })
+                        .unwrap_or(0);
+                    a.riders_table.select((!riders.is_empty()).then_some(idx));
                     a.riders = riders;
                 },
             );
@@ -1853,15 +2255,32 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
                 |a| {
                     a.teams.clear();
                     a.teams_table.select(None);
+                    a.pending_select = None;
                 },
                 |a, (year, _cat, teams)| {
                     a.resolved_season_year = Some(year);
-                    a.teams_table.select((!teams.is_empty()).then_some(0));
+                    let idx = resolve_pending_index(a.pending_select.take(), teams.len(), |name| {
+                        teams.iter().position(|t| names_match_fuzzy(&t.name, name))
+                    })
+                    .unwrap_or(0);
+                    a.teams_table.select((!teams.is_empty()).then_some(idx));
                     a.teams = teams;
                 },
             );
         }
         BgMessage::ImageDecoded { url, result } => apply_decoded_image(app, url, result, picker),
+        BgMessage::RiderHistory { key, result } => {
+            app.pending_rider_history.remove(&key);
+            let entries = result.unwrap_or_default();
+            app.rider_history.insert(key, entries);
+            app.mark_dirty();
+        }
+        BgMessage::TeamHistory { key, result } => {
+            app.pending_team_history.remove(&key);
+            let entries = result.unwrap_or_default();
+            app.team_history.insert(key, entries);
+            app.mark_dirty();
+        }
         BgMessage::ExternalOpenResult(Err(err)) => {
             app.last_error = Some(err);
             app.mark_dirty();
@@ -1872,6 +2291,83 @@ fn handle_bg_message(app: &mut TuiApp, msg: BgMessage, picker: Option<&Picker>) 
             }
         }
     }
+}
+
+fn team_history_key(team_name: &str, category: &str, season: SeasonYear) -> (String, String, u16) {
+    (
+        team_name.trim().to_ascii_lowercase(),
+        normalize_cat(category),
+        season.value(),
+    )
+}
+
+fn resolve_pending_index<F>(
+    pending: Option<PendingSelect>,
+    len: usize,
+    find_by_name: F,
+) -> Option<usize>
+where
+    F: FnOnce(&str) -> Option<usize>,
+{
+    if len == 0 {
+        return None;
+    }
+    match pending? {
+        PendingSelect::RowIndex(idx) => Some(idx.min(len - 1)),
+        PendingSelect::RiderName(name)
+        | PendingSelect::TeamName(name)
+        | PendingSelect::StandingName(name) => find_by_name(&name),
+    }
+}
+
+/// Case-insensitive, punctuation- and accent-resilient name matcher used when cross-linking
+/// riders or teams across Live Timing, Standings, Riders, and Teams views.
+#[must_use]
+pub fn names_match_fuzzy(candidate: &str, query: &str) -> bool {
+    let a = fold_name(candidate);
+    let b = fold_name(query);
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if a == b || a.contains(&b) || b.contains(&a) {
+        return true;
+    }
+    // Handle abbreviated Live/Timing names like "M. Marquez" vs "Marc Marquez"
+    let a_tokens: Vec<&str> = a.split_whitespace().collect();
+    let b_tokens: Vec<&str> = b.split_whitespace().collect();
+    if let (Some(a_last), Some(b_last)) = (a_tokens.last(), b_tokens.last())
+        && a_last == b_last
+        && a_last.len() >= 3
+        && let (Some(a_first), Some(b_first)) = (a_tokens.first(), b_tokens.first())
+        && a_first.chars().next() == b_first.chars().next()
+    {
+        return true;
+    }
+    // Sponsor-tolerant team token overlap (>= 2 shared meaningful words)
+    let shared = a_tokens
+        .iter()
+        .filter(|t| t.len() >= 3 && b_tokens.contains(t))
+        .count();
+    shared >= 2
+}
+
+fn fold_name(raw: &str) -> String {
+    raw.chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'À' | 'Á' | 'Â' | 'Ã' | 'Ä' => 'a',
+            'è' | 'é' | 'ê' | 'ë' | 'È' | 'É' | 'Ê' | 'Ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' | 'Ì' | 'Í' | 'Î' | 'Ï' => 'i',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' | 'Ù' | 'Ú' | 'Û' | 'Ü' => 'u',
+            'ñ' | 'Ñ' => 'n',
+            'ç' | 'Ç' => 'c',
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => ' ',
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn apply_metadata(

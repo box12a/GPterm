@@ -365,6 +365,24 @@ async fn routes_live_timing_and_broadcast_endpoints_via_trait() {
 }
 
 #[tokio::test]
+async fn routes_broadcast_rider_statistics_via_trait() {
+    let server = MockServer::start().await;
+    mount_json(
+        &server,
+        "/riders/8756/statistics",
+        &[],
+        include_str!("fixtures/broadcast_rider_statistics_bulega.json"),
+    )
+    .await;
+    let client = fast_client(&server).expect("valid mock client");
+    let stats = client
+        .rider_statistics(8756)
+        .await
+        .expect("rider statistics");
+    assert_eq!(stats.len(), 5);
+}
+
+#[tokio::test]
 async fn retries_on_rate_limit_and_server_errors_but_not_on_not_found() {
     let server = MockServer::start().await;
 

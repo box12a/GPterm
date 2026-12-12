@@ -13,12 +13,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState, Wrap};
 
 use crate::app::{CalendarDrill, TuiApp};
+use crate::input::NavTarget;
 use crate::views::{
     GroupedRiderIndices, TABLE_COL_SPACING, dual_time_detail_lines, format_country_prefix,
-    format_weather_compact, invert_visual_row_map, render_circuit_with_legend,
-    render_scrollable_details, render_table_scrollbar, render_table_section_headers,
-    resolve_table_col_widths, split_main_and_side, style_row_hover, truncate_with_ellipsis,
-    weather_detail_lines,
+    format_weather_compact, invert_visual_row_map, push_detail_link_line,
+    render_circuit_with_legend, render_scrollable_details, render_scrollable_details_with_links,
+    render_table_scrollbar, render_table_section_headers, resolve_table_col_widths,
+    split_main_and_side, style_row_hover, truncate_with_ellipsis, weather_detail_lines,
 };
 
 /// Renders the Calendar tab according to its active [`CalendarDrill`] depth.
@@ -983,6 +984,7 @@ fn render_session_side_panel(
     );
 
     let mut lines = Vec::new();
+    let mut nav_links = Vec::new();
     if let Some(weather) = cls.session.weather.as_ref().filter(|w| !w.is_empty()) {
         lines.extend(weather_detail_lines(app, weather));
         lines.push(Line::default());
@@ -1004,12 +1006,31 @@ fn render_session_side_panel(
             r.flag_emoji.as_deref(),
             r.country_iso.as_deref(),
         );
-        lines.push(Line::from(vec![
-            badge,
-            Span::raw(format!(" {tag}{}", r.rider_name)),
-        ]));
+        push_detail_link_line(
+            &mut lines,
+            &mut nav_links,
+            vec![badge, Span::raw(format!(" {tag}"))],
+            r.rider_name.clone(),
+            NavTarget::Rider {
+                name: r.rider_name.clone(),
+                season: Some(cls.season_year),
+                category: Some(app.selected_category.clone()),
+            },
+            app,
+        );
         if let Some(team) = &r.team_name {
-            lines.push(Line::from(format!("  {team}")));
+            push_detail_link_line(
+                &mut lines,
+                &mut nav_links,
+                vec![Span::raw("  ")],
+                team.clone(),
+                NavTarget::Team {
+                    name: team.clone(),
+                    season: Some(cls.season_year),
+                    category: Some(app.selected_category.clone()),
+                },
+                app,
+            );
         }
         if let Some(ctor) = &r.constructor_name {
             lines.push(Line::from(Span::styled(format!("  {ctor}"), theme.muted())));
@@ -1029,5 +1050,5 @@ fn render_session_side_panel(
         }
     }
 
-    render_scrollable_details(frame, area, sections[1], app, lines);
+    render_scrollable_details_with_links(frame, area, sections[1], app, lines, &nav_links);
 }
