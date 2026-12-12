@@ -10,6 +10,28 @@
 
 ---
 
+## [2026-12#034] Historical seasonal Riders from `/teams`, Broadcast `legacy_id` team history bridge, exact link hitboxes + drag-to-copy (OSC 52) + `m` mouse toggle, info banners, Live layout polish, and README credits
+
+- **Timestamp (UTC)**: 2026-12-12T13:13:03Z
+- **Agent**: `Antigravity`
+- **Branch**: `feat/tui-ux-polish-and-historical-riders`
+- **Scope**: `tui`
+- **Commit**: Linked via `Journal-Ref: 2026-12#034`
+
+### Summary
+Built true historical per-season `Riders` rosters from Broadcast `/teams` (fixing Pulselive `/riders` ignoring `seasonYear`), bridged Broadcast `legacy_id` + canonical franchise matching for historical team standings, hid `c Cat` on single-category seasons (e.g. 2027) with temporary `ℹ` info banners for locked shortcuts and missing riders/teams, restricted `↗` link hitboxes strictly to link text, added click-drag OSC 52 clipboard copy + `m` mouse capture toggle, polished Live `Details & Visuals` (event flag, centered circuit title, zero-gap dynamic HD/Braille circuit height, `Weather → Rider → ─── → Next Event` order) and wide Live top banner deduplication, and added API documentation credits (`box12a/motogp-api-docs`, `robschmitt/MotoGP-API`) to `README.md`.
+
+### Files Changed
+- `[MOD]` `README.md`, `docs/tui-guide.md`, `crates/gpterm-core`, `crates/gpterm-tui`
+
+### Verification
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (78 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#033] Add clickable cross-view links in `Details & Visuals`, navigation history (`Backspace` / `Alt+←`), and clickable previous championship history for Riders & Teams
 
 - **Timestamp (UTC)**: 2026-12-12T12:17:54Z
@@ -203,29 +225,6 @@ Added `render_braille_photo` and wired `render_photo_box` to render rider portra
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (64 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#024] Migrate GPterm standings to MotoGP API v2 `/motogp/v2/results/world-standings` (native Riders, Constructors, and Teams)
-
-- **Timestamp (UTC)**: 2026-12-11T14:16:16Z
-- **Agent**: `Antigravity`
-- **Branch**: `feat/api-v2-world-standings`
-- **Scope**: `api`
-- **Commit**: Linked via `Journal-Ref: 2026-12#024`
-
-### Summary
-Migrated GPterm from retired `HTTP 410 Gone` `/v1/results/standings` to `GET /motogp/v2/results/world-standings` (`type=rider|constructor|team`) in `gpterm-api` and `gpterm-core`, unlocking live 2026 standings and native official FIM Constructors & Teams standings (`is_derived: false`, with automatic fallback to rider aggregation for historical seasons lacking native rows), captured 3 real 2026 fixtures, updated `.agents/context/api-reference.md`, and created the standalone `/media/NVME-500Go/Programmation/motogp-api-docs` repository (OpenAPI 3.1 + Markdown + examples + drift-check).
-
-### Files Changed
-- `[NEW]` `crates/gpterm-api/tests/fixtures/results_v2_world_standings_{riders,constructors,teams}_2026.json`
-- `[MOD]` `crates/gpterm-api/src/{models/results.rs,client.rs,endpoints/results.rs}`, `crates/gpterm-core/src/service.rs`, tests, `.agents/context/api-reference.md`
-
-### Verification
-- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (63 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
 
 ### Known Issues & Follow-ups
 - None.

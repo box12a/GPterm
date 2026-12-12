@@ -59,6 +59,43 @@ impl PointerShape {
 /// OSC 22 sequence restoring the terminal emulator's native default mouse cursor on exit.
 const OSC22_RESET: &[u8] = b"\x1b]22;\x1b\\";
 
+/// Builds the standard OSC 52 escape sequence (`\x1b]52;c;<base64>\x1b\\`) to copy `text`
+/// directly into the terminal emulator's system clipboard (supported natively by Rio, Kitty,
+/// Ghostty, `WezTerm`, Foot, `iTerm2`, and Alacritty).
+#[must_use]
+pub fn osc52_clipboard_bytes(text: &str) -> Vec<u8> {
+    let encoded = encode_base64(text.as_bytes());
+    let mut out = Vec::with_capacity(encoded.len() + 10);
+    out.extend_from_slice(b"\x1b]52;c;");
+    out.extend_from_slice(encoded.as_bytes());
+    out.extend_from_slice(b"\x1b\\");
+    out
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = chunk.get(1).copied().unwrap_or(0);
+        let b2 = chunk.get(2).copied().unwrap_or(0);
+        let triple = (u32::from(b0) << 16) | (u32::from(b1) << 8) | u32::from(b2);
+        out.push(char::from(TABLE[((triple >> 18) & 0x3F) as usize]));
+        out.push(char::from(TABLE[((triple >> 12) & 0x3F) as usize]));
+        if chunk.len() > 1 {
+            out.push(char::from(TABLE[((triple >> 6) & 0x3F) as usize]));
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(char::from(TABLE[(triple & 0x3F) as usize]));
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
 #[derive(Clone, Default)]
 struct ShadowCell {
     cell: Cell,
@@ -411,6 +448,39 @@ impl TerminalGuard {
         backend.write_all(shape.osc22_bytes())?;
         Write::flush(backend)?;
         self.last_pointer_shape = Some(shape);
+        Ok(())
+    }
+
+    /// Dynamically enables or disables Crossterm mouse capture (e.g., when the user presses `m`
+    /// to switch temporarily to native terminal text selection).
+    pub fn set_mouse_capture(&mut self, enabled: bool) -> TuiResult<()> {
+        let prev = MOUSE_CAPTURE_ACTIVE.swap(enabled, Ordering::SeqCst);
+        if prev == enabled {
+            return Ok(());
+        }
+        let backend = self.terminal.backend_mut();
+        if enabled {
+            execute!(backend, EnableMouseCapture)?;
+            backend.write_all(PointerShape::Default.osc22_bytes())?;
+            Write::flush(backend)?;
+            self.last_pointer_shape = Some(PointerShape::Default);
+        } else {
+            backend.write_all(OSC22_RESET)?;
+            execute!(backend, DisableMouseCapture)?;
+            Write::flush(backend)?;
+            self.last_pointer_shape = None;
+        }
+        Ok(())
+    }
+
+    /// Copies `text` into the terminal emulator's system clipboard using OSC 52.
+    pub fn copy_to_clipboard(&mut self, text: &str) -> TuiResult<()> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let backend = self.terminal.backend_mut();
+        backend.write_all(&osc52_clipboard_bytes(text))?;
+        Write::flush(backend)?;
         Ok(())
     }
 

@@ -540,6 +540,9 @@ pub struct RiderProfile {
 pub struct TeamProfile {
     /// Broadcast team UUID.
     pub id: Option<TeamUuid>,
+    /// Broadcast numeric team ID (preserved across minor sponsor renames when Pulselive keeps the team entry).
+    #[serde(default)]
+    pub legacy_id: Option<u32>,
     /// Team name.
     pub name: String,
     /// Constructor name.
@@ -573,6 +576,9 @@ pub struct ChampionshipHistoryEntry {
     pub starts: Option<u32>,
     /// Grand Prix race victories in that season.
     pub wins: u32,
+    /// Historical entity display name matched in that season's standings (e.g., prior sponsor team name).
+    #[serde(default)]
+    pub matched_name: Option<String>,
 }
 
 /// Live timing rider row normalized with official colors and flags.

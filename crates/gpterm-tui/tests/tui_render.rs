@@ -430,6 +430,7 @@ fn renders_riders_and_teams_tabs_and_monochrome_theme() {
     assert!(app.apply_command(TuiCommand::SelectTab(Tab::Teams)));
     app.teams = vec![TeamProfile {
         id: None,
+        legacy_id: None,
         name: "Ducati Lenovo Team".to_owned(),
         constructor_name: Some("Ducati".to_owned()),
         team_type: Some("Official".to_owned()),
@@ -951,7 +952,7 @@ fn aligns_next_event_banner_with_flag_circuit_categories_and_renders_braille_zoo
 
     app.raw_images.insert(circuit_url, dyn_img);
 
-    let live_screen = render_to_string(&mut app, 136, 38);
+    let live_screen = render_to_string(&mut app, 136, 52);
     // Verify exact 2-column horizontal alignment:
     // Left edge of the " FINISHED " pill box aligns with "Next Event", and both descriptions align.
     let fin_line = live_screen
@@ -1807,6 +1808,7 @@ fn zooms_rider_portrait_and_team_photo_fullscreen() {
     app.raw_images.insert(team_url.clone(), portrait_img);
     app.teams = vec![TeamProfile {
         id: Some(gpterm_api::TeamUuid::new("t-duc")),
+        legacy_id: Some(25),
         name: "Ducati Lenovo Team".to_owned(),
         constructor_name: Some("Ducati".to_owned()),
         team_type: Some("Factory".to_owned()),
@@ -2441,6 +2443,7 @@ fn cross_view_detail_links_navigate_and_pop_history_with_backspace_and_footer_bu
     // Populate Teams roster & click Rider link inside Teams Details & Visuals
     app.teams = vec![TeamProfile {
         id: None,
+        legacy_id: None,
         name: "Ducati Lenovo Team".to_owned(),
         constructor_name: Some("Ducati".to_owned()),
         team_type: Some("Official".to_owned()),
@@ -2541,6 +2544,7 @@ fn renders_clickable_previous_championship_history_for_riders_rookies_and_teams(
                 constructor_name: Some("Ducati".to_owned()),
                 starts: Some(2),
                 wins: 0,
+                matched_name: None,
             },
             ChampionshipHistoryEntry {
                 season_year: SeasonYear::new(2021),
@@ -2551,6 +2555,7 @@ fn renders_clickable_previous_championship_history_for_riders_rookies_and_teams(
                 constructor_name: Some("Kalex".to_owned()),
                 starts: Some(16),
                 wins: 0,
+                matched_name: None,
             },
             ChampionshipHistoryEntry {
                 season_year: SeasonYear::new(2020),
@@ -2561,6 +2566,7 @@ fn renders_clickable_previous_championship_history_for_riders_rookies_and_teams(
                 constructor_name: Some("Kalex".to_owned()),
                 starts: Some(15),
                 wins: 0,
+                matched_name: None,
             },
         ],
     );
@@ -2601,6 +2607,7 @@ fn renders_clickable_previous_championship_history_for_riders_rookies_and_teams(
     app.selected_category = "motogp".to_owned();
     app.teams = vec![TeamProfile {
         id: None,
+        legacy_id: None,
         name: "Ducati Lenovo Team".to_owned(),
         constructor_name: Some("Ducati".to_owned()),
         team_type: Some("Official".to_owned()),
@@ -2620,6 +2627,7 @@ fn renders_clickable_previous_championship_history_for_riders_rookies_and_teams(
             constructor_name: Some("Ducati".to_owned()),
             starts: None,
             wins: 16,
+            matched_name: Some("Ducati Lenovo Team".to_owned()),
         }],
     );
 
@@ -2639,4 +2647,220 @@ fn renders_clickable_previous_championship_history_for_riders_rookies_and_teams(
         app.pending_select,
         Some(PendingSelect::StandingName("Ducati Lenovo Team".to_owned()))
     );
+}
+
+#[test]
+fn hides_category_shortcut_on_single_category_season_and_shows_info_banners() {
+    use gpterm_api::CategoryUuid;
+    use gpterm_core::domain::Category;
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Standings {
+            kind: StandingsKind::Riders,
+            season: Some(SeasonYear::new(2027)),
+            category: Some("motogp".to_owned()),
+        },
+        ..TuiOptions::default()
+    });
+    app.resolved_season_year = Some(SeasonYear::new(2027));
+    app.categories = vec![Category {
+        id: CategoryUuid::new("cat-mgp"),
+        name: "MotoGP™".to_owned(),
+        legacy_id: Some(3),
+    }];
+
+    // Footer omits `c Cat` when only 1 category exists for 2027
+    let screen = render_to_string(&mut app, 132, 32);
+    assert!(!screen.contains("c Cat"));
+
+    // Attempting `c` anyway shows a friendly non-error info banner above the footer
+    assert!(!app.apply_command(TuiCommand::CycleCategory));
+    assert!(
+        app.active_info_banner()
+            .is_some_and(|m| m.contains("Only one category"))
+    );
+    let info_screen = render_to_string(&mut app, 132, 32);
+    assert!(info_screen.contains("ℹ Only one category"));
+
+    // On Live tab, pressing `[` or `c` shows the locked info banner
+    app.active_tab = Tab::Live;
+    assert!(!app.apply_command(TuiCommand::PrevSeason));
+    assert!(
+        app.active_info_banner()
+            .is_some_and(|m| m.contains("Live view is locked"))
+    );
+
+    // Pressing `m` toggles mouse capture on/off with info banner feedback
+    assert_eq!(
+        map_key_event(
+            KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE),
+            false,
+            false
+        ),
+        Some(TuiCommand::ToggleMouseCapture)
+    );
+    assert!(app.mouse_capture_enabled);
+    assert!(!app.apply_command(TuiCommand::ToggleMouseCapture));
+    assert!(!app.mouse_capture_enabled);
+    assert!(
+        app.active_info_banner()
+            .is_some_and(|m| m.contains("Mouse capture paused"))
+    );
+    assert!(!app.apply_command(TuiCommand::ToggleMouseCapture));
+    assert!(app.mouse_capture_enabled);
+}
+
+#[test]
+fn restricts_detail_link_hitbox_to_exact_text_and_copies_drag_selection_via_osc52() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use gpterm_tui::{PointerShape, osc52_clipboard_bytes};
+
+    assert_eq!(
+        osc52_clipboard_bytes("hello"),
+        b"\x1b]52;c;aGVsbG8=\x1b\\".to_vec()
+    );
+
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.live = Some(sample_live_snapshot());
+    app.live_table.select(Some(0));
+
+    let screen = render_to_string(&mut app, 132, 46);
+    // Event link in Live Details includes country flag prefix on the same line
+    let (link_col, link_row) = find_text_pos(&screen, "VALENCIA TEST ↗").expect("event link");
+    let event_row_text = screen
+        .lines()
+        .nth(usize::from(link_row))
+        .expect("event row");
+    assert!(event_row_text.contains("🇪🇸") && event_row_text.contains("VALENCIA TEST ↗"));
+    let link_w = u16::try_from(ratatui::text::Span::raw("VALENCIA TEST ↗").width()).expect("w");
+
+    // Hovering inside the link text activates Pointer + hovered_nav_target
+    let _ = app.apply_mouse_event(MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: link_col + 2,
+        row: link_row,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(app.pointer_shape, PointerShape::Pointer);
+    assert!(app.hovered_nav_target().is_some());
+
+    // Hovering empty whitespace to the right on the EXACT same row is NOT clickable
+    let _ = app.apply_mouse_event(MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: link_col + link_w + 3,
+        row: link_row,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(app.pointer_shape, PointerShape::Default);
+    assert!(app.hovered_nav_target().is_none());
+
+    // Drag-to-select across the centered circuit title extracts exact text and returns copied_text
+    let title_chars: Vec<String> = "Circuit Ricardo Tormo"
+        .chars()
+        .map(|c| c.to_string())
+        .collect();
+    let (title_col, title_row) = app
+        .last_frame_grid
+        .iter()
+        .enumerate()
+        .find_map(|(r, cells)| {
+            let col = cells
+                .windows(title_chars.len())
+                .position(|w| w == title_chars.as_slice())?;
+            Some((u16::try_from(col).ok()?, u16::try_from(r).ok()?))
+        })
+        .expect("centered circuit title in buffer grid");
+    let _ = app.apply_mouse_event(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: title_col,
+        row: title_row,
+        modifiers: KeyModifiers::NONE,
+    });
+    let _ = app.apply_mouse_event(MouseEvent {
+        kind: MouseEventKind::Drag(MouseButton::Left),
+        column: title_col + 20,
+        row: title_row,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert!(app.text_selection.is_some());
+    let up = app.apply_mouse_event(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column: title_col + 20,
+        row: title_row,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(up.copied_text.as_deref(), Some("Circuit Ricardo Tormo"));
+    assert!(app.text_selection.is_none());
+    assert!(
+        app.active_info_banner()
+            .is_some_and(|m| m.contains("Copied selection to clipboard"))
+    );
+}
+
+#[test]
+fn orders_live_details_weather_rider_separator_next_event_and_deduplicates_wide_banner() {
+    let mut app = TuiApp::new(TuiOptions {
+        locale: Locale::En,
+        initial_route: Route::Dashboard,
+        ..TuiOptions::default()
+    });
+    app.now_override = Some(
+        Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0)
+            .single()
+            .expect("fixed utc"),
+    );
+    app.live = Some(sample_live_snapshot());
+    app.live_table.select(Some(0));
+
+    // Wide terminal (Details & Visuals visible):
+    // 1. Centered circuit title above legend
+    // 2. Track Weather -> Rider -> horizontal separator -> Next Session at bottom
+    // 3. Top banner omits countdown/date to avoid duplicating Details & Visuals
+    let wide = render_to_string(&mut app, 132, 46);
+    let (_, circuit_title_row) =
+        find_text_pos(&wide, "Circuit Ricardo Tormo").expect("circuit title");
+    let (_, legend_row) = find_text_pos(&wide, "FL/I1-I3").expect("legend");
+    let (_, weather_row) = find_text_pos(&wide, "Track Weather").expect("weather");
+    let (_, rider_row) = find_text_pos(&wide, "Marc MARQUEZ ↗").expect("rider");
+    let sep_row = wide
+        .lines()
+        .enumerate()
+        .skip(usize::from(rider_row) + 1)
+        .find_map(|(r, line)| {
+            let right_slice = line.chars().skip(88).collect::<String>();
+            right_slice
+                .contains("────────")
+                .then(|| u16::try_from(r).ok())?
+        })
+        .expect("details horizontal separator below rider");
+    let next_row = wide
+        .lines()
+        .enumerate()
+        .skip(usize::from(sep_row) + 1)
+        .find_map(|(r, line)| {
+            let right_slice = line.chars().skip(88).collect::<String>();
+            right_slice
+                .contains("Next")
+                .then(|| u16::try_from(r).ok())?
+        })
+        .expect("next section in details below separator");
+    assert!(circuit_title_row < legend_row);
+    assert!(weather_row < rider_row);
+    assert!(rider_row < sep_row);
+    assert!(sep_row < next_row);
+
+    // Top banner row (row 5) has Next Session without the countdown (`1d 04h`)
+    let banner_next_line = wide.lines().nth(5).expect("banner next row");
+    assert!(banner_next_line.contains("Next Session"));
+    assert!(!banner_next_line.contains("1d 04h"));
+
+    // Narrow terminal (< 110 cols, no Details & Visuals): top banner keeps countdown
+    let narrow = render_to_string(&mut app, 100, 32);
+    let narrow_banner_next = narrow.lines().nth(5).expect("narrow banner next row");
+    assert!(narrow_banner_next.contains("1d 04h"));
 }

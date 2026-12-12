@@ -12,6 +12,7 @@ use gpterm_core::{
     ChampionshipHistoryEntry, DualTimeDisplay, Locale, NonClassifiedGroup, RequestSource, RgbColor,
     StandingsKind, TextKey, TrackWeather, country_iso2, flag_emoji_from_iso,
 };
+use image::GenericImageView;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -81,6 +82,49 @@ pub fn render(frame: &mut Frame<'_>, app: &mut TuiApp) {
 
     if app.show_help {
         help::render(frame, area, app);
+    }
+
+    snapshot_frame_grid_and_selection(frame, app);
+}
+
+fn snapshot_frame_grid_and_selection(frame: &mut Frame<'_>, app: &mut TuiApp) {
+    let area = frame.area();
+    let buf = frame.buffer_mut();
+    let rows = usize::from(area.height);
+    let cols = usize::from(area.width);
+    if app.last_frame_grid.len() != rows {
+        app.last_frame_grid.resize_with(rows, Vec::new);
+    }
+    for y in 0..area.height {
+        let row_vec = &mut app.last_frame_grid[usize::from(y)];
+        row_vec.clear();
+        row_vec.reserve(cols);
+        let mut skip_next = 0_usize;
+        for x in 0..area.width {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                if skip_next > 0 {
+                    row_vec.push(String::new());
+                    skip_next -= 1;
+                } else {
+                    let sym = cell.symbol();
+                    if sym.contains('\x1b') || sym.contains('\u{10EEEE}') {
+                        row_vec.push(" ".to_owned());
+                    } else {
+                        let w = Span::raw(sym).width();
+                        if w > 1 {
+                            skip_next = w - 1;
+                        }
+                        row_vec.push(sym.to_owned());
+                    }
+                }
+                if let Some(sel) = app.text_selection
+                    && sel.contains(x, y)
+                {
+                    let next_style = cell.style().add_modifier(Modifier::REVERSED);
+                    cell.set_style(next_style);
+                }
+            }
+        }
     }
 }
 
@@ -429,6 +473,7 @@ fn footer_items(app: &TuiApp) -> &'static [(&'static str, Option<TuiCommand>)] {
 fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
     let theme = app.theme;
     let base_items = footer_items(app);
+    let allow_cat = app.can_cycle_category();
     let mut items: Vec<(&'static str, Option<TuiCommand>)> =
         Vec::with_capacity(base_items.len() + 1);
     if app.can_nav_back() {
@@ -437,8 +482,14 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
             Some(TuiCommand::NavBack),
         ));
     }
-    items.extend_from_slice(base_items);
-    let footer_y = if app.last_error.is_some() {
+    for &(label, cmd) in base_items {
+        if !allow_cat && cmd == Some(TuiCommand::CycleCategory) {
+            continue;
+        }
+        items.push((label, cmd));
+    }
+    let has_status_row = app.last_error.is_some() || app.active_info_banner().is_some();
+    let footer_y = if has_status_row {
         area.y.saturating_add(1)
     } else {
         area.y
@@ -485,6 +536,17 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &mut TuiApp) {
                     truncate_with_ellipsis(err, area.width.saturating_sub(4))
                 ),
                 theme.error_banner(),
+            )),
+            footer_line,
+        ]
+    } else if let Some(info) = app.active_info_banner() {
+        vec![
+            Line::from(Span::styled(
+                format!(
+                    " ℹ {}",
+                    truncate_with_ellipsis(info, area.width.saturating_sub(4))
+                ),
+                theme.cutoff_line(),
             )),
             footer_line,
         ]
@@ -803,6 +865,46 @@ pub fn render_circuit_image_box(
     render_image_box(frame, area, app, url, fallback_caption);
 }
 
+/// Computes the exact terminal row height occupied by a circuit image inside `width × max_height`
+/// so the legend (`■ FL/I1-I3`, `■ Speed Trap`, `(z) (o)`) sits snugly right beneath both native
+/// HD pixel images (`Kitty`/`Sixel`/`iTerm2`) and 2×4 Braille maps without empty vertical gaps.
+#[must_use]
+pub fn compute_circuit_box_height(
+    app: &TuiApp,
+    url: Option<&str>,
+    width: u16,
+    max_height: u16,
+) -> u16 {
+    if max_height <= 3 || width < 6 {
+        return max_height;
+    }
+    if !app.show_images {
+        return 3.min(max_height);
+    }
+    let Some(asset_url) = url else {
+        return 2.min(max_height);
+    };
+    if !app.use_braille_circuits
+        && let Some(proto) = app.images.get(asset_url)
+    {
+        let fitted = proto.size_for(
+            Resize::Fit(None),
+            ratatui::layout::Size::new(width, max_height),
+        );
+        return fitted.height.clamp(3, max_height);
+    }
+    if let Some(raw) = app.raw_images.get(asset_url) {
+        let (img_w, img_h) = raw.dimensions();
+        if img_w > 0 && img_h > 0 {
+            let cells_h =
+                (u64::from(width) * 2 * u64::from(img_h)).div_ceil((u64::from(img_w) * 4).max(1));
+            let fitted_h = u16::try_from(cells_h).unwrap_or(max_height);
+            return fitted_h.clamp(3, max_height);
+        }
+    }
+    3.min(max_height)
+}
+
 /// Renders a circuit layout plus a compact 1-line official marker legend (`FL/I1-I3`, `Speed Trap`, `(z)`).
 pub fn render_circuit_with_legend(
     frame: &mut Frame<'_>,
@@ -973,13 +1075,17 @@ pub fn invert_visual_row_map(
     map
 }
 
-/// Associates a logical line index inside a `Details & Visuals` [`Paragraph`] with a clickable
-/// cross-view navigation target registered automatically in [`crate::input::HitMap`].
+/// Associates an exact clickable text span inside a `Details & Visuals` [`Paragraph`] with a
+/// cross-view navigation target registered in [`crate::input::HitMap`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetailLineLink {
     /// Zero-based index into the logical `lines` slice passed to [`render_scrollable_details_with_links`].
     pub line_idx: usize,
-    /// Destination view and selection payload triggered when the user clicks this line.
+    /// Starting display column offset of the clickable link text within its logical line.
+    pub start_col: usize,
+    /// Display width (in terminal cells) of the clickable link text.
+    pub width: usize,
+    /// Destination view and selection payload triggered when the user clicks this link.
     pub target: NavTarget,
 }
 
@@ -1000,9 +1106,8 @@ pub fn detail_link_span(
     Span::styled(text, style)
 }
 
-/// Appends the clickable "Previous Championships" section to a rider or team `Details & Visuals`
-/// panel, registering each season row as a [`DetailLineLink`] pointing to `Standings`.
-/// Appends a line ending with a clickable [`detail_link_span`] and registers its [`DetailLineLink`].
+/// Appends a line ending with a clickable [`detail_link_span`] and registers its exact text
+/// columns as a [`DetailLineLink`].
 pub fn push_detail_link_line(
     lines: &mut Vec<Line<'static>>,
     nav_links: &mut Vec<DetailLineLink>,
@@ -1012,9 +1117,17 @@ pub fn push_detail_link_line(
     app: &TuiApp,
 ) {
     let line_idx = lines.len();
-    prefix.push(detail_link_span(label, &target, app));
+    let start_col: usize = prefix.iter().map(Span::width).sum();
+    let link_span = detail_link_span(label, &target, app);
+    let width = link_span.width();
+    prefix.push(link_span);
     lines.push(Line::from(prefix));
-    nav_links.push(DetailLineLink { line_idx, target });
+    nav_links.push(DetailLineLink {
+        line_idx,
+        start_col,
+        width,
+        target,
+    });
 }
 
 /// Appends the clickable "Previous Championships" section to a rider or team `Details & Visuals`
@@ -1066,11 +1179,16 @@ pub fn format_history_lines(
             .position
             .map_or_else(|| "NC".to_owned(), |p| format!("P{p}"));
         let points_label = format_history_points(entry.points);
+        let target_highlight = entry
+            .matched_name
+            .clone()
+            .filter(|_| matches!(kind, StandingsKind::Teams))
+            .unwrap_or_else(|| highlight_name.to_owned());
         let target = NavTarget::Standings {
             kind,
             season: entry.season_year,
             category: entry.category_slug.clone(),
-            highlight_name: highlight_name.to_owned(),
+            highlight_name: target_highlight,
         };
         let clean_cat = entry.category_name.replace('™', "");
         let label = if matches!(kind, StandingsKind::Riders) {
@@ -1200,6 +1318,20 @@ pub fn render_scrollable_details_with_links(
     }
 }
 
+fn leading_whitespace_width(line: &Line<'_>) -> usize {
+    let mut count = 0_usize;
+    for span in &line.spans {
+        for ch in span.content.chars() {
+            if ch.is_whitespace() {
+                count += 1;
+            } else {
+                return count;
+            }
+        }
+    }
+    count
+}
+
 fn register_detail_links(
     text_area: Rect,
     lines: &[Line<'_>],
@@ -1213,41 +1345,60 @@ fn register_detail_links(
     let max_w = usize::from(text_area.width.max(1));
     let mut row_starts = Vec::with_capacity(lines.len());
     let mut row_heights = Vec::with_capacity(lines.len());
+    let mut leading_ws = Vec::with_capacity(lines.len());
     let mut cursor = 0_usize;
     for line in lines {
-        let w = line.width();
+        let trim_w = leading_whitespace_width(line);
+        let w = line.width().saturating_sub(trim_w);
         let h = if w == 0 { 1 } else { w.div_ceil(max_w) };
         row_starts.push(cursor);
         row_heights.push(h);
+        leading_ws.push(trim_w);
         cursor += h;
     }
 
     let scroll_us = usize::from(scroll);
     let view_end = scroll_us.saturating_add(usize::from(text_area.height));
     for link in nav_links {
-        let Some(&start) = row_starts.get(link.line_idx) else {
+        let Some(&line_start_row) = row_starts.get(link.line_idx) else {
             continue;
         };
-        let height = row_heights.get(link.line_idx).copied().unwrap_or(1);
-        let end = start.saturating_add(height);
-        let vis_start = start.max(scroll_us);
-        let vis_end = end.min(view_end);
-        if vis_start >= vis_end {
+        if link.width == 0 {
             continue;
         }
-        let Ok(rel_y) = u16::try_from(vis_start - scroll_us) else {
-            continue;
-        };
-        let Ok(vis_h) = u16::try_from(vis_end - vis_start) else {
-            continue;
-        };
-        let rect = Rect::new(
-            text_area.x,
-            text_area.y.saturating_add(rel_y),
-            text_area.width,
-            vis_h,
-        );
-        hit_map.push_nav(rect, link.target.clone());
+        let trim_w = leading_ws.get(link.line_idx).copied().unwrap_or(0);
+        let start_col = link.start_col.saturating_sub(trim_w);
+        let line_height = row_heights.get(link.line_idx).copied().unwrap_or(1);
+        let link_end_col = start_col.saturating_add(link.width);
+        for wrap_row in 0..line_height {
+            let abs_row = line_start_row.saturating_add(wrap_row);
+            if abs_row < scroll_us || abs_row >= view_end {
+                continue;
+            }
+            let row_col_lo = wrap_row.saturating_mul(max_w);
+            let row_col_hi = row_col_lo.saturating_add(max_w);
+            let seg_lo = start_col.max(row_col_lo);
+            let seg_hi = link_end_col.min(row_col_hi);
+            if seg_lo >= seg_hi {
+                continue;
+            }
+            let Ok(rel_x) = u16::try_from(seg_lo - row_col_lo) else {
+                continue;
+            };
+            let Ok(rel_y) = u16::try_from(abs_row - scroll_us) else {
+                continue;
+            };
+            let Ok(seg_w) = u16::try_from(seg_hi - seg_lo) else {
+                continue;
+            };
+            let rect = Rect::new(
+                text_area.x.saturating_add(rel_x),
+                text_area.y.saturating_add(rel_y),
+                seg_w.min(text_area.width.saturating_sub(rel_x)),
+                1,
+            );
+            hit_map.push_nav(rect, link.target.clone());
+        }
     }
 }
 

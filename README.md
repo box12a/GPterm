@@ -63,6 +63,16 @@ Please read [AGENTS.md](AGENTS.md), [commits-and-git.md](.agents/rules/commits-a
 
 ---
 
+## Credits & API Documentation
+
+GPterm is powered by live and historical championship data from the public MotoGP Pulselive API (`https://api.motogp.pulselive.com/`), documented and reverse-engineered through open community efforts:
+
+- **[box12a/motogp-api-docs](https://github.com/box12a/motogp-api-docs)** — Companion OpenAPI 3.1 specification, Markdown endpoint reference, and live schema drift-check suite covering both MotoGP Pulselive **v1** and **v2** APIs (Results, World Standings v2, Broadcast, and Timing Gateway).
+- **[robschmitt/MotoGP-API](https://github.com/robschmitt/MotoGP-API)** — Pioneering community documentation of the MotoGP Pulselive v1 endpoints that helped bootstrap initial discovery.
+- **Open-Source Rust Ecosystem** — Built with [Ratatui](https://ratatui.rs/), [ratatui-image](https://github.com/benjajaja/ratatui-image), [Crossterm](https://github.com/crossterm-rs/crossterm), [Reqwest](https://github.com/seanmonstar/reqwest) (`rustls`), [resvg](https://github.com/linebender/resvg), [Tokio](https://tokio.rs/), and [Clap](https://github.com/clap-rs/clap).
+
+---
+
 ## Disclaimer
 
 GPterm is an independent, unofficial open-source project and is not affiliated with, endorsed by, or connected to Dorna Sports S.L., MotoGP, or Pulselive. All MotoGP trademarks, official colors, and media assets belong to their respective owners.
