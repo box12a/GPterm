@@ -20,7 +20,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{
     Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Tabs, Wrap,
 };
-use ratatui_image::{Resize, StatefulImage};
+use ratatui_image::{FilterType, Resize, StatefulImage};
 
 use crate::app::{CalendarDrill, Tab, TuiApp};
 use crate::images::{PhotoCrop, render_braille_circuit, render_braille_photo};
@@ -31,6 +31,10 @@ pub const SIDE_PANEL_MIN_WIDTH: u16 = 110;
 
 /// Uniform horizontal spacing (in cells) between adjacent table columns.
 pub const TABLE_COL_SPACING: u16 = 2;
+
+/// High-quality anti-aliased scaling mode used for all native terminal graphics protocols
+/// (`Kitty`, `Sixel`, `iTerm2`) instead of `ratatui-image`'s default `FilterType::Nearest`.
+const HD_IMAGE_RESIZE: Resize = Resize::Scale(Some(FilterType::Lanczos3));
 
 /// Renders the entire GPterm TUI frame (header tabs, active view, optional Developer Mode console,
 /// footer bar, and optional circuit zoom / help overlays).
@@ -663,7 +667,7 @@ pub fn render_image_box(
     if let Some(asset_url) = url
         && let Some(proto) = app.images.get_mut(asset_url)
     {
-        let resize = Resize::Scale(None);
+        let resize = HD_IMAGE_RESIZE;
         let fitted = proto.size_for(
             resize.clone(),
             ratatui::layout::Size::new(area.width, area.height),
@@ -857,7 +861,7 @@ pub fn compute_circuit_box_height(
         && let Some(proto) = app.images.get(asset_url)
     {
         let fitted = proto.size_for(
-            Resize::Scale(None),
+            HD_IMAGE_RESIZE,
             ratatui::layout::Size::new(width, max_height),
         );
         return fitted.height.clamp(3, max_height);

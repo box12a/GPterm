@@ -17,7 +17,7 @@ use crate::error::{TuiError, TuiResult};
 use crate::theme::TuiTheme;
 
 /// Target maximum pixel dimension when rasterizing SVG assets for terminal panels and HD zoom.
-const SVG_MAX_EDGE_PX: u32 = 1280;
+const SVG_MAX_EDGE_PX: u32 = 1920;
 
 /// Dark neutral matte used behind transparent light/colored artwork (e.g., white silhouettes).
 const DARK_MATTE: [u8; 3] = [24, 26, 32];
@@ -264,12 +264,12 @@ fn rasterize_svg(bytes: &[u8]) -> TuiResult<DynamicImage> {
 
     #[allow(clippy::cast_precision_loss)]
     let max_edge = SVG_MAX_EDGE_PX as f32;
-    let scale = (max_edge / src_w.max(src_h)).clamp(0.1, 8.0);
+    let scale = (max_edge / src_w.max(src_h)).clamp(0.1, 16.0);
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let width = ((src_w * scale).ceil() as u32).clamp(1, SVG_MAX_EDGE_PX);
+    let width = ((src_w * scale).round() as u32).clamp(1, SVG_MAX_EDGE_PX);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let height = ((src_h * scale).ceil() as u32).clamp(1, SVG_MAX_EDGE_PX);
+    let height = ((src_h * scale).round() as u32).clamp(1, SVG_MAX_EDGE_PX);
 
     let mut pixmap = Pixmap::new(width, height)
         .ok_or_else(|| TuiError::ImageDecode("failed to allocate SVG pixmap".to_owned()))?;
