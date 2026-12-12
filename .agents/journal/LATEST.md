@@ -10,6 +10,29 @@
 
 ---
 
+## [2026-12#042] Add `README.md` hero screenshot (`gpterm.png`) and 2×3 feature screenshot gallery
+
+- **Timestamp (UTC)**: 2026-12-12T15:31:04Z
+- **Agent**: `Antigravity`
+- **Branch**: `docs/readme-screenshots-gallery`
+- **Scope**: `docs`
+- **Commit**: Linked via `Journal-Ref: 2026-12#042`
+
+### Summary
+Integrated all 7 official Rio Terminal screenshots (`gpterm.png` fullscreen hero plus the 2×3 gallery of `live.png`, `standings.png`, `calendar.png`, `calendar-event.png`, `event.png`, and `riders.png`) into `README.md` with exact CLI deep-link captions, and updated `docs/screenshots/README.md` to index all 7 captures.
+
+### Files Changed
+- `[NEW]` `docs/screenshots/{gpterm,live,standings,calendar,calendar-event,event,riders}.png`
+- `[MOD]` `README.md`, `docs/screenshots/README.md`
+
+### Verification
+- Verified all 7 image paths exist under `docs/screenshots/` and match every link in `README.md` and `docs/screenshots/README.md`.
+
+### Known Issues & Follow-ups
+- None.
+
+---
+
 ## [2026-12#041] Toggle Live footer `Space Auto` / red `Space Manual` indicator and resolve Cargo manifest & yanked lockfile warnings
 
 - **Timestamp (UTC)**: 2026-12-12T15:07:56Z
@@ -204,28 +227,6 @@ Added clickable `↗` cross-view links inside `Details & Visuals` (`Live` Event/
 
 ### Verification
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --offline -- -D warnings`, `cargo test --workspace --offline` (75 passed, 1 ignored), `cargo doc`, `cargo tree -p gpterm-core` -> PASS
-
-### Known Issues & Follow-ups
-- None.
-
----
-
-## [2026-12#032] Document graphics-capable terminal recommendation (tested with Rio Terminal) in `README.md` and `docs/tui-guide.md`
-
-- **Timestamp (UTC)**: 2026-12-11T20:27:11Z
-- **Agent**: `Antigravity`
-- **Branch**: `docs/recommend-graphics-terminals`
-- **Scope**: `docs`
-- **Commit**: Linked via `Journal-Ref: 2026-12#032`
-
-### Summary
-Added a **Recommended Terminals** section to `README.md` and updated `docs/tui-guide.md` recommending a graphics-capable terminal for HD inline photos and smooth mouse/hover feedback (tested with **Rio Terminal**; Kitty, Ghostty, WezTerm, Foot, and iTerm2 also expected to work), while clarifying text-only Braille + `o` OS viewer support.
-
-### Files Changed
-- `[MOD]` `README.md`, `docs/tui-guide.md`
-
-### Verification
-- Docs-only change; verified markdown formatting and links.
 
 ### Known Issues & Follow-ups
 - None.
